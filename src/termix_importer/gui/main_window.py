@@ -1,0 +1,240 @@
+"""Main application window — pure tkinter/ttk, no external dependencies."""
+
+from __future__ import annotations
+
+import json
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from termix_importer import __version__
+from termix_importer.gui.csv_tab import CsvTab
+from termix_importer.gui.host_table import HostTable
+from termix_importer.gui.proxmox_tab import ProxmoxTab
+from termix_importer.gui.scan_tab import ScanTab
+from termix_importer.gui.settings_frame import SettingsFrame
+from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_TITLE, apply_dark_theme
+from termix_importer.gui.vmware_tab import VmwareTab
+from termix_importer.models import ConnectionType, DiscoveredDevice, TermixHost
+from termix_importer.providers.base import Provider
+
+
+class MainWindow(tk.Tk):
+    def __init__(self):
+        super().__init__()
+
+        self.title(f"Termix Importer v{__version__}")
+        self.geometry("1280x820")
+        self.minsize(1000, 650)
+        self.configure(bg=COLORS["bg"])
+
+        apply_dark_theme(self)
+
+        self._current_hosts: list[TermixHost] = []
+        self._provider_helper = _ProviderHelper()
+
+        self._build()
+
+    def _build(self):
+        # ── Top bar ─────────────────────────────────────────────
+        top = tk.Frame(self, bg=COLORS["bg_card"], height=50)
+        top.pack(fill="x")
+        top.pack_propagate(False)
+
+        tk.Label(
+            top, text="Termix Importer", font=FONT_TITLE,
+            bg=COLORS["bg_card"], fg=COLORS["fg"],
+        ).pack(side="left", padx=15)
+
+        tk.Label(
+            top, text=f"v{__version__}", font=FONT,
+            bg=COLORS["bg_card"], fg=COLORS["fg_dim"],
+        ).pack(side="left")
+
+        # ── Body ────────────────────────────────────────────────
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True, padx=8, pady=8)
+
+        # Sidebar
+        self.settings = SettingsFrame(body, width=280)
+        self.settings.pack(side="left", fill="y", padx=(0, 8))
+        self.settings.pack_propagate(False)
+
+        # Right panel
+        right = ttk.Frame(body)
+        right.pack(side="left", fill="both", expand=True)
+
+        # Tabs
+        notebook = ttk.Notebook(right)
+        notebook.pack(fill="x")
+
+        vmware_frame = ttk.Frame(notebook)
+        proxmox_frame = ttk.Frame(notebook)
+        csv_frame = ttk.Frame(notebook)
+        scan_frame = ttk.Frame(notebook)
+
+        notebook.add(vmware_frame, text="  VMware vSphere  ")
+        notebook.add(proxmox_frame, text="  Proxmox VE  ")
+        notebook.add(csv_frame, text="  CSV File  ")
+        notebook.add(scan_frame, text="  Network Scan  ")
+
+        VmwareTab(vmware_frame, on_discover=self._on_discover).pack(fill="x")
+        ProxmoxTab(proxmox_frame, on_discover=self._on_discover).pack(fill="x")
+        CsvTab(csv_frame, on_discover=self._on_discover).pack(fill="x")
+        ScanTab(scan_frame, on_discover=self._on_discover).pack(fill="x")
+
+        # Host table
+        self.host_table = HostTable(right)
+        self.host_table.pack(fill="both", expand=True, pady=(8, 0))
+
+        # ── Action bar ──────────────────────────────────────────
+        action_bar = ttk.Frame(right)
+        action_bar.pack(fill="x", pady=(8, 0))
+
+        self.import_btn = ttk.Button(
+            action_bar, text="Import to Termix",
+            style="Success.TButton", command=self._do_import,
+        )
+        self.import_btn.pack(side="right", padx=(8, 0))
+
+        self.export_btn = ttk.Button(
+            action_bar, text="Export JSON", command=self._do_export,
+        )
+        self.export_btn.pack(side="right")
+
+        # Progress bar (hidden until import starts)
+        self._progress_var = tk.DoubleVar(value=0)
+        self._progress_bar = ttk.Progressbar(
+            action_bar, variable=self._progress_var,
+            maximum=100, length=200, mode="determinate",
+        )
+
+        self.status_var = tk.StringVar()
+        ttk.Label(action_bar, textvariable=self.status_var, style="Dim.TLabel").pack(side="left", padx=5)
+
+    def _on_discover(self, source: str, devices: list[DiscoveredDevice]):
+        hosts = self._provider_helper.to_termix_hosts(
+            devices,
+            ssh_user=self.settings.get_ssh_user(),
+            rdp_user=self.settings.get_rdp_user(),
+            rdp_domain=self.settings.get_rdp_domain(),
+            folder=self.settings.get_folder() or None,
+            tags=self.settings.get_tags() + [source],
+        )
+        self._current_hosts = hosts
+        self.host_table.set_hosts(hosts)
+        self.status_var.set("")
+
+    def _do_export(self):
+        selected = self.host_table.get_selected_hosts()
+        if not selected:
+            messagebox.showwarning("No hosts", "No hosts selected for export.")
+            return
+
+        path = filedialog.asksaveasfilename(
+            title="Export hosts as JSON",
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json")],
+        )
+        if not path:
+            return
+
+        data = [h.to_api_dict() for h in selected]
+        Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.status_var.set(f"Exported {len(selected)} hosts to {Path(path).name}")
+
+    def _do_import(self):
+        selected = self.host_table.get_selected_hosts()
+        if not selected:
+            messagebox.showwarning("No hosts", "No hosts selected for import.")
+            return
+
+        url = self.settings.get_termix_url()
+        api_key = self.settings.get_api_key()
+        if not url or not api_key:
+            messagebox.showerror("Missing settings", "Please enter the Termix server URL and API key in the sidebar.")
+            return
+
+        self.import_btn.configure(state="disabled")
+        self.export_btn.configure(state="disabled")
+        self._progress_var.set(0)
+        self._progress_bar.pack(side="left", padx=(5, 0))
+        self.status_var.set("Importing...")
+
+        threading.Thread(
+            target=self._import_thread,
+            args=(selected, url, api_key),
+            daemon=True,
+        ).start()
+
+    def _update_progress(self, batch: int, total: int):
+        pct = (batch / total) * 100
+        self.after(0, lambda: self._progress_var.set(pct))
+        self.after(0, lambda b=batch, t=total: self.status_var.set(
+            f"Importing batch {b}/{t}..."))
+
+    def _import_thread(self, hosts: list[TermixHost], url: str, api_key: str):
+        try:
+            from termix_importer.termix_client import TermixClient
+            from termix_importer.models import AuthType
+
+            client = TermixClient(url, api_key, verify_ssl=self.settings.get_verify_ssl())
+
+            # Resolve credential name → ID for the current API user
+            cred_name = self.settings.get_credential_name()
+            if cred_name:
+                self.after(0, lambda: self.status_var.set(
+                    f"Resolving credential '{cred_name}'..."))
+                cred_id = client.resolve_credential_name(cred_name)
+                if cred_id is None:
+                    self.after(0, lambda n=cred_name: self._import_done(
+                        f"Error: Credential '{n}' not found in Termix. "
+                        f"Create it first in Termix → Credentials."))
+                    return
+
+                # Apply credential to all SSH hosts
+                for h in hosts:
+                    if h.connection_type == ConnectionType.SSH:
+                        h.auth_type = AuthType.CREDENTIAL
+                        h.credential_id = cred_id
+
+            n = len(hosts)
+            self.after(0, lambda: self.status_var.set(f"Importing {n} hosts..."))
+
+            result = client.bulk_import(
+                hosts,
+                overwrite=self.settings.get_overwrite(),
+                on_progress=self._update_progress,
+            )
+
+            msg = (
+                f"Done: {result.success} created, {result.updated} updated, "
+                f"{result.skipped} skipped, {result.failed} failed"
+            )
+            self.after(0, lambda m=msg: self._import_done(m))
+
+            if result.errors:
+                err_text = "\n".join(result.errors[:10])
+                self.after(0, lambda t=err_text: messagebox.showwarning("Import warnings", t))
+        except Exception as e:
+            msg = str(e)
+            if "timed out" in msg.lower() or "timeout" in msg.lower():
+                msg = "Connection timed out — check Termix URL and network."
+            elif "CERTIFICATE_VERIFY_FAILED" in msg:
+                msg = "SSL error — try enabling 'Verify SSL: off' in sidebar."
+            elif "Connection refused" in msg:
+                msg = "Connection refused — is Termix running?"
+            self.after(0, lambda m=msg: self._import_done(f"Error: {m}"))
+
+    def _import_done(self, msg: str):
+        self.import_btn.configure(state="normal")
+        self.export_btn.configure(state="normal")
+        self._progress_bar.pack_forget()
+        self._progress_var.set(0)
+        self.status_var.set(msg)
+
+
+class _ProviderHelper(Provider):
+    def discover(self) -> list[DiscoveredDevice]:
+        return []

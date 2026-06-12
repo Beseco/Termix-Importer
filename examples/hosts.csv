@@ -1,0 +1,7 @@
+name,ip,os,port,username,tags
+web-server-01,10.0.1.50,Linux Ubuntu 22.04,22,admin,web;production
+web-server-02,10.0.1.51,Linux Ubuntu 22.04,22,admin,web;production
+db-server-01,10.0.1.60,Linux Debian 12,22,dbadmin,database;production
+dc-01,10.0.1.10,Windows Server 2022,,administrator,domain-controller;production
+fileserver,10.0.1.20,Windows Server 2022,,administrator,fileserver;production
+dev-box,10.0.2.100,Linux Fedora 40,22,dev,development
