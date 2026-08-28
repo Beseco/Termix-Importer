@@ -230,7 +230,7 @@ class SettingsFrame(ttk.Frame):
         roles_frame.pack(fill="x", padx=10, pady=(0, 4))
 
         self._roles_listbox = tk.Listbox(
-            roles_frame, height=4, selectmode="multiple",
+            roles_frame, height=10, selectmode="multiple",
             bg=COLORS["bg"], fg=COLORS["fg"], font=FONT_SMALL,
             selectbackground=COLORS["accent"],
             selectforeground=COLORS["fg"],
