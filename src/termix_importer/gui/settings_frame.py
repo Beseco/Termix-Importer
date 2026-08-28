@@ -1,4 +1,4 @@
-"""Termix connection settings panel (sidebar)."""
+"""Termix connection settings panel (sidebar) with collapsible sections."""
 
 from __future__ import annotations
 
@@ -10,27 +10,108 @@ from termix_importer.config import load_config, save_config
 from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_HEADING, FONT_SMALL
 
 
+class _CollapsibleSection(ttk.Frame):
+    """A section with a clickable header that toggles visibility of its body."""
+
+    def __init__(self, master, title: str, collapsed: bool = False, **kwargs):
+        super().__init__(master, style="Card.TFrame", **kwargs)
+        self._collapsed = collapsed
+
+        # Header row (clickable)
+        self._header = tk.Frame(self, bg=COLORS["bg_card"], cursor="hand2")
+        self._header.pack(fill="x")
+
+        self._arrow_var = tk.StringVar(value="▶" if collapsed else "▼")
+        self._arrow = tk.Label(
+            self._header, textvariable=self._arrow_var,
+            font=("Segoe UI", 8), bg=COLORS["bg_card"], fg=COLORS["accent"],
+        )
+        self._arrow.pack(side="left", padx=(10, 4))
+
+        self._title_lbl = tk.Label(
+            self._header, text=title, font=FONT_BOLD,
+            bg=COLORS["bg_card"], fg=COLORS["fg"],
+        )
+        self._title_lbl.pack(side="left")
+
+        # Separator under header
+        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=10)
+
+        # Body container
+        self.body = ttk.Frame(self, style="Card.TFrame")
+        if not collapsed:
+            self.body.pack(fill="x")
+
+        # Bind click on header elements
+        for widget in (self._header, self._arrow, self._title_lbl):
+            widget.bind("<Button-1>", self._toggle)
+
+    def _toggle(self, event=None):
+        self._collapsed = not self._collapsed
+        if self._collapsed:
+            self.body.pack_forget()
+            self._arrow_var.set("▶")
+        else:
+            self.body.pack(fill="x")
+            self._arrow_var.set("▼")
+
+    def collapse(self):
+        if not self._collapsed:
+            self._toggle()
+
+    def expand(self):
+        if self._collapsed:
+            self._toggle()
+
+
 class SettingsFrame(ttk.Frame):
     def __init__(self, master, **kwargs):
         super().__init__(master, style="Card.TFrame", **kwargs)
+
+        # Scrollable container
+        self._canvas = tk.Canvas(self, bg=COLORS["bg_card"], highlightthickness=0)
+        self._scrollbar = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview)
+        self._scroll_frame = ttk.Frame(self._canvas, style="Card.TFrame")
+
+        self._scroll_frame.bind("<Configure>",
+            lambda e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
+
+        self._canvas_window = self._canvas.create_window((0, 0), window=self._scroll_frame, anchor="nw")
+        self._canvas.configure(yscrollcommand=self._scrollbar.set)
+
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self._scrollbar.pack(side="right", fill="y")
+
+        # Resize inner frame width to match canvas
+        self._canvas.bind("<Configure>",
+            lambda e: self._canvas.itemconfig(self._canvas_window, width=e.width))
+
+        # Mouse wheel scrolling
+        self._canvas.bind_all("<MouseWheel>",
+            lambda e: self._canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"))
+
         self._build()
         self._load()
 
     def _build(self):
+        parent = self._scroll_frame
         pad = {"padx": 10, "pady": (2, 4)}
 
-        ttk.Label(self, text="Termix Server", style="Heading.TLabel",
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(12, 8))
+        # ══════════════════════════════════════════════════════
+        # Section 1: Server Connection (collapsible)
+        # ══════════════════════════════════════════════════════
+        self._server_section = _CollapsibleSection(parent, "Termix Server")
+        self._server_section.pack(fill="x", pady=(4, 0))
+        body = self._server_section.body
 
-        self.url_entry = self._field("Server URL", "http://10.0.0.1:8080")
-        self.api_key_entry = self._field("API Key", "tmx_...", show="*")
+        self.url_entry = self._field(body, "Server URL", "http://10.0.0.1:8080")
+        self.api_key_entry = self._field(body, "API Key", "tmx_...", show="*")
 
         self.verify_ssl_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(self, text="Verify SSL", variable=self.verify_ssl_var).pack(anchor="w", **pad)
+        ttk.Checkbutton(body, text="Verify SSL", variable=self.verify_ssl_var).pack(anchor="w", **pad)
 
-        # Connection test
-        test_frame = ttk.Frame(self, style="Card.TFrame")
-        test_frame.pack(fill="x", padx=10, pady=(0, 4))
+        test_frame = ttk.Frame(body, style="Card.TFrame")
+        test_frame.pack(fill="x", padx=10, pady=(0, 8))
 
         self.test_btn = ttk.Button(test_frame, text="Test Connection",
                                    command=self._test_connection)
@@ -40,20 +121,29 @@ class SettingsFrame(ttk.Frame):
         ttk.Label(test_frame, textvariable=self._test_status_var, font=FONT_SMALL,
                   background=COLORS["bg_card"]).pack(side="left", padx=(8, 0))
 
-        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=10, pady=8)
-        ttk.Label(self, text="Default Credentials", font=FONT_BOLD,
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 4))
+        # ══════════════════════════════════════════════════════
+        # Section 2: Credentials (collapsible)
+        # ══════════════════════════════════════════════════════
+        self._cred_section = _CollapsibleSection(parent, "Credentials", collapsed=True)
+        self._cred_section.pack(fill="x", pady=(4, 0))
+        body = self._cred_section.body
 
-        self.ssh_user_entry = self._field("SSH User", "root")
-        self.rdp_user_entry = self._field("RDP User", "administrator")
-        self.rdp_domain_entry = self._field("RDP Domain", "DOMAIN")
+        ttk.Label(body, text="Default Users", font=FONT_SMALL,
+                  foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(4, 0))
 
-        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=10, pady=8)
-        ttk.Label(self, text="Credential Mode", font=FONT_BOLD,
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 4))
+        self.ssh_user_entry = self._field(body, "SSH User", "root")
+        self.rdp_user_entry = self._field(body, "RDP User", "administrator")
+        self.rdp_domain_entry = self._field(body, "RDP Domain", "DOMAIN")
+
+        ttk.Separator(body, orient="horizontal").pack(fill="x", padx=10, pady=6)
+
+        ttk.Label(body, text="Credential Mode", font=FONT_SMALL,
+                  foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 2))
 
         self.cred_mode_var = tk.StringVar(value="none")
-        modes_frame = ttk.Frame(self, style="Card.TFrame")
+        modes_frame = ttk.Frame(body, style="Card.TFrame")
         modes_frame.pack(fill="x", padx=10, pady=(0, 4))
 
         ttk.Radiobutton(
@@ -72,8 +162,8 @@ class SettingsFrame(ttk.Frame):
             command=self._on_cred_mode_change,
         ).pack(anchor="w")
 
-        # Credential name field (shown only when mode=credential)
-        self._cred_name_frame = ttk.Frame(self, style="Card.TFrame")
+        # Credential name (shown when mode=credential)
+        self._cred_name_frame = ttk.Frame(body, style="Card.TFrame")
 
         ttk.Label(self._cred_name_frame, text="Credential Name", font=FONT_SMALL,
                   foreground=COLORS["fg_dim"],
@@ -88,31 +178,35 @@ class SettingsFrame(ttk.Frame):
                        "Resolved per-user at import time.",
                   font=FONT_SMALL, foreground=COLORS["fg_dim"],
                   background=COLORS["bg_card"], justify="left",
-                  ).pack(anchor="w", padx=10, pady=(0, 4))
+                  ).pack(anchor="w", padx=10, pady=(0, 8))
 
-        # Import options
-        self._import_sep = ttk.Separator(self, orient="horizontal")
-        self._import_sep.pack(fill="x", padx=10, pady=8)
-        ttk.Label(self, text="Import Options", font=FONT_BOLD,
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 4))
+        # ══════════════════════════════════════════════════════
+        # Section 3: Import Options (always open)
+        # ══════════════════════════════════════════════════════
+        self._import_section = _CollapsibleSection(parent, "Import Options")
+        self._import_section.pack(fill="x", pady=(4, 0))
+        body = self._import_section.body
 
-        self.folder_entry = self._field("Folder", "VMware")
-        self.tags_entry = self._field("Tags (comma-sep.)", "vmware, imported")
+        self.folder_entry = self._field(body, "Folder", "VMware")
+        self.tags_entry = self._field(body, "Tags (comma-sep.)", "vmware, imported")
 
         self.overwrite_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self, text="Overwrite existing hosts", variable=self.overwrite_var).pack(anchor="w", **pad)
+        ttk.Checkbutton(body, text="Overwrite existing hosts",
+                        variable=self.overwrite_var).pack(anchor="w", **pad)
 
-        # ── Share with Roles ───────────────────────────────────
-        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=10, pady=8)
-        ttk.Label(self, text="Share with Roles", font=FONT_BOLD,
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 4))
+        # ══════════════════════════════════════════════════════
+        # Section 4: Share with Roles (collapsible)
+        # ══════════════════════════════════════════════════════
+        self._share_section = _CollapsibleSection(parent, "Share with Roles", collapsed=True)
+        self._share_section.pack(fill="x", pady=(4, 0))
+        body = self._share_section.body
 
-        ttk.Label(self, text="After import, share hosts with\nselected roles (requires Credential).",
+        ttk.Label(body, text="After import, share hosts with\nselected roles.",
                   font=FONT_SMALL, foreground=COLORS["fg_dim"],
                   background=COLORS["bg_card"], justify="left",
-                  ).pack(anchor="w", padx=10, pady=(0, 4))
+                  ).pack(anchor="w", padx=10, pady=(4, 4))
 
-        roles_frame = ttk.Frame(self, style="Card.TFrame")
+        roles_frame = ttk.Frame(body, style="Card.TFrame")
         roles_frame.pack(fill="x", padx=10, pady=(0, 4))
 
         self._roles_listbox = tk.Listbox(
@@ -129,24 +223,30 @@ class SettingsFrame(ttk.Frame):
         scrollbar.pack(side="right", fill="y")
         self._roles_listbox.configure(yscrollcommand=scrollbar.set)
 
-        self._roles_data: list[dict] = []  # [{id, name, displayName}, ...]
+        self._roles_data: list[dict] = []
 
-        ttk.Button(self, text="Refresh Roles", command=self._refresh_roles).pack(
+        ttk.Button(body, text="Refresh Roles", command=self._refresh_roles).pack(
             fill="x", padx=10, pady=(2, 4))
 
         self._roles_status_var = tk.StringVar()
-        ttk.Label(self, textvariable=self._roles_status_var, font=FONT_SMALL,
+        ttk.Label(body, textvariable=self._roles_status_var, font=FONT_SMALL,
                   foreground=COLORS["fg_dim"],
-                  background=COLORS["bg_card"]).pack(anchor="w", padx=10)
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 8))
 
-        ttk.Button(self, text="Save Settings", command=self._save).pack(fill="x", padx=10, pady=(8, 12))
+        # ══════════════════════════════════════════════════════
+        # Save button (always visible at bottom)
+        # ══════════════════════════════════════════════════════
+        ttk.Button(parent, text="Save Settings", command=self._save).pack(
+            fill="x", padx=10, pady=(8, 12))
 
-    def _field(self, label: str, placeholder: str, show: str = "") -> ttk.Entry:
-        ttk.Label(self, text=label, font=FONT_SMALL, foreground=COLORS["fg_dim"],
+    def _field(self, parent, label: str, placeholder: str, show: str = "") -> ttk.Entry:
+        ttk.Label(parent, text=label, font=FONT_SMALL, foreground=COLORS["fg_dim"],
                   background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(4, 0))
-        entry = ttk.Entry(self, show=show, font=FONT)
+        entry = ttk.Entry(parent, show=show, font=FONT)
         entry.pack(fill="x", padx=10, pady=(0, 4))
         return entry
+
+    # ── Connection test ─────────────────────────────────────
 
     def _test_connection(self):
         url = self.get_termix_url()
@@ -177,11 +277,54 @@ class SettingsFrame(ttk.Frame):
         self.test_btn.configure(state="normal")
         self._test_status_var.set(msg)
 
+    # ── Credential mode toggle ──────────────────────────────
+
     def _on_cred_mode_change(self):
         if self.cred_mode_var.get() == "credential":
-            self._cred_name_frame.pack(fill="x", before=self._import_sep)
+            self._cred_name_frame.pack(fill="x")
         else:
             self._cred_name_frame.pack_forget()
+
+    # ── Roles ───────────────────────────────────────────────
+
+    def _refresh_roles(self):
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            self._roles_status_var.set("Enter URL + Key first")
+            return
+
+        self._roles_status_var.set("Loading...")
+
+        def _do_load():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+                roles = client.list_roles()
+                self.after(0, lambda r=roles: self._set_roles(r))
+            except Exception as e:
+                msg = str(e)[:40]
+                self.after(0, lambda m=msg: self._roles_status_var.set(m))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _set_roles(self, roles: list[dict]):
+        self._roles_data = roles
+        self._roles_listbox.delete(0, "end")
+        saved = load_config().get("share_roles", [])
+        for i, r in enumerate(roles):
+            display = r.get("displayName") or r.get("name", "?")
+            # Clean up display names like "rbac.roles.admin" → "Admin"
+            if display.startswith("rbac.roles."):
+                display = display.split(".")[-1].capitalize()
+            marker = " ★" if r.get("isSystem") else ""
+            self._roles_listbox.insert("end", f"  {display}{marker}")
+            if r.get("name") in saved or r.get("id") in saved:
+                self._roles_listbox.selection_set(i)
+        n = len(roles)
+        self._roles_status_var.set(f"{n} role{'s' if n != 1 else ''} found")
+
+    # ── Getters ─────────────────────────────────────────────
 
     def _get(self, entry: ttk.Entry) -> str:
         return entry.get().strip()
@@ -211,7 +354,6 @@ class SettingsFrame(ttk.Frame):
         return self._get(self.rdp_domain_entry)
 
     def get_credential_name(self) -> str:
-        """Return the credential name to resolve, or empty string."""
         if self.cred_mode_var.get() != "credential":
             return ""
         return self._get(self.cred_name_entry)
@@ -229,58 +371,33 @@ class SettingsFrame(ttk.Frame):
         return self.overwrite_var.get()
 
     def get_selected_role_ids(self) -> list[int]:
-        """Return list of selected role IDs for auto-share."""
         indices = self._roles_listbox.curselection()
         return [self._roles_data[i]["id"] for i in indices if i < len(self._roles_data)]
 
     def get_selected_role_names(self) -> list[str]:
-        """Return list of selected role display names."""
         indices = self._roles_listbox.curselection()
         return [self._roles_data[i].get("displayName", self._roles_data[i]["name"])
                 for i in indices if i < len(self._roles_data)]
 
-    def _refresh_roles(self):
-        url = self.get_termix_url()
-        api_key = self._get(self.api_key_entry)
-        if not url or not api_key:
-            self._roles_status_var.set("Enter URL + Key first")
-            return
-
-        self._roles_status_var.set("Loading...")
-
-        def _do_load():
-            try:
-                from termix_importer.termix_client import TermixClient
-                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
-                roles = client.list_roles()
-                # Filter out system roles (admin, user) — only custom roles
-                custom = [r for r in roles if not r.get("isSystem", False)]
-                self.after(0, lambda r=custom: self._set_roles(r))
-            except Exception as e:
-                msg = str(e)[:40]
-                self.after(0, lambda m=msg: self._roles_status_var.set(m))
-
-        threading.Thread(target=_do_load, daemon=True).start()
-
-    def _set_roles(self, roles: list[dict]):
-        self._roles_data = roles
-        self._roles_listbox.delete(0, "end")
-        # Restore previously saved selection
-        saved = load_config().get("share_roles", [])
-        for i, r in enumerate(roles):
-            display = r.get("displayName") or r.get("name", "?")
-            self._roles_listbox.insert("end", f"  {display}")
-            if r.get("name") in saved or r.get("id") in saved:
-                self._roles_listbox.selection_set(i)
-        n = len(roles)
-        self._roles_status_var.set(f"{n} role{'s' if n != 1 else ''} found")
+    # ── Save / Load ─────────────────────────────────────────
 
     def _save(self):
-        # Save selected role names for persistence
         selected_roles = []
         for i in self._roles_listbox.curselection():
             if i < len(self._roles_data):
                 selected_roles.append(self._roles_data[i].get("name", ""))
+
+        # Remember which sections are collapsed
+        collapsed = []
+        if self._server_section._collapsed:
+            collapsed.append("server")
+        if self._cred_section._collapsed:
+            collapsed.append("credentials")
+        if self._import_section._collapsed:
+            collapsed.append("import")
+        if self._share_section._collapsed:
+            collapsed.append("share")
+
         save_config({
             "termix_url": self.get_termix_url(),
             "api_key": self._get(self.api_key_entry),
@@ -293,6 +410,7 @@ class SettingsFrame(ttk.Frame):
             "cred_mode": self.cred_mode_var.get(),
             "credential_name": self._get(self.cred_name_entry),
             "share_roles": selected_roles,
+            "collapsed_sections": collapsed,
         })
 
     def _load(self):
@@ -318,3 +436,14 @@ class SettingsFrame(ttk.Frame):
 
         if cred_mode == "credential":
             self._on_cred_mode_change()
+
+        # Restore collapsed state
+        collapsed = data.get("collapsed_sections", ["credentials", "share"])
+        if "server" in collapsed:
+            self._server_section.collapse()
+        if "credentials" in collapsed:
+            self._cred_section.collapse()
+        if "import" in collapsed:
+            self._import_section.collapse()
+        if "share" in collapsed:
+            self._share_section.collapse()
