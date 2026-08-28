@@ -37,7 +37,17 @@ class VmwareTab(ttk.Frame):
         row3 = ttk.Frame(form)
         row3.pack(fill="x", pady=(0, 6))
 
-        self.folder_filter_entry = self._field(row3, "VM Folder Filter (optional)", 25)
+        folder_frame = ttk.Frame(row3)
+        folder_frame.pack(side="left", padx=(0, 10))
+        ttk.Label(folder_frame, text="VM Folder Filter (optional)", font=FONT_SMALL,
+                  foreground=COLORS["fg_dim"]).pack(anchor="w")
+        folder_inner = ttk.Frame(folder_frame)
+        folder_inner.pack(fill="x")
+        self.folder_filter_combo = ttk.Combobox(folder_inner, width=22, font=FONT)
+        self.folder_filter_combo.pack(side="left", fill="x", expand=True)
+        self._folder_load_btn = ttk.Button(folder_inner, text="↻", width=3,
+                                            command=self._load_folders)
+        self._folder_load_btn.pack(side="right", padx=(2, 0))
 
         self.powered_off_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(row3, text="Include powered-off", variable=self.powered_off_var).pack(side="left", padx=10)
@@ -75,7 +85,7 @@ class VmwareTab(ttk.Frame):
         port = int(self.port_entry.get().strip() or "443")
         no_ssl = self.no_ssl_var.get()
         incl_off = self.powered_off_var.get()
-        folder = self.folder_filter_entry.get().strip() or None
+        folder = self.folder_filter_combo.get().strip() or None
 
         try:
             from termix_importer.providers.vmware import VmwareProvider
@@ -110,12 +120,52 @@ class VmwareTab(ttk.Frame):
         self.discover_btn.configure(state="normal")
         self.status_var.set(f"Error: {msg[:100]}")
 
+    def _load_folders(self):
+        """Load VM folder list from vSphere in background."""
+        host = self.vcenter_entry.get().strip()
+        user = self.user_entry.get().strip()
+        pwd = self.pass_entry.get().strip()
+        port = int(self.port_entry.get().strip() or "443")
+        no_ssl = self.no_ssl_var.get()
+
+        if not host or not user or not pwd:
+            self.status_var.set("Enter host, user and password first")
+            return
+
+        self._folder_load_btn.configure(state="disabled")
+        self.status_var.set("Loading folders...")
+
+        def _do_load():
+            try:
+                from termix_importer.providers.vmware import VmwareProvider
+                provider = VmwareProvider(
+                    host=host, username=user, password=pwd, port=port,
+                    verify_ssl=not no_ssl,
+                )
+                folders = provider.list_folders()
+                self.after(0, lambda f=folders: self._set_folders(f))
+            except Exception as e:
+                msg = str(e)[:60]
+                self.after(0, lambda m=msg: self._folder_error(m))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _set_folders(self, folders: list[str]):
+        self._folder_load_btn.configure(state="normal")
+        current = self.folder_filter_combo.get()
+        self.folder_filter_combo["values"] = folders
+        self.status_var.set(f"Found {len(folders)} folders")
+
+    def _folder_error(self, msg: str):
+        self._folder_load_btn.configure(state="normal")
+        self.status_var.set(f"Folder error: {msg}")
+
     def _save(self):
         save_config({
             "vcenter_host": self.vcenter_entry.get().strip(),
             "vcenter_port": self.port_entry.get().strip(),
             "vcenter_user": self.user_entry.get().strip(),
-            "vcenter_folder_filter": self.folder_filter_entry.get().strip(),
+            "vcenter_folder_filter": self.folder_filter_combo.get().strip(),
             "vcenter_skip_ssl": self.no_ssl_var.get(),
             "vcenter_include_off": self.powered_off_var.get(),
         })
@@ -126,7 +176,7 @@ class VmwareTab(ttk.Frame):
             (self.vcenter_entry, "vcenter_host", ""),
             (self.port_entry, "vcenter_port", "443"),
             (self.user_entry, "vcenter_user", ""),
-            (self.folder_filter_entry, "vcenter_folder_filter", ""),
+            (self.folder_filter_combo, "vcenter_folder_filter", ""),
         ]:
             val = data.get(key, default)
             if val:
