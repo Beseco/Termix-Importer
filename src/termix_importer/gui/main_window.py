@@ -241,11 +241,11 @@ class MainWindow(tk.Tk):
         """Translate cryptic Termix API errors into user-friendly messages."""
         low = raw.lower()
 
-        if "data not unlocked" in low:
+        if "data not unlocked" in low or "stays locked" in low or "encryption key" in low:
             return (
                 f"{raw}\n"
                 "→ Bitte zuerst in der Termix Web-UI einloggen, um die "
-                "Benutzerdaten zu entsperren, dann Import wiederholen."
+                "Verschlüsselungsdaten zu migrieren/entsperren, dann Import wiederholen."
             )
         if "not null" in low and "username" in low:
             return (
