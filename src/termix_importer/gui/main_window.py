@@ -202,12 +202,75 @@ class MainWindow(tk.Tk):
                         h.auth_type = AuthType.CREDENTIAL
                         h.credential_id = cred_id
 
+            # ── Duplicate detection ────────────────────────────────
+            self.after(0, lambda: self.status_var.set("Prüfe auf Duplikate..."))
+            overwrite = self.settings.get_overwrite()
+
+            try:
+                existing = client.list_hosts()
+                existing_ips: dict[str, dict] = {}
+                for eh in existing:
+                    ip = eh.get("ip", "")
+                    if ip:
+                        existing_ips[ip] = eh
+            except Exception:
+                existing_ips = {}
+
+            if existing_ips:
+                duplicates = [h for h in hosts if h.ip in existing_ips]
+                new_hosts = [h for h in hosts if h.ip not in existing_ips]
+            else:
+                duplicates = []
+                new_hosts = hosts
+
+            # If duplicates found and overwrite not already enabled, ask user
+            if duplicates and not overwrite:
+                dup_details = []
+                for h in duplicates[:5]:
+                    old = existing_ips.get(h.ip, {})
+                    old_folder = old.get("folder", "—")
+                    new_folder = h.folder or "—"
+                    move = f" ({old_folder} → {new_folder})" if old_folder != new_folder else ""
+                    dup_details.append(f"  • {h.name} ({h.ip}){move}")
+                if len(duplicates) > 5:
+                    dup_details.append(f"  … und {len(duplicates) - 5} weitere")
+
+                detail_text = "\n".join(dup_details)
+                msg = (
+                    f"{len(new_hosts)} neue Hosts, "
+                    f"{len(duplicates)} existieren bereits:\n\n"
+                    f"{detail_text}\n\n"
+                    f"Bestehende Hosts aktualisieren (inkl. Ordner-Verschiebung)?"
+                )
+
+                # Ask on the main thread and wait for answer
+                result_holder: list[bool] = []
+                event = threading.Event()
+
+                def _ask():
+                    answer = messagebox.askyesno("Duplikate gefunden", msg)
+                    result_holder.append(answer)
+                    event.set()
+
+                self.after(0, _ask)
+                event.wait()
+
+                if result_holder and result_holder[0]:
+                    overwrite = True
+                else:
+                    # User said no — only import new hosts
+                    hosts = new_hosts
+                    if not hosts:
+                        self.after(0, lambda: self._import_done(
+                            "Keine neuen Hosts zum Importieren."))
+                        return
+
             n = len(hosts)
             self.after(0, lambda: self.status_var.set(f"Importing {n} hosts..."))
 
             result = client.bulk_import(
                 hosts,
-                overwrite=self.settings.get_overwrite(),
+                overwrite=overwrite,
                 on_progress=self._update_progress,
             )
 
