@@ -162,23 +162,27 @@ class SettingsFrame(ttk.Frame):
             command=self._on_cred_mode_change,
         ).pack(anchor="w")
 
-        # Credential name (shown when mode=credential)
+        # Credential selection (shown when mode=credential)
         self._cred_name_frame = ttk.Frame(body, style="Card.TFrame")
 
-        ttk.Label(self._cred_name_frame, text="Credential Name", font=FONT_SMALL,
+        ttk.Label(self._cred_name_frame, text="Credential", font=FONT_SMALL,
                   foreground=COLORS["fg_dim"],
                   background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(4, 0))
 
-        self.cred_name_entry = ttk.Entry(self._cred_name_frame, font=FONT)
-        self.cred_name_entry.pack(fill="x", padx=10, pady=(0, 2))
+        cred_combo_frame = ttk.Frame(self._cred_name_frame, style="Card.TFrame")
+        cred_combo_frame.pack(fill="x", padx=10, pady=(0, 2))
 
-        ttk.Label(self._cred_name_frame,
-                  text="Each admin creates a credential\n"
-                       "with this name in Termix.\n"
-                       "Resolved per-user at import time.",
+        self.cred_name_entry = ttk.Combobox(cred_combo_frame, font=FONT)
+        self.cred_name_entry.pack(side="left", fill="x", expand=True)
+
+        self._cred_refresh_btn = ttk.Button(cred_combo_frame, text="↻", width=3,
+                                             command=self._refresh_credentials)
+        self._cred_refresh_btn.pack(side="right", padx=(4, 0))
+
+        self._cred_status_var = tk.StringVar()
+        ttk.Label(self._cred_name_frame, textvariable=self._cred_status_var,
                   font=FONT_SMALL, foreground=COLORS["fg_dim"],
-                  background=COLORS["bg_card"], justify="left",
-                  ).pack(anchor="w", padx=10, pady=(0, 8))
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 8))
 
         # ══════════════════════════════════════════════════════
         # Section 3: Import Options (always open)
@@ -300,6 +304,39 @@ class SettingsFrame(ttk.Frame):
             self._cred_name_frame.pack(fill="x")
         else:
             self._cred_name_frame.pack_forget()
+
+    # ── Credentials ─────────────────────────────────────────
+
+    def _refresh_credentials(self):
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            self._cred_status_var.set("URL + Key eingeben")
+            return
+
+        self._cred_status_var.set("Lade...")
+
+        def _do_load():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+                creds = client.list_credentials()
+                self.after(0, lambda c=creds: self._set_credentials(c))
+            except Exception as e:
+                msg = str(e)[:40]
+                self.after(0, lambda m=msg: self._cred_status_var.set(m))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _set_credentials(self, creds: list[dict]):
+        names = [c.get("name", "") for c in creds if c.get("name")]
+        current = self.cred_name_entry.get()
+        self.cred_name_entry["values"] = sorted(names)
+        # Keep current selection if still valid
+        if current and current in names:
+            self.cred_name_entry.set(current)
+        n = len(names)
+        self._cred_status_var.set(f"{n} Credential{'s' if n != 1 else ''}")
 
     # ── Folders ──────────────────────────────────────────────
 
@@ -568,6 +605,10 @@ class SettingsFrame(ttk.Frame):
                 folders = client.list_folders()
                 folders = sorted(set(f for f in folders if f))
                 self.after(0, lambda f=folders: self._set_folders(f))
+
+                # Load credentials
+                creds = client.list_credentials()
+                self.after(0, lambda c=creds: self._set_credentials(c))
 
                 # Load roles
                 roles = client.list_roles()
