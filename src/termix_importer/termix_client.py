@@ -91,6 +91,37 @@ class TermixClient:
                 return c.get("id")
         return None
 
+    def list_folders(self) -> list[str]:
+        """Return all folder names from Termix.
+
+        Combines explicit folders (GET /host/folders) with folder names
+        found on existing hosts.
+        """
+        folders: set[str] = set()
+
+        # 1. Explicit folders from sshFolders table
+        try:
+            data = self._request("GET", "/host/folders")
+            if isinstance(data, list):
+                for f in data:
+                    name = f.get("name", "") if isinstance(f, dict) else ""
+                    if name:
+                        folders.add(name)
+        except Exception:
+            pass
+
+        # 2. Folder names from existing hosts
+        try:
+            hosts = self.list_hosts()
+            for h in hosts:
+                folder = h.get("folder", "")
+                if folder:
+                    folders.add(folder)
+        except Exception:
+            pass
+
+        return sorted(folders)
+
     def list_roles(self) -> list[dict]:
         """Return all roles from Termix (GET /rbac/roles)."""
         try:

@@ -187,7 +187,19 @@ class SettingsFrame(ttk.Frame):
         self._import_section.pack(fill="x", pady=(4, 0))
         body = self._import_section.body
 
-        self.folder_entry = self._field(body, "Folder", "VMware")
+        ttk.Label(body, text="Folder", font=FONT_SMALL, foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(4, 0))
+
+        folder_frame = ttk.Frame(body, style="Card.TFrame")
+        folder_frame.pack(fill="x", padx=10, pady=(0, 4))
+
+        self.folder_combo = ttk.Combobox(folder_frame, font=FONT)
+        self.folder_combo.pack(side="left", fill="x", expand=True)
+
+        self._folder_refresh_btn = ttk.Button(folder_frame, text="↻", width=3,
+                                               command=self._refresh_folders)
+        self._folder_refresh_btn.pack(side="right", padx=(4, 0))
+
         self.tags_entry = self._field(body, "Tags (comma-sep.)", "vmware, imported")
 
         self.overwrite_var = tk.BooleanVar(value=False)
@@ -285,6 +297,34 @@ class SettingsFrame(ttk.Frame):
         else:
             self._cred_name_frame.pack_forget()
 
+    # ── Folders ──────────────────────────────────────────────
+
+    def _refresh_folders(self):
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            return
+
+        def _do_load():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+                folders = client.list_folders()
+                # Keep unique, sorted, filter empty
+                folders = sorted(set(f for f in folders if f))
+                self.after(0, lambda f=folders: self._set_folders(f))
+            except Exception:
+                pass
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _set_folders(self, folders: list[str]):
+        current = self.folder_combo.get()
+        self.folder_combo["values"] = folders
+        if current and current not in folders:
+            # Keep manually entered value
+            pass
+
     # ── Roles ───────────────────────────────────────────────
 
     def _refresh_roles(self):
@@ -359,7 +399,7 @@ class SettingsFrame(ttk.Frame):
         return self._get(self.cred_name_entry)
 
     def get_folder(self) -> str:
-        return self._get(self.folder_entry)
+        return self.folder_combo.get().strip()
 
     def get_tags(self) -> list[str]:
         raw = self._get(self.tags_entry)
@@ -405,7 +445,7 @@ class SettingsFrame(ttk.Frame):
             "ssh_user": self._get(self.ssh_user_entry),
             "rdp_user": self._get(self.rdp_user_entry),
             "rdp_domain": self._get(self.rdp_domain_entry),
-            "folder": self._get(self.folder_entry),
+            "folder": self.folder_combo.get().strip(),
             "tags": self.tags_entry.get().strip(),
             "cred_mode": self.cred_mode_var.get(),
             "credential_name": self._get(self.cred_name_entry),
@@ -421,7 +461,7 @@ class SettingsFrame(ttk.Frame):
             (self.ssh_user_entry, "ssh_user"),
             (self.rdp_user_entry, "rdp_user"),
             (self.rdp_domain_entry, "rdp_domain"),
-            (self.folder_entry, "folder"),
+            (self.folder_combo, "folder"),
             (self.tags_entry, "tags"),
             (self.cred_name_entry, "credential_name"),
         ]:
