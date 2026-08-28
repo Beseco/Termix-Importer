@@ -323,16 +323,16 @@ class SettingsFrame(ttk.Frame):
         threading.Thread(target=_do_load, daemon=True).start()
 
     def _create_folder(self):
-        """Open a dialog to create a new folder in Termix."""
-        url = self.get_termix_url()
-        api_key = self._get(self.api_key_entry)
-        if not url or not api_key:
-            return
+        """Open a dialog to add a new folder name.
 
-        # Simple input dialog
+        Termix folders are created implicitly when hosts are imported
+        with a folder name — there is no separate API to create them.
+        This dialog lets the user type a new folder name, adds it to
+        the dropdown and selects it so the next import uses it.
+        """
         dialog = tk.Toplevel(self)
         dialog.title("Neuen Ordner anlegen")
-        dialog.geometry("350x130")
+        dialog.geometry("350x120")
         dialog.resizable(False, False)
         dialog.configure(bg=COLORS["bg_card"])
         dialog.transient(self)
@@ -344,46 +344,29 @@ class SettingsFrame(ttk.Frame):
         name_entry.pack(fill="x", padx=15)
         name_entry.focus_set()
 
-        status_var = tk.StringVar()
-        tk.Label(dialog, textvariable=status_var, font=FONT_SMALL,
-                 bg=COLORS["bg_card"], fg=COLORS["fg_dim"]).pack(anchor="w", padx=15, pady=(4, 0))
+        tk.Label(dialog, text="Wird beim nächsten Import in Termix angelegt.",
+                 font=FONT_SMALL, bg=COLORS["bg_card"],
+                 fg=COLORS["fg_dim"]).pack(anchor="w", padx=15, pady=(4, 0))
 
-        def _do_create():
+        def _do_add():
             folder_name = name_entry.get().strip()
             if not folder_name:
-                status_var.set("Name darf nicht leer sein")
                 return
-            status_var.set("Erstelle...")
-
-            def _run():
-                try:
-                    from termix_importer.termix_client import TermixClient
-                    client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
-                    client.create_folder(folder_name)
-                    self.after(0, lambda: self._folder_created(folder_name, dialog))
-                except Exception as e:
-                    msg = str(e)[:60]
-                    self.after(0, lambda m=msg: status_var.set(f"Fehler: {m}"))
-
-            threading.Thread(target=_run, daemon=True).start()
+            # Add to combobox and select it
+            current_vals = list(self.folder_combo["values"])
+            if folder_name not in current_vals:
+                current_vals.append(folder_name)
+                current_vals.sort()
+                self.folder_combo["values"] = current_vals
+            self.folder_combo.set(folder_name)
+            dialog.destroy()
 
         btn_frame = ttk.Frame(dialog)
         btn_frame.pack(fill="x", padx=15, pady=(8, 0))
-        ttk.Button(btn_frame, text="Anlegen", command=_do_create).pack(side="left")
+        ttk.Button(btn_frame, text="Übernehmen", command=_do_add).pack(side="left")
         ttk.Button(btn_frame, text="Abbrechen", command=dialog.destroy).pack(side="right")
 
-        name_entry.bind("<Return>", lambda e: _do_create())
-
-    def _folder_created(self, name: str, dialog: tk.Toplevel):
-        """Called after a folder was successfully created."""
-        dialog.destroy()
-        # Add to combobox and select it
-        current_vals = list(self.folder_combo["values"])
-        if name not in current_vals:
-            current_vals.append(name)
-            current_vals.sort()
-            self.folder_combo["values"] = current_vals
-        self.folder_combo.set(name)
+        name_entry.bind("<Return>", lambda e: _do_add())
 
     def _set_folders(self, folders: list[str]):
         current = self.folder_combo.get()
