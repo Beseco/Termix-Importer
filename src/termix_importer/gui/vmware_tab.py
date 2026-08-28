@@ -165,6 +165,7 @@ class VmwareTab(ttk.Frame):
             "vcenter_host": self.vcenter_entry.get().strip(),
             "vcenter_port": self.port_entry.get().strip(),
             "vcenter_user": self.user_entry.get().strip(),
+            "vcenter_password": self.pass_entry.get().strip(),
             "vcenter_folder_filter": self.folder_filter_combo.get().strip(),
             "vcenter_skip_ssl": self.no_ssl_var.get(),
             "vcenter_include_off": self.powered_off_var.get(),
@@ -176,6 +177,7 @@ class VmwareTab(ttk.Frame):
             (self.vcenter_entry, "vcenter_host", ""),
             (self.port_entry, "vcenter_port", "443"),
             (self.user_entry, "vcenter_user", ""),
+            (self.pass_entry, "vcenter_password", ""),
             (self.folder_filter_combo, "vcenter_folder_filter", ""),
         ]:
             val = data.get(key, default)

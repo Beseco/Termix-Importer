@@ -196,6 +196,10 @@ class SettingsFrame(ttk.Frame):
         self.folder_combo = ttk.Combobox(folder_frame, font=FONT)
         self.folder_combo.pack(side="left", fill="x", expand=True)
 
+        self._folder_add_btn = ttk.Button(folder_frame, text="+", width=3,
+                                           command=self._create_folder)
+        self._folder_add_btn.pack(side="right", padx=(4, 0))
+
         self._folder_refresh_btn = ttk.Button(folder_frame, text="↻", width=3,
                                                command=self._refresh_folders)
         self._folder_refresh_btn.pack(side="right", padx=(4, 0))
@@ -317,6 +321,69 @@ class SettingsFrame(ttk.Frame):
                 pass
 
         threading.Thread(target=_do_load, daemon=True).start()
+
+    def _create_folder(self):
+        """Open a dialog to create a new folder in Termix."""
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            return
+
+        # Simple input dialog
+        dialog = tk.Toplevel(self)
+        dialog.title("Neuen Ordner anlegen")
+        dialog.geometry("350x130")
+        dialog.resizable(False, False)
+        dialog.configure(bg=COLORS["bg_card"])
+        dialog.transient(self)
+        dialog.grab_set()
+
+        tk.Label(dialog, text="Ordner-Name:", font=FONT,
+                 bg=COLORS["bg_card"], fg=COLORS["fg"]).pack(anchor="w", padx=15, pady=(15, 4))
+        name_entry = ttk.Entry(dialog, font=FONT)
+        name_entry.pack(fill="x", padx=15)
+        name_entry.focus_set()
+
+        status_var = tk.StringVar()
+        tk.Label(dialog, textvariable=status_var, font=FONT_SMALL,
+                 bg=COLORS["bg_card"], fg=COLORS["fg_dim"]).pack(anchor="w", padx=15, pady=(4, 0))
+
+        def _do_create():
+            folder_name = name_entry.get().strip()
+            if not folder_name:
+                status_var.set("Name darf nicht leer sein")
+                return
+            status_var.set("Erstelle...")
+
+            def _run():
+                try:
+                    from termix_importer.termix_client import TermixClient
+                    client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+                    client.create_folder(folder_name)
+                    self.after(0, lambda: self._folder_created(folder_name, dialog))
+                except Exception as e:
+                    msg = str(e)[:60]
+                    self.after(0, lambda m=msg: status_var.set(f"Fehler: {m}"))
+
+            threading.Thread(target=_run, daemon=True).start()
+
+        btn_frame = ttk.Frame(dialog)
+        btn_frame.pack(fill="x", padx=15, pady=(8, 0))
+        ttk.Button(btn_frame, text="Anlegen", command=_do_create).pack(side="left")
+        ttk.Button(btn_frame, text="Abbrechen", command=dialog.destroy).pack(side="right")
+
+        name_entry.bind("<Return>", lambda e: _do_create())
+
+    def _folder_created(self, name: str, dialog: tk.Toplevel):
+        """Called after a folder was successfully created."""
+        dialog.destroy()
+        # Add to combobox and select it
+        current_vals = list(self.folder_combo["values"])
+        if name not in current_vals:
+            current_vals.append(name)
+            current_vals.sort()
+            self.folder_combo["values"] = current_vals
+        self.folder_combo.set(name)
 
     def _set_folders(self, folders: list[str]):
         current = self.folder_combo.get()
@@ -487,3 +554,44 @@ class SettingsFrame(ttk.Frame):
             self._import_section.collapse()
         if "share" in collapsed:
             self._share_section.collapse()
+
+    def auto_startup(self):
+        """Auto-test Termix connection and load folders on startup.
+
+        Call this via self.after(500, ...) from MainWindow after UI is built.
+        """
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            return
+
+        # Test connection + load folders in one background thread
+        def _do_startup():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+
+                # Test connection
+                ok = client.test_connection()
+                if ok:
+                    self.after(0, lambda: self._test_result("Connected!", "#50fa7b"))
+                    # If connected, auto-collapse server section
+                    self.after(0, self._server_section.collapse)
+                else:
+                    self.after(0, lambda: self._test_result("Connection failed", "#ff5555"))
+                    return
+
+                # Load folders
+                folders = client.list_folders()
+                folders = sorted(set(f for f in folders if f))
+                self.after(0, lambda f=folders: self._set_folders(f))
+
+                # Load roles
+                roles = client.list_roles()
+                self.after(0, lambda r=roles: self._set_roles(r))
+
+            except Exception as e:
+                msg = str(e)[:50]
+                self.after(0, lambda m=msg: self._test_result(m, "#ff5555"))
+
+        threading.Thread(target=_do_startup, daemon=True).start()

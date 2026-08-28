@@ -36,6 +36,9 @@ class MainWindow(tk.Tk):
 
         self._build()
 
+        # Auto-test Termix connection + load folders/roles on startup
+        self.after(500, self.settings.auto_startup)
+
     def _build(self):
         # ── Top bar ─────────────────────────────────────────────
         top = tk.Frame(self, bg=COLORS["bg_card"], height=50)

@@ -153,6 +153,13 @@ class TermixClient:
         except Exception:
             return False
 
+    def create_folder(self, name: str) -> dict:
+        """Create a new host folder in Termix.
+
+        Returns the created folder dict on success, raises on failure.
+        """
+        return self._request("POST", "/host/folders", {"name": name})
+
     def test_connection(self) -> bool:
         try:
             self._request("GET", "/host/db/host")
