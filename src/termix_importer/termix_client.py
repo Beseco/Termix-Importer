@@ -91,6 +91,37 @@ class TermixClient:
                 return c.get("id")
         return None
 
+    def list_roles(self) -> list[dict]:
+        """Return all roles from Termix (GET /rbac/roles)."""
+        try:
+            data = self._request("GET", "/rbac/roles")
+            if isinstance(data, dict):
+                return data.get("roles", [])
+            return []
+        except Exception:
+            return []
+
+    def list_hosts(self) -> list[dict]:
+        """Return all hosts for the current user (GET /host/db/host)."""
+        try:
+            data = self._request("GET", "/host/db/host")
+            if isinstance(data, list):
+                return data
+            return []
+        except Exception:
+            return []
+
+    def share_host_with_role(self, host_id: int, role_id: int) -> bool:
+        """Share a host with a role (POST /rbac/host/:id/share)."""
+        try:
+            self._request("POST", f"/rbac/host/{host_id}/share", {
+                "targetType": "role",
+                "targetRoleId": role_id,
+            })
+            return True
+        except Exception:
+            return False
+
     def test_connection(self) -> bool:
         try:
             self._request("GET", "/host/db/host")

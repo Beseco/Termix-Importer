@@ -212,6 +212,22 @@ class MainWindow(tk.Tk):
                 f"Done: {result.success} created, {result.updated} updated, "
                 f"{result.skipped} skipped, {result.failed} failed"
             )
+
+            # ── Auto-Share with roles ───────────────────────────
+            role_ids = self.settings.get_selected_role_ids()
+            if role_ids and (result.success > 0 or result.updated > 0):
+                role_names = self.settings.get_selected_role_names()
+                self.after(0, lambda: self.status_var.set(
+                    f"Sharing with {len(role_ids)} role(s)..."))
+
+                share_ok, share_fail = self._auto_share(
+                    client, hosts, role_ids)
+
+                if share_ok > 0:
+                    msg += f"\nShared {share_ok} hosts with: {', '.join(role_names)}"
+                if share_fail > 0:
+                    msg += f"\n{share_fail} hosts could not be shared (credential required)"
+
             self.after(0, lambda m=msg: self._import_done(m))
 
             if result.errors:
@@ -235,6 +251,47 @@ class MainWindow(tk.Tk):
         self._progress_var.set(0)
         self.status_var.set(msg)
 
+
+    @staticmethod
+    def _auto_share(client, hosts: list[TermixHost], role_ids: list[int]) -> tuple[int, int]:
+        """Share imported hosts with roles. Returns (shared_ok, shared_fail)."""
+        # Fetch all hosts for the user to find IDs by IP
+        try:
+            all_hosts = client.list_hosts()
+        except Exception:
+            return 0, len(hosts)
+
+        # Build lookup: ip → host_id
+        ip_to_id: dict[str, int] = {}
+        for h in all_hosts:
+            ip = h.get("ip", "")
+            hid = h.get("id")
+            if ip and hid:
+                ip_to_id[ip] = hid
+
+        shared_ok = 0
+        shared_fail = 0
+
+        for h in hosts:
+            host_id = ip_to_id.get(h.ip)
+            if not host_id:
+                shared_fail += 1
+                continue
+
+            ok = False
+            for role_id in role_ids:
+                if client.share_host_with_role(host_id, role_id):
+                    ok = True
+                else:
+                    # Sharing failed — likely missing credentialId
+                    pass
+
+            if ok:
+                shared_ok += 1
+            else:
+                shared_fail += 1
+
+        return shared_ok, shared_fail
 
     @staticmethod
     def _friendly_error(raw: str) -> str:

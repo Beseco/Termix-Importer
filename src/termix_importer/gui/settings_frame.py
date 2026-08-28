@@ -102,6 +102,43 @@ class SettingsFrame(ttk.Frame):
         self.overwrite_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(self, text="Overwrite existing hosts", variable=self.overwrite_var).pack(anchor="w", **pad)
 
+        # ── Share with Roles ───────────────────────────────────
+        ttk.Separator(self, orient="horizontal").pack(fill="x", padx=10, pady=8)
+        ttk.Label(self, text="Share with Roles", font=FONT_BOLD,
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(0, 4))
+
+        ttk.Label(self, text="After import, share hosts with\nselected roles (requires Credential).",
+                  font=FONT_SMALL, foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"], justify="left",
+                  ).pack(anchor="w", padx=10, pady=(0, 4))
+
+        roles_frame = ttk.Frame(self, style="Card.TFrame")
+        roles_frame.pack(fill="x", padx=10, pady=(0, 4))
+
+        self._roles_listbox = tk.Listbox(
+            roles_frame, height=4, selectmode="multiple",
+            bg=COLORS["bg"], fg=COLORS["fg"], font=FONT_SMALL,
+            selectbackground=COLORS["accent"],
+            selectforeground=COLORS["fg"],
+            highlightthickness=0, bd=1, relief="solid",
+        )
+        self._roles_listbox.pack(fill="x", side="left", expand=True)
+
+        scrollbar = ttk.Scrollbar(roles_frame, orient="vertical",
+                                   command=self._roles_listbox.yview)
+        scrollbar.pack(side="right", fill="y")
+        self._roles_listbox.configure(yscrollcommand=scrollbar.set)
+
+        self._roles_data: list[dict] = []  # [{id, name, displayName}, ...]
+
+        ttk.Button(self, text="Refresh Roles", command=self._refresh_roles).pack(
+            fill="x", padx=10, pady=(2, 4))
+
+        self._roles_status_var = tk.StringVar()
+        ttk.Label(self, textvariable=self._roles_status_var, font=FONT_SMALL,
+                  foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10)
+
         ttk.Button(self, text="Save Settings", command=self._save).pack(fill="x", padx=10, pady=(8, 12))
 
     def _field(self, label: str, placeholder: str, show: str = "") -> ttk.Entry:
@@ -191,7 +228,59 @@ class SettingsFrame(ttk.Frame):
     def get_overwrite(self) -> bool:
         return self.overwrite_var.get()
 
+    def get_selected_role_ids(self) -> list[int]:
+        """Return list of selected role IDs for auto-share."""
+        indices = self._roles_listbox.curselection()
+        return [self._roles_data[i]["id"] for i in indices if i < len(self._roles_data)]
+
+    def get_selected_role_names(self) -> list[str]:
+        """Return list of selected role display names."""
+        indices = self._roles_listbox.curselection()
+        return [self._roles_data[i].get("displayName", self._roles_data[i]["name"])
+                for i in indices if i < len(self._roles_data)]
+
+    def _refresh_roles(self):
+        url = self.get_termix_url()
+        api_key = self._get(self.api_key_entry)
+        if not url or not api_key:
+            self._roles_status_var.set("Enter URL + Key first")
+            return
+
+        self._roles_status_var.set("Loading...")
+
+        def _do_load():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key, verify_ssl=self.verify_ssl_var.get())
+                roles = client.list_roles()
+                # Filter out system roles (admin, user) — only custom roles
+                custom = [r for r in roles if not r.get("isSystem", False)]
+                self.after(0, lambda r=custom: self._set_roles(r))
+            except Exception as e:
+                msg = str(e)[:40]
+                self.after(0, lambda m=msg: self._roles_status_var.set(m))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _set_roles(self, roles: list[dict]):
+        self._roles_data = roles
+        self._roles_listbox.delete(0, "end")
+        # Restore previously saved selection
+        saved = load_config().get("share_roles", [])
+        for i, r in enumerate(roles):
+            display = r.get("displayName") or r.get("name", "?")
+            self._roles_listbox.insert("end", f"  {display}")
+            if r.get("name") in saved or r.get("id") in saved:
+                self._roles_listbox.selection_set(i)
+        n = len(roles)
+        self._roles_status_var.set(f"{n} role{'s' if n != 1 else ''} found")
+
     def _save(self):
+        # Save selected role names for persistence
+        selected_roles = []
+        for i in self._roles_listbox.curselection():
+            if i < len(self._roles_data):
+                selected_roles.append(self._roles_data[i].get("name", ""))
         save_config({
             "termix_url": self.get_termix_url(),
             "api_key": self._get(self.api_key_entry),
@@ -203,6 +292,7 @@ class SettingsFrame(ttk.Frame):
             "tags": self.tags_entry.get().strip(),
             "cred_mode": self.cred_mode_var.get(),
             "credential_name": self._get(self.cred_name_entry),
+            "share_roles": selected_roles,
         })
 
     def _load(self):
