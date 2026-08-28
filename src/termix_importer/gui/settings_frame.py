@@ -360,50 +360,29 @@ class SettingsFrame(ttk.Frame):
         threading.Thread(target=_do_load, daemon=True).start()
 
     def _create_folder(self):
-        """Open a dialog to add a new folder name.
+        """Let the user type a new folder name and select it.
 
-        Termix folders are created implicitly when hosts are imported
-        with a folder name — there is no separate API to create them.
-        This dialog lets the user type a new folder name, adds it to
-        the dropdown and selects it so the next import uses it.
+        Termix creates folders implicitly when hosts are imported with
+        a folder name — there is no separate REST API.  This dialog adds
+        the name to the local dropdown so the next import uses it.
         """
-        dialog = tk.Toplevel(self)
-        dialog.title("Neuen Ordner anlegen")
-        dialog.geometry("350x120")
-        dialog.resizable(False, False)
-        dialog.configure(bg=COLORS["bg_card"])
-        dialog.transient(self)
-        dialog.grab_set()
+        from tkinter import simpledialog
 
-        tk.Label(dialog, text="Ordner-Name:", font=FONT,
-                 bg=COLORS["bg_card"], fg=COLORS["fg"]).pack(anchor="w", padx=15, pady=(15, 4))
-        name_entry = ttk.Entry(dialog, font=FONT)
-        name_entry.pack(fill="x", padx=15)
-        name_entry.focus_set()
+        name = simpledialog.askstring(
+            "Neuer Ordner",
+            "Ordner-Name für den nächsten Import:",
+            parent=self,
+        )
+        if not name or not name.strip():
+            return
 
-        tk.Label(dialog, text="Wird beim nächsten Import in Termix angelegt.",
-                 font=FONT_SMALL, bg=COLORS["bg_card"],
-                 fg=COLORS["fg_dim"]).pack(anchor="w", padx=15, pady=(4, 0))
-
-        def _do_add():
-            folder_name = name_entry.get().strip()
-            if not folder_name:
-                return
-            # Add to combobox and select it
-            current_vals = list(self.folder_combo["values"])
-            if folder_name not in current_vals:
-                current_vals.append(folder_name)
-                current_vals.sort()
-                self.folder_combo["values"] = current_vals
-            self.folder_combo.set(folder_name)
-            dialog.destroy()
-
-        btn_frame = ttk.Frame(dialog)
-        btn_frame.pack(fill="x", padx=15, pady=(8, 0))
-        ttk.Button(btn_frame, text="Übernehmen", command=_do_add).pack(side="left")
-        ttk.Button(btn_frame, text="Abbrechen", command=dialog.destroy).pack(side="right")
-
-        name_entry.bind("<Return>", lambda e: _do_add())
+        name = name.strip()
+        current_vals = list(self.folder_combo["values"])
+        if name not in current_vals:
+            current_vals.append(name)
+            current_vals.sort()
+            self.folder_combo["values"] = current_vals
+        self.folder_combo.set(name)
 
     def _set_folders(self, folders: list[str]):
         current = self.folder_combo.get()
