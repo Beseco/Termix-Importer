@@ -215,7 +215,8 @@ class MainWindow(tk.Tk):
             self.after(0, lambda m=msg: self._import_done(m))
 
             if result.errors:
-                err_text = "\n".join(result.errors[:10])
+                friendly = [self._friendly_error(e) for e in result.errors[:10]]
+                err_text = "\n".join(friendly)
                 self.after(0, lambda t=err_text: messagebox.showwarning("Import warnings", t))
         except Exception as e:
             msg = str(e)
@@ -233,6 +234,42 @@ class MainWindow(tk.Tk):
         self._progress_bar.pack_forget()
         self._progress_var.set(0)
         self.status_var.set(msg)
+
+
+    @staticmethod
+    def _friendly_error(raw: str) -> str:
+        """Translate cryptic Termix API errors into user-friendly messages."""
+        low = raw.lower()
+
+        if "data not unlocked" in low:
+            return (
+                f"{raw}\n"
+                "→ Bitte zuerst in der Termix Web-UI einloggen, um die "
+                "Benutzerdaten zu entsperren, dann Import wiederholen."
+            )
+        if "not null" in low and "username" in low:
+            return (
+                f"{raw}\n"
+                "→ SSH-Username darf nicht leer sein. Bitte im Sidebar "
+                "einen SSH-User eintragen oder Credential-Modus nutzen."
+            )
+        if "credential" in low and "not found" in low:
+            return (
+                f"{raw}\n"
+                "→ Die angegebene Credential existiert nicht in Termix. "
+                "Bitte zuerst unter Credentials anlegen."
+            )
+        if "already exists" in low:
+            return (
+                f"{raw}\n"
+                "→ Host existiert bereits. 'Overwrite' aktivieren um zu aktualisieren."
+            )
+        if "permission" in low or "forbidden" in low or "unauthorized" in low:
+            return (
+                f"{raw}\n"
+                "→ Fehlende Berechtigung. API-Key prüfen oder Admin kontaktieren."
+            )
+        return raw
 
 
 class _ProviderHelper(Provider):
