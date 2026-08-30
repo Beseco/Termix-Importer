@@ -75,9 +75,6 @@ class ProxmoxTab(ttk.Frame):
         ttk.Checkbutton(row_opts, text="Skip SSL verify",
                         variable=self.no_ssl_var).pack(side="left", padx=5)
 
-        self.source_prefix_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row_opts, text='Prefix "Proxmox/"',
-                        variable=self.source_prefix_var).pack(side="left", padx=5)
 
         btn_frame = ttk.Frame(form)
         btn_frame.pack(fill="x")
@@ -163,11 +160,6 @@ class ProxmoxTab(ttk.Frame):
         n_vm = sum(1 for d in devices if d.metadata.get("type") == "qemu")
         n_ct = sum(1 for d in devices if d.metadata.get("type") == "lxc")
         self.status_var.set(f"Found {len(devices)} devices ({n_vm} VMs, {n_ct} containers)")
-
-        if self.source_prefix_var.get():
-            for d in devices:
-                node = d.metadata.get("node", "")
-                d.metadata["source_folder"] = f"Proxmox/{node}" if node else "Proxmox"
 
         self._on_discover("proxmox", devices)
 

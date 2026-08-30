@@ -55,9 +55,6 @@ class VmwareTab(ttk.Frame):
         self.no_ssl_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(row3, text="Skip SSL verify", variable=self.no_ssl_var).pack(side="left", padx=5)
 
-        self.source_prefix_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row3, text='Prefix "VMware/"', variable=self.source_prefix_var).pack(side="left", padx=5)
-
         btn_frame = ttk.Frame(form)
         btn_frame.pack(fill="x")
 
@@ -117,12 +114,6 @@ class VmwareTab(ttk.Frame):
     def _done(self, devices: list[DiscoveredDevice]):
         self.discover_btn.configure(state="normal")
         self.status_var.set(f"Found {len(devices)} VMs")
-
-        if self.source_prefix_var.get():
-            for d in devices:
-                fp = d.metadata.get("folder_path", "")
-                d.metadata["source_folder"] = f"VMware/{fp}" if fp else "VMware"
-
         self._on_discover("vmware", devices)
 
     def _error(self, msg: str):

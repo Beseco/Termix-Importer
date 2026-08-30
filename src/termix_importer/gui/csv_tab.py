@@ -48,10 +48,6 @@ class CsvTab(ttk.Frame):
         )
         enc_combo.pack()
 
-        self.source_prefix_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(form, text='Prefix "CSV/"',
-                        variable=self.source_prefix_var).pack(anchor="w", pady=(0, 4))
-
         ttk.Label(form, text="Required columns: name, ip  |  Optional: os, port, username, tags",
                   font=FONT_SMALL, foreground=COLORS["fg_dim"]).pack(anchor="w", pady=(0, 6))
 
@@ -89,11 +85,6 @@ class CsvTab(ttk.Frame):
             )
             devices = provider.discover()
             self.status_var.set(f"Loaded {len(devices)} hosts")
-
-            if self.source_prefix_var.get():
-                for d in devices:
-                    d.metadata["source_folder"] = "CSV"
-
             self._on_discover("csv", devices)
         except SystemExit:
             self.status_var.set("File not found or invalid format.")

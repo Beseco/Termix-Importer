@@ -120,13 +120,42 @@ class MainWindow(tk.Tk):
         self.status_var = tk.StringVar()
         ttk.Label(action_bar, textvariable=self.status_var, style="Dim.TLabel").pack(side="left", padx=5)
 
+    # ── Source prefix mapping ──────────────────────────────────
+
+    @staticmethod
+    def _apply_source_prefix(source: str, devices: list[DiscoveredDevice]):
+        """Set ``source_folder`` on each device using the source name as prefix.
+
+        Uses backslash as separator — this matches the Termix folder hierarchy.
+        """
+        _PREFIX_MAP = {
+            "vmware":  ("VMware",  "folder_path"),
+            "proxmox": ("Proxmox", "node"),
+            "rdm":     ("RDM",     "rdm_group"),
+            "csv":     ("CSV",     None),
+            "netscan": ("Scan",    None),
+        }
+        prefix, meta_key = _PREFIX_MAP.get(source, (source.capitalize(), None))
+        for d in devices:
+            sub = d.metadata.get(meta_key, "") if meta_key else ""
+            d.metadata["source_folder"] = f"{prefix}\\{sub}" if sub else prefix
+
+    # ── Discover callback ───────────────────────────────────
+
     def _on_discover(self, source: str, devices: list[DiscoveredDevice]):
+        # Apply source prefix centrally if enabled
+        if self.settings.get_source_prefix():
+            self._apply_source_prefix(source, devices)
+
+        # When prefix is active the global folder field is ignored
+        folder = None if self.settings.get_source_prefix() else (self.settings.get_folder() or None)
+
         hosts = self._provider_helper.to_termix_hosts(
             devices,
             ssh_user=self.settings.get_ssh_user(),
             rdp_user=self.settings.get_rdp_user(),
             rdp_domain=self.settings.get_rdp_domain(),
-            folder=self.settings.get_folder() or None,
+            folder=folder,
             tags=self.settings.get_tags() + [source],
         )
         self._current_hosts = hosts
@@ -140,7 +169,7 @@ class MainWindow(tk.Tk):
                 val = d.metadata.get(key, "")
                 if val:
                     discovered_folders.add(val)
-                    break  # use first found key only
+                    break
         if discovered_folders:
             self.settings.merge_folders(sorted(discovered_folders))
 
@@ -219,66 +248,97 @@ class MainWindow(tk.Tk):
 
             # ── Duplicate detection ────────────────────────────────
             self.after(0, lambda: self.status_var.set("Prüfe auf Duplikate..."))
-            overwrite = self.settings.get_overwrite()
+            import_mode = self.settings.get_import_mode()
+            use_prefix = self.settings.get_source_prefix()
+            overwrite = import_mode == "sync"
 
             try:
                 existing = client.list_hosts()
-                existing_ips: dict[str, dict] = {}
-                for eh in existing:
-                    ip = eh.get("ip", "")
-                    if ip:
-                        existing_ips[ip] = eh
             except Exception:
-                existing_ips = {}
+                existing = []
 
-            if existing_ips:
-                duplicates = [h for h in hosts if h.ip in existing_ips]
-                new_hosts = [h for h in hosts if h.ip not in existing_ips]
+            # Build lookup — when prefix is active, key on (ip, folder)
+            # so the same IP in different folders is NOT a duplicate.
+            existing_lookup: dict[str | tuple, dict] = {}
+            for eh in existing:
+                ip = eh.get("ip", "")
+                if not ip:
+                    continue
+                if use_prefix:
+                    key = (ip, eh.get("folder", ""))
+                    existing_lookup[key] = eh
+                else:
+                    existing_lookup[ip] = eh
+
+            def _is_dup(h: TermixHost) -> bool:
+                if use_prefix:
+                    return (h.ip, h.folder or "") in existing_lookup
+                return h.ip in existing_lookup
+
+            def _get_existing(h: TermixHost) -> dict:
+                if use_prefix:
+                    return existing_lookup.get((h.ip, h.folder or ""), {})
+                return existing_lookup.get(h.ip, {})
+
+            if existing_lookup:
+                duplicates = [h for h in hosts if _is_dup(h)]
+                new_hosts = [h for h in hosts if not _is_dup(h)]
             else:
                 duplicates = []
                 new_hosts = hosts
 
-            # If duplicates found and overwrite not already enabled, ask user
-            if duplicates and not overwrite:
-                dup_details = []
-                for h in duplicates[:5]:
-                    old = existing_ips.get(h.ip, {})
-                    old_folder = old.get("folder", "—")
-                    new_folder = h.folder or "—"
-                    move = f" ({old_folder} → {new_folder})" if old_folder != new_folder else ""
-                    dup_details.append(f"  • {h.name} ({h.ip}){move}")
-                if len(duplicates) > 5:
-                    dup_details.append(f"  … und {len(duplicates) - 5} weitere")
+            # ── Handle duplicates based on import mode ────────────
+            if import_mode == "sync":
+                # Sync: import all, overwrite=True, no dialog
+                overwrite = True
+            elif import_mode == "new_only":
+                # New only: silently skip duplicates
+                hosts = new_hosts
+                overwrite = False
+                if not hosts:
+                    self.after(0, lambda: self._import_done(
+                        "Keine neuen Hosts zum Importieren."))
+                    return
+            else:
+                # "ask": show dialog if duplicates found
+                if duplicates:
+                    dup_details = []
+                    for h in duplicates[:5]:
+                        old = _get_existing(h)
+                        old_folder = old.get("folder", "—")
+                        new_folder = h.folder or "—"
+                        move = f" ({old_folder} → {new_folder})" if old_folder != new_folder else ""
+                        dup_details.append(f"  • {h.name} ({h.ip}){move}")
+                    if len(duplicates) > 5:
+                        dup_details.append(f"  … und {len(duplicates) - 5} weitere")
 
-                detail_text = "\n".join(dup_details)
-                msg = (
-                    f"{len(new_hosts)} neue Hosts, "
-                    f"{len(duplicates)} existieren bereits:\n\n"
-                    f"{detail_text}\n\n"
-                    f"Bestehende Hosts aktualisieren (inkl. Ordner-Verschiebung)?"
-                )
+                    detail_text = "\n".join(dup_details)
+                    msg = (
+                        f"{len(new_hosts)} neue Hosts, "
+                        f"{len(duplicates)} existieren bereits:\n\n"
+                        f"{detail_text}\n\n"
+                        f"Bestehende Hosts aktualisieren (inkl. Ordner-Verschiebung)?"
+                    )
 
-                # Ask on the main thread and wait for answer
-                result_holder: list[bool] = []
-                event = threading.Event()
+                    result_holder: list[bool] = []
+                    event = threading.Event()
 
-                def _ask():
-                    answer = messagebox.askyesno("Duplikate gefunden", msg)
-                    result_holder.append(answer)
-                    event.set()
+                    def _ask():
+                        answer = messagebox.askyesno("Duplikate gefunden", msg)
+                        result_holder.append(answer)
+                        event.set()
 
-                self.after(0, _ask)
-                event.wait()
+                    self.after(0, _ask)
+                    event.wait()
 
-                if result_holder and result_holder[0]:
-                    overwrite = True
-                else:
-                    # User said no — only import new hosts
-                    hosts = new_hosts
-                    if not hosts:
-                        self.after(0, lambda: self._import_done(
-                            "Keine neuen Hosts zum Importieren."))
-                        return
+                    if result_holder and result_holder[0]:
+                        overwrite = True
+                    else:
+                        hosts = new_hosts
+                        if not hosts:
+                            self.after(0, lambda: self._import_done(
+                                "Keine neuen Hosts zum Importieren."))
+                            return
 
             n = len(hosts)
             self.after(0, lambda: self.status_var.set(f"Importing {n} hosts..."))

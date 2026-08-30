@@ -98,9 +98,9 @@ class SettingsFrame(ttk.Frame):
         pad = {"padx": 10, "pady": (2, 4)}
 
         # ══════════════════════════════════════════════════════
-        # Section 1: Server Connection (collapsible)
+        # Section 1: Generelle Einstellungen (collapsible)
         # ══════════════════════════════════════════════════════
-        self._server_section = _CollapsibleSection(parent, "Termix Server")
+        self._server_section = _CollapsibleSection(parent, "Generelle Einstellungen")
         self._server_section.pack(fill="x", pady=(4, 0))
         body = self._server_section.body
 
@@ -120,6 +120,45 @@ class SettingsFrame(ttk.Frame):
         self._test_status_var = tk.StringVar()
         ttk.Label(test_frame, textvariable=self._test_status_var, font=FONT_SMALL,
                   background=COLORS["bg_card"]).pack(side="left", padx=(8, 0))
+
+        # ── Quell-Prefix ──────────────────────────────────────
+        ttk.Separator(body, orient="horizontal").pack(fill="x", padx=10, pady=6)
+
+        self.source_prefix_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            body, text="Quell-Ordner verwenden",
+            variable=self.source_prefix_var,
+            command=self._on_prefix_change,
+        ).pack(anchor="w", **pad)
+
+        self._prefix_hint = ttk.Label(
+            body, text="z.B. VMware\\Linux, RDM\\Server\\ADM",
+            font=FONT_SMALL, foreground=COLORS["fg_dim"],
+            background=COLORS["bg_card"],
+        )
+        self._prefix_hint.pack(anchor="w", padx=10, pady=(0, 4))
+
+        # ── Import-Modus ──────────────────────────────────────
+        ttk.Label(body, text="Import-Modus", font=FONT_SMALL,
+                  foreground=COLORS["fg_dim"],
+                  background=COLORS["bg_card"]).pack(anchor="w", padx=10, pady=(4, 0))
+
+        self.import_mode_var = tk.StringVar(value="ask")
+        mode_frame = ttk.Frame(body, style="Card.TFrame")
+        mode_frame.pack(fill="x", padx=10, pady=(0, 8))
+
+        ttk.Radiobutton(
+            mode_frame, text="Nachfragen — Bei Duplikaten fragen",
+            variable=self.import_mode_var, value="ask",
+        ).pack(anchor="w")
+        ttk.Radiobutton(
+            mode_frame, text="Sync — Bestehende aktualisieren",
+            variable=self.import_mode_var, value="sync",
+        ).pack(anchor="w")
+        ttk.Radiobutton(
+            mode_frame, text="Nur neue — Bestehende überspringen",
+            variable=self.import_mode_var, value="new_only",
+        ).pack(anchor="w")
 
         # ══════════════════════════════════════════════════════
         # Section 2: Credentials (collapsible)
@@ -210,9 +249,11 @@ class SettingsFrame(ttk.Frame):
 
         self.tags_entry = self._field(body, "Tags (comma-sep.)", "vmware, imported")
 
-        self.overwrite_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(body, text="Overwrite existing hosts",
-                        variable=self.overwrite_var).pack(anchor="w", **pad)
+        self._folder_disabled_hint = ttk.Label(
+            body, text="(Ordner wird per Quell-Prefix bestimmt)",
+            font=FONT_SMALL, foreground=COLORS["fg_dim"],
+            background=COLORS["bg_card"],
+        )
 
         # ══════════════════════════════════════════════════════
         # Section 4: Share with Roles (collapsible)
@@ -296,6 +337,21 @@ class SettingsFrame(ttk.Frame):
     def _test_result(self, msg: str, color: str = COLORS["fg_dim"]):
         self.test_btn.configure(state="normal")
         self._test_status_var.set(msg)
+
+    # ── Prefix toggle ──────────────────────────────────────
+
+    def _on_prefix_change(self):
+        """Enable/disable folder widgets based on prefix toggle."""
+        if self.source_prefix_var.get():
+            self.folder_combo.configure(state="disabled")
+            self._folder_add_btn.configure(state="disabled")
+            self._folder_refresh_btn.configure(state="disabled")
+            self._folder_disabled_hint.pack(anchor="w", padx=10, pady=(0, 4))
+        else:
+            self.folder_combo.configure(state="normal")
+            self._folder_add_btn.configure(state="normal")
+            self._folder_refresh_btn.configure(state="normal")
+            self._folder_disabled_hint.pack_forget()
 
     # ── Credential mode toggle ──────────────────────────────
 
@@ -479,8 +535,16 @@ class SettingsFrame(ttk.Frame):
             return []
         return [t.strip() for t in raw.split(",") if t.strip()]
 
+    def get_source_prefix(self) -> bool:
+        return self.source_prefix_var.get()
+
+    def get_import_mode(self) -> str:
+        """Return 'ask', 'sync', or 'new_only'."""
+        return self.import_mode_var.get()
+
     def get_overwrite(self) -> bool:
-        return self.overwrite_var.get()
+        """Backwards-compat: derives from import_mode."""
+        return self.import_mode_var.get() == "sync"
 
     def get_selected_role_ids(self) -> list[int]:
         indices = self._roles_listbox.curselection()
@@ -514,6 +578,8 @@ class SettingsFrame(ttk.Frame):
             "termix_url": self.get_termix_url(),
             "api_key": self._get(self.api_key_entry),
             "verify_ssl": self.verify_ssl_var.get(),
+            "source_prefix": self.source_prefix_var.get(),
+            "import_mode": self.import_mode_var.get(),
             "ssh_user": self._get(self.ssh_user_entry),
             "rdp_user": self._get(self.rdp_user_entry),
             "rdp_domain": self._get(self.rdp_domain_entry),
@@ -543,6 +609,12 @@ class SettingsFrame(ttk.Frame):
                 entry.insert(0, val)
 
         self.verify_ssl_var.set(data.get("verify_ssl", True))
+
+        self.source_prefix_var.set(data.get("source_prefix", False))
+        self._on_prefix_change()
+
+        self.import_mode_var.set(data.get("import_mode", "ask"))
+
         cred_mode = data.get("cred_mode", "none")
         self.cred_mode_var.set(cred_mode)
 

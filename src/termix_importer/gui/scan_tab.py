@@ -36,10 +36,6 @@ class ScanTab(ttk.Frame):
         self.ports_entry.pack()
         self.ports_entry.insert(0, "22,3389,5900,23")
 
-        self.source_prefix_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(form, text='Prefix "Scan/"',
-                        variable=self.source_prefix_var).pack(anchor="w", pady=(0, 4))
-
         ttk.Label(form, text="Requires nmap installed on your system (nmap.org). Scanning may take several minutes.",
                   font=FONT_SMALL, foreground=COLORS["fg_dim"]).pack(anchor="w", pady=(0, 6))
 
@@ -80,11 +76,6 @@ class ScanTab(ttk.Frame):
     def _done(self, devices: list[DiscoveredDevice]):
         self.scan_btn.configure(state="normal")
         self.status_var.set(f"Found {len(devices)} hosts")
-
-        if self.source_prefix_var.get():
-            for d in devices:
-                d.metadata["source_folder"] = "Scan"
-
         self._on_discover("netscan", devices)
 
     def _error(self, msg: str):

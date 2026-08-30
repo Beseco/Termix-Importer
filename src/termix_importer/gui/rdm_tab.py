@@ -53,9 +53,6 @@ class RdmTab(ttk.Frame):
         ttk.Checkbutton(row2, text="DNS → IP auflösen",
                         variable=self.resolve_var).pack(side="left", padx=(0, 8))
 
-        self.source_prefix_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row2, text='Prefix "RDM/"',
-                        variable=self.source_prefix_var).pack(side="left", padx=(0, 8))
 
         # Info text
         ttk.Label(form,
@@ -125,12 +122,6 @@ class RdmTab(ttk.Frame):
     def _done(self, devices):
         self.load_btn.configure(state="normal")
         self.status_var.set(f"{len(devices)} Hosts geladen")
-
-        if self.source_prefix_var.get():
-            for d in devices:
-                grp = d.metadata.get("rdm_group", "")
-                d.metadata["source_folder"] = f"RDM/{grp}" if grp else "RDM"
-
         self._on_discover("rdm", devices)
 
     def _error(self, msg: str):
