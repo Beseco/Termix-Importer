@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from termix_importer.config import load_config, save_config
 from termix_importer.gui.theme import COLORS, FONT, FONT_SMALL
 
 
@@ -13,6 +14,7 @@ class CsvTab(ttk.Frame):
         super().__init__(master, **kwargs)
         self._on_discover = on_discover
         self._build()
+        self._load_config()
 
     def _build(self):
         form = ttk.LabelFrame(self, text="  CSV Import  ", padding=10)
@@ -72,8 +74,10 @@ class CsvTab(ttk.Frame):
     def _load(self):
         file_path = self.file_entry.get().strip()
         if not file_path:
-            self.status_var.set("Please select a CSV file.")
+            self.status_var.set("Bitte eine CSV-Datei auswählen.")
             return
+
+        self._save_config()
 
         try:
             from termix_importer.providers.csv_provider import CsvProvider
@@ -84,9 +88,30 @@ class CsvTab(ttk.Frame):
                 encoding=self.encoding_var.get(),
             )
             devices = provider.discover()
-            self.status_var.set(f"Loaded {len(devices)} hosts")
+            self.status_var.set(f"{len(devices)} Hosts geladen")
             self._on_discover("csv", devices)
         except SystemExit:
-            self.status_var.set("File not found or invalid format.")
+            self.status_var.set("Datei nicht gefunden oder ungültiges Format.")
         except Exception as e:
-            self.status_var.set(f"Error: {str(e)[:80]}")
+            self.status_var.set(f"Fehler: {str(e)[:80]}")
+
+    def _save_config(self):
+        save_config({
+            "csv_file_path": self.file_entry.get().strip(),
+            "csv_delimiter": self.delimiter_entry.get().strip(),
+            "csv_encoding": self.encoding_var.get(),
+        })
+
+    def _load_config(self):
+        data = load_config()
+        val = data.get("csv_file_path", "")
+        if val:
+            self.file_entry.delete(0, "end")
+            self.file_entry.insert(0, val)
+        delim = data.get("csv_delimiter", "")
+        if delim:
+            self.delimiter_entry.delete(0, "end")
+            self.delimiter_entry.insert(0, delim)
+        enc = data.get("csv_encoding", "")
+        if enc:
+            self.encoding_var.set(enc)

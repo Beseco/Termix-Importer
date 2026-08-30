@@ -3,14 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "termix-importer"
-version = "0.10.1"
-description = "Desktop tool to import infrastructure into Termix from VMware, CSV, network scans, and more."
+name = "termix-explorer"
+version = "1.0.0"
+description = "Desktop management tool for Termix — browse hosts, manage folders, and import from VMware, Proxmox, RDM, CSV, and network scans."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "Termix Community" }]
-keywords = ["termix", "ssh", "rdp", "vmware", "import", "gui"]
+keywords = ["termix", "ssh", "rdp", "vmware", "import", "explorer", "gui"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: X11 Applications",
@@ -29,9 +29,11 @@ all = ["termix-importer[vmware,scan]"]
 dev = ["pytest>=8.0", "ruff>=0.4"]
 
 [project.scripts]
+termix-explorer = "termix_importer.app:main"
 termix-importer = "termix_importer.app:main"
 
 [project.gui-scripts]
+termix-explorer-gui = "termix_importer.app:main"
 termix-importer-gui = "termix_importer.app:main"
 
 [tool.setuptools.packages.find]

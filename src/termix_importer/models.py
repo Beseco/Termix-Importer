@@ -55,7 +55,11 @@ class TermixHost:
 
     notes: str | None = None
 
+    # Server-side ID — set when loaded from Termix API, not sent on import
+    termix_id: int | None = None
+
     def to_api_dict(self) -> dict:
+        SKIP = {"termix_id"}
         ALIAS = {
             "auth_type": "authType",
             "connection_type": "connectionType",
@@ -76,7 +80,7 @@ class TermixHost:
         }
         result = {}
         for k, v in self.__dict__.items():
-            if v is None:
+            if v is None or k in SKIP:
                 continue
             key = ALIAS.get(k, k)
             result[key] = v.value if isinstance(v, Enum) else v

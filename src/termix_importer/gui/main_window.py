@@ -1,44 +1,41 @@
-"""Main application window — pure tkinter/ttk, no external dependencies."""
+"""Main application window — Termix Explorer Host Browser."""
 
 from __future__ import annotations
 
 import json
 import threading
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from termix_importer import __version__
-from termix_importer.gui.csv_tab import CsvTab
+from termix_importer.config import load_config
+from termix_importer.gui.folder_list import FolderList
 from termix_importer.gui.host_table import HostTable
-from termix_importer.gui.proxmox_tab import ProxmoxTab
-from termix_importer.gui.rdm_tab import RdmTab
-from termix_importer.gui.scan_tab import ScanTab
-from termix_importer.gui.settings_frame import SettingsFrame
-from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_TITLE, apply_dark_theme
-from termix_importer.gui.vmware_tab import VmwareTab
-from termix_importer.models import ConnectionType, DiscoveredDevice, TermixHost
-from termix_importer.providers.base import Provider
+from termix_importer.gui.host_edit_dialog import HostEditDialog
+from termix_importer.gui.move_dialog import MoveDialog
+from termix_importer.gui.settings_dialog import SettingsDialog
+from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_SMALL, FONT_TITLE, apply_dark_theme
+from termix_importer.models import ConnectionType, TermixHost
 
 
 class MainWindow(tk.Tk):
     def __init__(self):
         super().__init__()
 
-        self.title(f"Termix Importer v{__version__}")
+        self.title(f"Termix Explorer v{__version__}")
         self.geometry("1280x820")
         self.minsize(1000, 650)
         self.configure(bg=COLORS["bg"])
 
         apply_dark_theme(self)
 
-        self._current_hosts: list[TermixHost] = []
-        self._provider_helper = _ProviderHelper()
-
+        self._all_hosts: list[TermixHost] = []
         self._build()
 
-        # Auto-test Termix connection + load folders/roles on startup
-        self.after(500, self.settings.auto_startup)
+        # Auto-load hosts on startup
+        self.after(500, self._auto_startup)
 
     def _build(self):
         # ── Top bar ─────────────────────────────────────────────
@@ -47,7 +44,7 @@ class MainWindow(tk.Tk):
         top.pack_propagate(False)
 
         tk.Label(
-            top, text="Termix Importer", font=FONT_TITLE,
+            top, text="Termix Explorer", font=FONT_TITLE,
             bg=COLORS["bg_card"], fg=COLORS["fg"],
         ).pack(side="left", padx=15)
 
@@ -56,422 +53,388 @@ class MainWindow(tk.Tk):
             bg=COLORS["bg_card"], fg=COLORS["fg_dim"],
         ).pack(side="left")
 
+        # Settings button in top bar
+        settings_btn = ttk.Button(top, text="⚙ Einstellungen",
+                                   command=self._open_settings)
+        settings_btn.pack(side="right", padx=15, pady=10)
+
+        # Connection status in top bar
+        self._conn_status_var = tk.StringVar(value="")
+        ttk.Label(top, textvariable=self._conn_status_var, font=FONT_SMALL,
+                  background=COLORS["bg_card"]).pack(side="right", padx=(0, 10))
+
         # ── Body ────────────────────────────────────────────────
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True, padx=8, pady=8)
 
-        # Sidebar
-        self.settings = SettingsFrame(body, width=280)
-        self.settings.pack(side="left", fill="y", padx=(0, 8))
-        self.settings.pack_propagate(False)
+        # ── Sidebar (left) ──────────────────────────────────────
+        sidebar = ttk.Frame(body, style="Card.TFrame", width=200)
+        sidebar.pack(side="left", fill="y", padx=(0, 8))
+        sidebar.pack_propagate(False)
 
-        # Right panel
+        # Folder list
+        self.folder_list = FolderList(sidebar, on_select=self._on_folder_select,
+                                              on_delete=self._on_folder_delete,
+                                              on_delete_empty=self._on_delete_empty_folders)
+        self.folder_list.pack(fill="both", expand=True)
+
+        # Sidebar actions
+        action_frame = ttk.Frame(sidebar, style="Card.TFrame")
+        action_frame.pack(fill="x", padx=8, pady=(4, 8))
+
+        self._refresh_btn = ttk.Button(action_frame, text="↻ Aktualisieren",
+                                        command=self._refresh_hosts)
+        self._refresh_btn.pack(fill="x", pady=(0, 4))
+
+        ttk.Button(action_frame, text="📥 Import…",
+                   command=self._open_import_manager).pack(fill="x", pady=(0, 4))
+
+        ttk.Button(action_frame, text="📤 Export JSON",
+                   command=self._do_export).pack(fill="x")
+
+        # ── Main panel (right) ──────────────────────────────────
         right = ttk.Frame(body)
         right.pack(side="left", fill="both", expand=True)
 
-        # Tabs
-        notebook = ttk.Notebook(right)
-        notebook.pack(fill="x")
-
-        vmware_frame = ttk.Frame(notebook)
-        proxmox_frame = ttk.Frame(notebook)
-        rdm_frame = ttk.Frame(notebook)
-        csv_frame = ttk.Frame(notebook)
-        scan_frame = ttk.Frame(notebook)
-
-        notebook.add(vmware_frame, text="  VMware vSphere  ")
-        notebook.add(proxmox_frame, text="  Proxmox VE  ")
-        notebook.add(rdm_frame, text="  RDM Import  ")
-        notebook.add(csv_frame, text="  CSV File  ")
-        notebook.add(scan_frame, text="  Network Scan  ")
-
-        VmwareTab(vmware_frame, on_discover=self._on_discover).pack(fill="x")
-        ProxmoxTab(proxmox_frame, on_discover=self._on_discover).pack(fill="x")
-        RdmTab(rdm_frame, on_discover=self._on_discover).pack(fill="x")
-        CsvTab(csv_frame, on_discover=self._on_discover).pack(fill="x")
-        ScanTab(scan_frame, on_discover=self._on_discover).pack(fill="x")
-
-        # Host table
-        self.host_table = HostTable(right)
-        self.host_table.pack(fill="both", expand=True, pady=(8, 0))
-
-        # ── Action bar ──────────────────────────────────────────
-        action_bar = ttk.Frame(right)
-        action_bar.pack(fill="x", pady=(8, 0))
-
-        self.import_btn = ttk.Button(
-            action_bar, text="Import to Termix",
-            style="Success.TButton", command=self._do_import,
+        # Host table (with context-menu callbacks)
+        self.host_table = HostTable(
+            right,
+            on_edit=self._on_edit_hosts,
+            on_move=self._on_move_hosts,
+            on_connect=self._on_connect_host,
         )
-        self.import_btn.pack(side="right", padx=(8, 0))
+        self.host_table.pack(fill="both", expand=True)
 
-        self.export_btn = ttk.Button(
-            action_bar, text="Export JSON", command=self._do_export,
-        )
-        self.export_btn.pack(side="right")
-
-        # Progress bar (hidden until import starts)
-        self._progress_var = tk.DoubleVar(value=0)
-        self._progress_bar = ttk.Progressbar(
-            action_bar, variable=self._progress_var,
-            maximum=100, length=200, mode="determinate",
-        )
+        # ── Status bar ──────────────────────────────────────────
+        status_bar = tk.Frame(self, bg=COLORS["bg_card"], height=28)
+        status_bar.pack(fill="x", side="bottom")
+        status_bar.pack_propagate(False)
 
         self.status_var = tk.StringVar()
-        ttk.Label(action_bar, textvariable=self.status_var, style="Dim.TLabel").pack(side="left", padx=5)
+        tk.Label(
+            status_bar, textvariable=self.status_var, font=FONT_SMALL,
+            bg=COLORS["bg_card"], fg=COLORS["fg_dim"], anchor="w",
+        ).pack(side="left", padx=10, fill="x", expand=True)
 
-    # ── Source prefix mapping ──────────────────────────────────
+    # ── Auto startup ────────────────────────────────────────
 
-    @staticmethod
-    def _apply_source_prefix(source: str, devices: list[DiscoveredDevice]):
-        """Set ``source_folder`` on each device using the source name as prefix.
+    def _auto_startup(self):
+        """Test connection and load hosts on startup."""
+        cfg = load_config()
+        url = cfg.get("termix_url", "")
+        api_key = cfg.get("api_key", "")
+        if not url or not api_key:
+            self._conn_status_var.set("⚠ Keine Verbindung konfiguriert")
+            self.status_var.set("Bitte Einstellungen konfigurieren (⚙)")
+            return
 
-        Uses backslash as separator — this matches the Termix folder hierarchy.
-        """
-        _PREFIX_MAP = {
-            "vmware":  ("VMware",  "folder_path"),
-            "proxmox": ("Proxmox", "node"),
-            "rdm":     ("RDM",     "rdm_group"),
-            "csv":     ("CSV",     None),
-            "netscan": ("Scan",    None),
-        }
-        prefix, meta_key = _PREFIX_MAP.get(source, (source.capitalize(), None))
-        for d in devices:
-            sub = d.metadata.get(meta_key, "") if meta_key else ""
-            # Normalize separators — Termix uses backslash for folder hierarchy
-            sub = sub.replace("/", "\\")
-            d.metadata["source_folder"] = f"{prefix}\\{sub}" if sub else prefix
+        self._conn_status_var.set("Verbinde…")
+        self._refresh_hosts()
 
-    # ── Discover callback ───────────────────────────────────
+    # ── Host loading ────────────────────────────────────────
 
-    def _on_discover(self, source: str, devices: list[DiscoveredDevice]):
-        # Apply source prefix centrally if enabled
-        if self.settings.get_source_prefix():
-            self._apply_source_prefix(source, devices)
+    def _refresh_hosts(self):
+        cfg = load_config()
+        url = cfg.get("termix_url", "")
+        api_key = cfg.get("api_key", "")
+        if not url or not api_key:
+            self._conn_status_var.set("⚠ Keine Verbindung")
+            self.status_var.set("Einstellungen → Server URL + API Key eingeben")
+            return
 
-        # When prefix is active the global folder field is ignored
-        folder = None if self.settings.get_source_prefix() else (self.settings.get_folder() or None)
+        self._refresh_btn.configure(state="disabled")
+        self.status_var.set("Lade Hosts…")
 
-        hosts = self._provider_helper.to_termix_hosts(
-            devices,
-            ssh_user=self.settings.get_ssh_user(),
-            rdp_user=self.settings.get_rdp_user(),
-            rdp_domain=self.settings.get_rdp_domain(),
-            folder=folder,
-            tags=self.settings.get_tags() + [source],
-        )
-        self._current_hosts = hosts
+        def _do_load():
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(url, api_key,
+                                       verify_ssl=cfg.get("verify_ssl", True))
+
+                # Test connection
+                raw_hosts = client.list_hosts()
+
+                # Convert API dicts to TermixHost objects
+                hosts = []
+                for h in raw_hosts:
+                    host = self._api_dict_to_host(h)
+                    if host:
+                        hosts.append(host)
+
+                # Collect folders
+                folders: set[str] = set()
+                for h in hosts:
+                    if h.folder:
+                        folders.add(h.folder)
+
+                # Also load explicit folders from API
+                try:
+                    api_folders = client.list_folders()
+                    folders.update(api_folders)
+                except Exception:
+                    pass
+
+                self.after(0, lambda: self._on_hosts_loaded(hosts, sorted(folders)))
+
+            except Exception as e:
+                msg = str(e)[:60]
+                self.after(0, lambda m=msg: self._on_load_error(m))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _on_hosts_loaded(self, hosts: list[TermixHost], folders: list[str]):
+        self._all_hosts = hosts
         self.host_table.set_hosts(hosts)
-        self.status_var.set("")
+        self._refresh_btn.configure(state="normal")
 
-        # Merge discovered device folders into the sidebar folder dropdown
-        discovered_folders: set[str] = set()
-        for d in devices:
-            for key in ("source_folder", "rdm_group", "folder_path"):
-                val = d.metadata.get(key, "")
-                if val:
-                    discovered_folders.add(val)
-                    break
-        if discovered_folders:
-            self.settings.merge_folders(sorted(discovered_folders))
+        # Build folder counts
+        folder_counts: dict[str, int] = {}
+        for h in hosts:
+            f = h.folder or ""
+            if f:
+                folder_counts[f] = folder_counts.get(f, 0) + 1
+
+        # Add folders without hosts (from API) with count 0
+        for f in folders:
+            if f not in folder_counts:
+                folder_counts[f] = 0
+
+        self.folder_list.set_folders(sorted(folder_counts.keys()), folder_counts)
+
+        n = len(hosts)
+        cfg = load_config()
+        server = cfg.get("termix_url", "")
+        self._conn_status_var.set(f"✓ {server}")
+        self.status_var.set(f"{n} Hosts geladen  —  {len(folder_counts)} Ordner")
+
+    def _on_load_error(self, msg: str):
+        self._refresh_btn.configure(state="normal")
+        self._conn_status_var.set("✗ Verbindung fehlgeschlagen")
+        self.status_var.set(f"Fehler: {msg}")
+
+    # ── Folder sidebar ──────────────────────────────────────
+
+    def _on_folder_select(self, folder: str | None):
+        """Called when user clicks a folder in the sidebar."""
+        self.host_table.set_folder_filter(folder)
+
+    def _on_folder_delete(self, folder: str):
+        """Delete a folder by removing the folder assignment from all its hosts."""
+        hosts_in_folder = [h for h in self._all_hosts if h.folder == folder]
+        n = len(hosts_in_folder)
+
+        msg = (f'Ordner "{folder}" auflösen?\n\n'
+               f"{n} Host(s) verlieren ihre Ordner-Zuordnung.")
+        if not messagebox.askyesno("Ordner auflösen", msg):
+            return
+
+        if not hosts_in_folder:
+            # Empty folder — just refresh (it will disappear)
+            self._refresh_hosts()
+            return
+
+        # Set folder to None and push via bulk-import
+        for h in hosts_in_folder:
+            h.folder = ""
+
+        self.status_var.set(f'Löse Ordner "{folder}" auf…')
+
+        def _do_delete():
+            try:
+                cfg = load_config()
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(
+                    cfg.get("termix_url", ""),
+                    cfg.get("api_key", ""),
+                    verify_ssl=cfg.get("verify_ssl", True),
+                )
+                result = client.bulk_import(hosts_in_folder, overwrite=True)
+                ok = result.success + result.updated
+                self.after(0, lambda: self.status_var.set(
+                    f'Ordner "{folder}" aufgelöst — {ok} Hosts aktualisiert'))
+                self.after(0, self._refresh_hosts)
+            except Exception as e:
+                msg = str(e)[:60]
+                self.after(0, lambda m=msg: self.status_var.set(f"Fehler: {m}"))
+
+        threading.Thread(target=_do_delete, daemon=True).start()
+
+    def _on_delete_empty_folders(self, empty_folders: list[str]):
+        """Delete all empty folders."""
+        n = len(empty_folders)
+        names = "\n".join(f"  • {f}" for f in empty_folders[:10])
+        if n > 10:
+            names += f"\n  … und {n - 10} weitere"
+
+        if not messagebox.askyesno("Leere Ordner löschen",
+                                    f"{n} leere Ordner löschen?\n\n{names}"):
+            return
+
+        self.status_var.set(f"Lösche {n} leere Ordner…")
+
+        def _do_delete():
+            cfg = load_config()
+            try:
+                from termix_importer.termix_client import TermixClient
+                client = TermixClient(
+                    cfg.get("termix_url", ""),
+                    cfg.get("api_key", ""),
+                    verify_ssl=cfg.get("verify_ssl", True),
+                )
+                deleted = sum(1 for f in empty_folders if client.delete_folder(f))
+                self.after(0, lambda: self.status_var.set(
+                    f"{deleted}/{n} leere Ordner gelöscht"))
+                self.after(0, self._refresh_hosts)
+            except Exception as e:
+                msg = str(e)[:60]
+                self.after(0, lambda m=msg: self.status_var.set(f"Fehler: {m}"))
+
+        threading.Thread(target=_do_delete, daemon=True).start()
+
+    # ── Settings dialog ─────────────────────────────────────
+
+    def _open_settings(self):
+        SettingsDialog(self, on_save=self._on_settings_saved)
+
+    def _on_settings_saved(self):
+        """Re-load hosts after settings change."""
+        self._refresh_hosts()
+
+    # ── Import Manager ──────────────────────────────────────
+
+    def _open_import_manager(self):
+        """Open the Import Manager sub-window."""
+        try:
+            from termix_importer.gui.import_manager import ImportManager
+            ImportManager(self, on_import_done=self._refresh_hosts)
+        except ImportError:
+            messagebox.showinfo(
+                "Import Manager",
+                "Der Import-Manager wird in einem kommenden Update verfügbar.",
+            )
+
+    # ── Edit / Move / Connect ─────────────────────────────
+
+    def _get_known_folders(self) -> list[str]:
+        """Return the list of currently known folders."""
+        folders: set[str] = set()
+        for h in self._all_hosts:
+            if h.folder:
+                folders.add(h.folder)
+        return sorted(folders)
+
+    def _on_edit_hosts(self, hosts: list[TermixHost]):
+        """Open edit dialog for a single host."""
+        if not hosts:
+            return
+        host = hosts[0]
+        HostEditDialog(self, host, self._get_known_folders(),
+                       on_save=self._refresh_hosts)
+
+    def _on_move_hosts(self, hosts: list[TermixHost]):
+        """Open move dialog for selected hosts."""
+        if not hosts:
+            return
+        MoveDialog(self, hosts, self._get_known_folders(),
+                   on_done=self._refresh_hosts)
+
+    def _on_connect_host(self, host: TermixHost):
+        """Open the Termix web UI to connect to this host."""
+        cfg = load_config()
+        base_url = cfg.get("termix_url", "").rstrip("/")
+        if not base_url:
+            self.status_var.set("Keine Termix-URL konfiguriert")
+            return
+
+        if not host.termix_id:
+            self.status_var.set(f"Keine Termix-ID für {host.name} — Host neu laden")
+            return
+
+        # Open host in Termix web UI
+        conn = host.connection_type.value  # "ssh", "rdp", etc.
+        url = f"{base_url}/#/host/{host.termix_id}"
+        webbrowser.open(url)
+        self.status_var.set(
+            f"Termix-Verbindung zu {host.name} ({host.ip}) im Browser geöffnet"
+        )
+
+    # ── Export ──────────────────────────────────────────────
 
     def _do_export(self):
         selected = self.host_table.get_selected_hosts()
         if not selected:
-            messagebox.showwarning("No hosts", "No hosts selected for export.")
+            # If no selection, export all visible
+            selected = self._all_hosts
+        if not selected:
+            messagebox.showwarning("Keine Hosts", "Keine Hosts zum Exportieren.")
             return
 
         path = filedialog.asksaveasfilename(
-            title="Export hosts as JSON",
+            title="Hosts als JSON exportieren",
             defaultextension=".json",
-            filetypes=[("JSON files", "*.json")],
+            filetypes=[("JSON-Dateien", "*.json")],
         )
         if not path:
             return
 
         data = [h.to_api_dict() for h in selected]
         Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        self.status_var.set(f"Exported {len(selected)} hosts to {Path(path).name}")
+        self.status_var.set(f"{len(selected)} Hosts exportiert → {Path(path).name}")
 
-    def _do_import(self):
-        selected = self.host_table.get_selected_hosts()
-        if not selected:
-            messagebox.showwarning("No hosts", "No hosts selected for import.")
-            return
-
-        url = self.settings.get_termix_url()
-        api_key = self.settings.get_api_key()
-        if not url or not api_key:
-            messagebox.showerror("Missing settings", "Please enter the Termix server URL and API key in the sidebar.")
-            return
-
-        self.import_btn.configure(state="disabled")
-        self.export_btn.configure(state="disabled")
-        self._progress_var.set(0)
-        self._progress_bar.pack(side="left", padx=(5, 0))
-        self.status_var.set("Importing...")
-
-        threading.Thread(
-            target=self._import_thread,
-            args=(selected, url, api_key),
-            daemon=True,
-        ).start()
-
-    def _update_progress(self, batch: int, total: int):
-        pct = (batch / total) * 100
-        self.after(0, lambda: self._progress_var.set(pct))
-        self.after(0, lambda b=batch, t=total: self.status_var.set(
-            f"Importing batch {b}/{t}..."))
-
-    def _import_thread(self, hosts: list[TermixHost], url: str, api_key: str):
-        try:
-            from termix_importer.termix_client import TermixClient
-            from termix_importer.models import AuthType
-
-            client = TermixClient(url, api_key, verify_ssl=self.settings.get_verify_ssl())
-
-            # Resolve credential name → ID for the current API user
-            cred_name = self.settings.get_credential_name()
-            if cred_name:
-                self.after(0, lambda: self.status_var.set(
-                    f"Resolving credential '{cred_name}'..."))
-                cred_id = client.resolve_credential_name(cred_name)
-                if cred_id is None:
-                    self.after(0, lambda n=cred_name: self._import_done(
-                        f"Error: Credential '{n}' not found in Termix. "
-                        f"Create it first in Termix → Credentials."))
-                    return
-
-                # Apply credential to all SSH hosts
-                for h in hosts:
-                    if h.connection_type == ConnectionType.SSH:
-                        h.auth_type = AuthType.CREDENTIAL
-                        h.credential_id = cred_id
-
-            # ── Duplicate detection ────────────────────────────────
-            self.after(0, lambda: self.status_var.set("Prüfe auf Duplikate..."))
-            import_mode = self.settings.get_import_mode()
-            use_prefix = self.settings.get_source_prefix()
-            overwrite = import_mode == "sync"
-
-            try:
-                existing = client.list_hosts()
-            except Exception:
-                existing = []
-
-            # Build lookup — when prefix is active, key on (ip, folder)
-            # so the same IP in different folders is NOT a duplicate.
-            existing_lookup: dict[str | tuple, dict] = {}
-            for eh in existing:
-                ip = eh.get("ip", "")
-                if not ip:
-                    continue
-                if use_prefix:
-                    key = (ip, eh.get("folder", ""))
-                    existing_lookup[key] = eh
-                else:
-                    existing_lookup[ip] = eh
-
-            def _is_dup(h: TermixHost) -> bool:
-                if use_prefix:
-                    return (h.ip, h.folder or "") in existing_lookup
-                return h.ip in existing_lookup
-
-            def _get_existing(h: TermixHost) -> dict:
-                if use_prefix:
-                    return existing_lookup.get((h.ip, h.folder or ""), {})
-                return existing_lookup.get(h.ip, {})
-
-            if existing_lookup:
-                duplicates = [h for h in hosts if _is_dup(h)]
-                new_hosts = [h for h in hosts if not _is_dup(h)]
-            else:
-                duplicates = []
-                new_hosts = hosts
-
-            # ── Handle duplicates based on import mode ────────────
-            if import_mode == "sync":
-                # Sync: import all, overwrite=True, no dialog
-                overwrite = True
-            elif import_mode == "new_only":
-                # New only: silently skip duplicates
-                hosts = new_hosts
-                overwrite = False
-                if not hosts:
-                    self.after(0, lambda: self._import_done(
-                        "Keine neuen Hosts zum Importieren."))
-                    return
-            else:
-                # "ask": show dialog if duplicates found
-                if duplicates:
-                    dup_details = []
-                    for h in duplicates[:5]:
-                        old = _get_existing(h)
-                        old_folder = old.get("folder", "—")
-                        new_folder = h.folder or "—"
-                        move = f" ({old_folder} → {new_folder})" if old_folder != new_folder else ""
-                        dup_details.append(f"  • {h.name} ({h.ip}){move}")
-                    if len(duplicates) > 5:
-                        dup_details.append(f"  … und {len(duplicates) - 5} weitere")
-
-                    detail_text = "\n".join(dup_details)
-                    msg = (
-                        f"{len(new_hosts)} neue Hosts, "
-                        f"{len(duplicates)} existieren bereits:\n\n"
-                        f"{detail_text}\n\n"
-                        f"Bestehende Hosts aktualisieren (inkl. Ordner-Verschiebung)?"
-                    )
-
-                    result_holder: list[bool] = []
-                    event = threading.Event()
-
-                    def _ask():
-                        answer = messagebox.askyesno("Duplikate gefunden", msg)
-                        result_holder.append(answer)
-                        event.set()
-
-                    self.after(0, _ask)
-                    event.wait()
-
-                    if result_holder and result_holder[0]:
-                        overwrite = True
-                    else:
-                        hosts = new_hosts
-                        if not hosts:
-                            self.after(0, lambda: self._import_done(
-                                "Keine neuen Hosts zum Importieren."))
-                            return
-
-            n = len(hosts)
-            self.after(0, lambda: self.status_var.set(f"Importing {n} hosts..."))
-
-            result = client.bulk_import(
-                hosts,
-                overwrite=overwrite,
-                on_progress=self._update_progress,
-            )
-
-            msg = (
-                f"Done: {result.success} created, {result.updated} updated, "
-                f"{result.skipped} skipped, {result.failed} failed"
-            )
-
-            # ── Auto-Share with roles ───────────────────────────
-            role_ids = self.settings.get_selected_role_ids()
-            if role_ids and (result.success > 0 or result.updated > 0):
-                role_names = self.settings.get_selected_role_names()
-                self.after(0, lambda: self.status_var.set(
-                    f"Sharing with {len(role_ids)} role(s)..."))
-
-                share_ok, share_fail = self._auto_share(
-                    client, hosts, role_ids)
-
-                if share_ok > 0:
-                    msg += f"\nShared {share_ok} hosts with: {', '.join(role_names)}"
-                if share_fail > 0:
-                    msg += f"\n{share_fail} hosts could not be shared (credential required)"
-
-            self.after(0, lambda m=msg: self._import_done(m))
-
-            if result.errors:
-                friendly = [self._friendly_error(e) for e in result.errors[:10]]
-                err_text = "\n".join(friendly)
-                self.after(0, lambda t=err_text: messagebox.showwarning("Import warnings", t))
-        except Exception as e:
-            msg = str(e)
-            if "timed out" in msg.lower() or "timeout" in msg.lower():
-                msg = "Connection timed out — check Termix URL and network."
-            elif "CERTIFICATE_VERIFY_FAILED" in msg:
-                msg = "SSL error — try enabling 'Verify SSL: off' in sidebar."
-            elif "Connection refused" in msg:
-                msg = "Connection refused — is Termix running?"
-            self.after(0, lambda m=msg: self._import_done(f"Error: {m}"))
-
-    def _import_done(self, msg: str):
-        self.import_btn.configure(state="normal")
-        self.export_btn.configure(state="normal")
-        self._progress_bar.pack_forget()
-        self._progress_var.set(0)
-        self.status_var.set(msg)
-
+    # ── API dict → TermixHost conversion ────────────────────
 
     @staticmethod
-    def _auto_share(client, hosts: list[TermixHost], role_ids: list[int]) -> tuple[int, int]:
-        """Share imported hosts with roles. Returns (shared_ok, shared_fail)."""
-        # Fetch all hosts for the user to find IDs by IP
+    def _api_dict_to_host(data: dict) -> TermixHost | None:
+        """Convert a raw API host dict to a TermixHost object.
+
+        Folder structure is converted to tags:
+        ``Netzwerk\\Schulen\\Dom-Gym`` → tags ``Netzwerk``, ``Schulen``, ``Dom-Gym``
+        """
+        name = data.get("name", "")
+        ip = data.get("ip", "")
+        if not name and not ip:
+            return None
+
+        conn_type_str = data.get("connectionType", "ssh")
         try:
-            all_hosts = client.list_hosts()
-        except Exception:
-            return 0, len(hosts)
+            conn_type = ConnectionType(conn_type_str)
+        except ValueError:
+            conn_type = ConnectionType.SSH
 
-        # Build lookup: ip → host_id
-        ip_to_id: dict[str, int] = {}
-        for h in all_hosts:
-            ip = h.get("ip", "")
-            hid = h.get("id")
-            if ip and hid:
-                ip_to_id[ip] = hid
+        # Derive tags from folder path segments
+        folder = data.get("folder") or ""
+        api_tags = data.get("tags", [])
+        folder_tags = [seg for seg in folder.replace("/", "\\").split("\\") if seg]
+        # Merge: API tags first, then folder segments (no duplicates)
+        seen: set[str] = set()
+        merged_tags: list[str] = []
+        for t in [*api_tags, *folder_tags]:
+            low = t.lower()
+            if low not in seen:
+                seen.add(low)
+                merged_tags.append(t)
 
-        shared_ok = 0
-        shared_fail = 0
-
-        for h in hosts:
-            host_id = ip_to_id.get(h.ip)
-            if not host_id:
-                shared_fail += 1
-                continue
-
-            ok = False
-            for role_id in role_ids:
-                if client.share_host_with_role(host_id, role_id):
-                    ok = True
-                else:
-                    # Sharing failed — likely missing credentialId
-                    pass
-
-            if ok:
-                shared_ok += 1
-            else:
-                shared_fail += 1
-
-        return shared_ok, shared_fail
-
-    @staticmethod
-    def _friendly_error(raw: str) -> str:
-        """Translate cryptic Termix API errors into user-friendly messages."""
-        low = raw.lower()
-
-        if "data not unlocked" in low or "stays locked" in low or "encryption key" in low:
-            return (
-                f"{raw}\n"
-                "→ Bitte zuerst in der Termix Web-UI einloggen, um die "
-                "Verschlüsselungsdaten zu migrieren/entsperren, dann Import wiederholen."
-            )
-        if "not null" in low and "username" in low:
-            return (
-                f"{raw}\n"
-                "→ SSH-Username darf nicht leer sein. Bitte im Sidebar "
-                "einen SSH-User eintragen oder Credential-Modus nutzen."
-            )
-        if "credential" in low and "not found" in low:
-            return (
-                f"{raw}\n"
-                "→ Die angegebene Credential existiert nicht in Termix. "
-                "Bitte zuerst unter Credentials anlegen."
-            )
-        if "already exists" in low:
-            return (
-                f"{raw}\n"
-                "→ Host existiert bereits. 'Overwrite' aktivieren um zu aktualisieren."
-            )
-        if "permission" in low or "forbidden" in low or "unauthorized" in low:
-            return (
-                f"{raw}\n"
-                "→ Fehlende Berechtigung. API-Key prüfen oder Admin kontaktieren."
-            )
-        return raw
-
-
-class _ProviderHelper(Provider):
-    def discover(self) -> list[DiscoveredDevice]:
-        return []
+        return TermixHost(
+            name=name or ip,
+            ip=ip,
+            port=data.get("port", 22),
+            username=data.get("username", ""),
+            connection_type=conn_type,
+            folder=folder or None,
+            tags=merged_tags,
+            enable_ssh=data.get("enableSsh", False),
+            enable_rdp=data.get("enableRdp", False),
+            enable_vnc=data.get("enableVnc", False),
+            enable_telnet=data.get("enableTelnet", False),
+            ssh_port=data.get("sshPort", 22),
+            rdp_port=data.get("rdpPort", 3389),
+            vnc_port=data.get("vncPort", 5900),
+            telnet_port=data.get("telnetPort", 23),
+            credential_id=data.get("credentialId"),
+            rdp_user=data.get("rdpUser"),
+            rdp_domain=data.get("rdpDomain"),
+            rdp_security=data.get("rdpSecurity"),
+            rdp_ignore_cert=data.get("rdpIgnoreCert", True),
+            notes=data.get("notes"),
+            termix_id=data.get("id"),
+        )

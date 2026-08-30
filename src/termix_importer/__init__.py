@@ -1,3 +1,3 @@
-"""Termix Importer — extensible import tool for Termix."""
+"""Termix Explorer — desktop management tool for Termix."""
 
-__version__ = "0.10.1"
+__version__ = "1.0.0"

@@ -6,6 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from termix_importer.config import load_config, save_config
 from termix_importer.gui.theme import COLORS, FONT, FONT_SMALL
 from termix_importer.models import DiscoveredDevice
 
@@ -15,6 +16,7 @@ class ScanTab(ttk.Frame):
         super().__init__(master, **kwargs)
         self._on_discover = on_discover
         self._build()
+        self._load_config()
 
     def _build(self):
         form = ttk.LabelFrame(self, text="  Network Scanner  ", padding=10)
@@ -51,11 +53,12 @@ class ScanTab(ttk.Frame):
     def _start(self):
         subnet = self.subnet_entry.get().strip()
         if not subnet:
-            self.status_var.set("Please enter a subnet.")
+            self.status_var.set("Bitte ein Subnetz eingeben.")
             return
 
         self.scan_btn.configure(state="disabled")
-        self.status_var.set("Scanning — this may take a few minutes...")
+        self._save_config()
+        self.status_var.set("Scanne — das kann einige Minuten dauern...")
         threading.Thread(target=self._scan_thread, args=(subnet,), daemon=True).start()
 
     def _scan_thread(self, subnet: str):
@@ -80,4 +83,21 @@ class ScanTab(ttk.Frame):
 
     def _error(self, msg: str):
         self.scan_btn.configure(state="normal")
-        self.status_var.set(f"Error: {msg[:100]}")
+        self.status_var.set(f"Fehler: {msg[:100]}")
+
+    def _save_config(self):
+        save_config({
+            "scan_subnet": self.subnet_entry.get().strip(),
+            "scan_ports": self.ports_entry.get().strip(),
+        })
+
+    def _load_config(self):
+        data = load_config()
+        val = data.get("scan_subnet", "")
+        if val:
+            self.subnet_entry.delete(0, "end")
+            self.subnet_entry.insert(0, val)
+        ports = data.get("scan_ports", "")
+        if ports:
+            self.ports_entry.delete(0, "end")
+            self.ports_entry.insert(0, ports)

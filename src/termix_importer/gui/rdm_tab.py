@@ -6,6 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from termix_importer.config import load_config, save_config
 from termix_importer.gui.theme import COLORS, FONT, FONT_SMALL
 
 
@@ -14,6 +15,7 @@ class RdmTab(ttk.Frame):
         super().__init__(master, **kwargs)
         self._on_discover = on_discover
         self._build()
+        self._load_config()
 
     def _build(self):
         form = ttk.LabelFrame(self, text="  Remote Desktop Manager Import  ", padding=10)
@@ -64,7 +66,7 @@ class RdmTab(ttk.Frame):
         btn_frame.pack(fill="x")
 
         self.load_btn = ttk.Button(btn_frame, text="Load RDM Export",
-                                   style="Accent.TButton", command=self._load)
+                                   style="Accent.TButton", command=self._start)
         self.load_btn.pack(side="left")
 
         self.status_var = tk.StringVar()
@@ -85,13 +87,14 @@ class RdmTab(ttk.Frame):
             self.file_entry.delete(0, "end")
             self.file_entry.insert(0, path)
 
-    def _load(self):
+    def _start(self):
         file_path = self.file_entry.get().strip()
         if not file_path:
             self.status_var.set("Bitte eine RDM-Export-Datei auswählen.")
             return
 
         self.load_btn.configure(state="disabled")
+        self._save_config()
         resolve = self.resolve_var.get()
         status_msg = "Lade & löse DNS auf..." if resolve else "Lade..."
         self.status_var.set(status_msg)
@@ -127,3 +130,23 @@ class RdmTab(ttk.Frame):
     def _error(self, msg: str):
         self.load_btn.configure(state="normal")
         self.status_var.set(f"Fehler: {msg}")
+
+    def _save_config(self):
+        save_config({
+            "rdm_file_path": self.file_entry.get().strip(),
+            "rdm_include_rdp": self.rdp_var.get(),
+            "rdm_include_ssh": self.ssh_var.get(),
+            "rdm_include_vnc": self.vnc_var.get(),
+            "rdm_resolve_dns": self.resolve_var.get(),
+        })
+
+    def _load_config(self):
+        data = load_config()
+        val = data.get("rdm_file_path", "")
+        if val:
+            self.file_entry.delete(0, "end")
+            self.file_entry.insert(0, val)
+        self.rdp_var.set(data.get("rdm_include_rdp", True))
+        self.ssh_var.set(data.get("rdm_include_ssh", True))
+        self.vnc_var.set(data.get("rdm_include_vnc", False))
+        self.resolve_var.set(data.get("rdm_resolve_dns", True))

@@ -153,6 +153,33 @@ class TermixClient:
         except Exception:
             return False
 
+    def delete_folder(self, folder_name: str) -> bool:
+        """Try to delete an empty folder (DELETE /host/folders/:name)."""
+        try:
+            import urllib.parse
+            encoded = urllib.parse.quote(folder_name, safe="")
+            self._request("DELETE", f"/host/folders/{encoded}")
+            return True
+        except Exception:
+            return False
+
+    def update_host(self, host: TermixHost, overwrite: bool = True) -> ImportResult:
+        """Update a single host via bulk-import with overwrite."""
+        payload = {
+            "hosts": [host.to_api_dict()],
+            "overwrite": overwrite,
+        }
+        data = self._request("POST", "/host/bulk-import", payload)
+        return ImportResult.from_dict(data)
+
+    def delete_host(self, host_id: int) -> bool:
+        """Delete a host by ID (DELETE /host/db/host/:id)."""
+        try:
+            self._request("DELETE", f"/host/db/host/{host_id}")
+            return True
+        except Exception:
+            return False
+
     def test_connection(self) -> bool:
         try:
             self._request("GET", "/host/db/host")
