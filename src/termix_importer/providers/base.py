@@ -40,6 +40,10 @@ class Provider(ABC):
         eff_rdp_user = rdp_user or "Administrator"
 
         for dev in devices:
+            # Per-device folder from metadata (e.g. RDM groups) takes effect
+            # when no global folder is set.
+            dev_folder = folder or dev.metadata.get("rdm_group") or None
+
             if dev.is_windows():
                 host = TermixHost(
                     name=dev.name,
@@ -54,7 +58,7 @@ class Provider(ABC):
                     rdp_domain=rdp_domain or None,
                     rdp_ignore_cert=True,
                     tags=[*base_tags, "windows"],
-                    folder=folder,
+                    folder=dev_folder,
                     notes=dev.os_hint,
                 )
             elif dev.is_linux():
@@ -67,7 +71,7 @@ class Provider(ABC):
                     connection_type=ConnectionType.SSH,
                     enable_ssh=True,
                     tags=[*base_tags, "linux"],
-                    folder=folder,
+                    folder=dev_folder,
                     notes=dev.os_hint,
                 )
             else:
@@ -80,7 +84,7 @@ class Provider(ABC):
                     connection_type=ConnectionType.SSH,
                     enable_ssh=True,
                     tags=[*base_tags, "unknown-os"],
-                    folder=folder,
+                    folder=dev_folder,
                     notes=f"OS not detected: {dev.os_hint}",
                 )
 

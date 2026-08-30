@@ -27,9 +27,12 @@ def _auto_register() -> None:
     from termix_importer.providers.proxmox import ProxmoxProvider
     from termix_importer.providers.vmware import VmwareProvider
 
+    from termix_importer.providers.rdm import RdmProvider
+
     register("vmware", VmwareProvider)
     register("csv", CsvProvider)
     register("proxmox", ProxmoxProvider)
+    register("rdm", RdmProvider)
 
     try:
         from termix_importer.providers.netscan import NetscanProvider

@@ -12,6 +12,7 @@ from termix_importer import __version__
 from termix_importer.gui.csv_tab import CsvTab
 from termix_importer.gui.host_table import HostTable
 from termix_importer.gui.proxmox_tab import ProxmoxTab
+from termix_importer.gui.rdm_tab import RdmTab
 from termix_importer.gui.scan_tab import ScanTab
 from termix_importer.gui.settings_frame import SettingsFrame
 from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_TITLE, apply_dark_theme
@@ -74,16 +75,19 @@ class MainWindow(tk.Tk):
 
         vmware_frame = ttk.Frame(notebook)
         proxmox_frame = ttk.Frame(notebook)
+        rdm_frame = ttk.Frame(notebook)
         csv_frame = ttk.Frame(notebook)
         scan_frame = ttk.Frame(notebook)
 
         notebook.add(vmware_frame, text="  VMware vSphere  ")
         notebook.add(proxmox_frame, text="  Proxmox VE  ")
+        notebook.add(rdm_frame, text="  RDM Import  ")
         notebook.add(csv_frame, text="  CSV File  ")
         notebook.add(scan_frame, text="  Network Scan  ")
 
         VmwareTab(vmware_frame, on_discover=self._on_discover).pack(fill="x")
         ProxmoxTab(proxmox_frame, on_discover=self._on_discover).pack(fill="x")
+        RdmTab(rdm_frame, on_discover=self._on_discover).pack(fill="x")
         CsvTab(csv_frame, on_discover=self._on_discover).pack(fill="x")
         ScanTab(scan_frame, on_discover=self._on_discover).pack(fill="x")
 
