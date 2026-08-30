@@ -138,6 +138,8 @@ class MainWindow(tk.Tk):
         prefix, meta_key = _PREFIX_MAP.get(source, (source.capitalize(), None))
         for d in devices:
             sub = d.metadata.get(meta_key, "") if meta_key else ""
+            # Normalize separators — Termix uses backslash for folder hierarchy
+            sub = sub.replace("/", "\\")
             d.metadata["source_folder"] = f"{prefix}\\{sub}" if sub else prefix
 
     # ── Discover callback ───────────────────────────────────
