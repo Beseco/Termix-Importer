@@ -133,6 +133,17 @@ class MainWindow(tk.Tk):
         self.host_table.set_hosts(hosts)
         self.status_var.set("")
 
+        # Merge discovered device folders into the sidebar folder dropdown
+        discovered_folders: set[str] = set()
+        for d in devices:
+            for key in ("source_folder", "rdm_group", "folder_path"):
+                val = d.metadata.get(key, "")
+                if val:
+                    discovered_folders.add(val)
+                    break  # use first found key only
+        if discovered_folders:
+            self.settings.merge_folders(sorted(discovered_folders))
+
     def _do_export(self):
         selected = self.host_table.get_selected_hosts()
         if not selected:

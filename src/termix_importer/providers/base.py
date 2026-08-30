@@ -40,9 +40,16 @@ class Provider(ABC):
         eff_rdp_user = rdp_user or "Administrator"
 
         for dev in devices:
-            # Per-device folder from metadata (e.g. RDM groups) takes effect
-            # when no global folder is set.
-            dev_folder = folder or dev.metadata.get("rdm_group") or None
+            # Per-device folder from metadata takes effect when no global
+            # folder is set.  Checked keys: source_folder (set by tabs when
+            # source-prefix is applied), rdm_group (RDM), folder_path (VMware).
+            dev_folder = (
+                folder
+                or dev.metadata.get("source_folder")
+                or dev.metadata.get("rdm_group")
+                or dev.metadata.get("folder_path")
+                or None
+            )
 
             if dev.is_windows():
                 host = TermixHost(

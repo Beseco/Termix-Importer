@@ -391,6 +391,12 @@ class SettingsFrame(ttk.Frame):
             # Keep manually entered value
             pass
 
+    def merge_folders(self, new_folders: list[str]):
+        """Add discovered folders to the dropdown without removing existing ones."""
+        current_vals = set(self.folder_combo["values"])
+        merged = sorted(current_vals | set(new_folders))
+        self.folder_combo["values"] = merged
+
     # ── Roles ───────────────────────────────────────────────
 
     def _refresh_roles(self):

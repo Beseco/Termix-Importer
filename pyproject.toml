@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "termix-importer"
-version = "0.9.9"
+version = "0.10.0"
 description = "Desktop tool to import infrastructure into Termix from VMware, CSV, network scans, and more."
 readme = "README.md"
 license = "MIT"
