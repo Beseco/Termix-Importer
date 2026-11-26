@@ -42,6 +42,8 @@ type Target struct {
 	Port       int
 	User       string
 	Password   string // from the Termix credential or typed by the user
+	Key        string // private key from Termix (optional)
+	KeyPass    string // its passphrase
 	TrustKey   string // fingerprint the user accepted for an unknown host
 	Cols, Rows int
 }
@@ -206,8 +208,20 @@ func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func()) {
 	var methods []ssh.AuthMethod
 	cleanup := func() {}
 
-	// Keys: agent first, then unencrypted key files.
+	// Keys: the one from Termix, the agent, then unencrypted key files.
 	var signers []ssh.Signer
+	if t.Key != "" {
+		var s ssh.Signer
+		var err error
+		if t.KeyPass != "" {
+			s, err = ssh.ParsePrivateKeyWithPassphrase([]byte(t.Key), []byte(t.KeyPass))
+		} else {
+			s, err = ssh.ParsePrivateKey([]byte(t.Key))
+		}
+		if err == nil {
+			signers = append(signers, s)
+		}
+	}
 	if cfg.AgentPipe != "" {
 		if f, err := os.OpenFile(cfg.AgentPipe, os.O_RDWR, 0); err == nil {
 			if ss, err := agent.NewClient(f).Signers(); err == nil {

@@ -53,7 +53,7 @@ import {
     WindowConsole20Regular,
     WindowNew20Regular,
 } from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, Host, parentFolder, Settings} from '../api'
+import {App, CONNECTION_LABEL, errMsg, Host, HostState, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL} from '../api'
 import NavTree from '../components/NavTree'
 import HostEditor from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
@@ -156,6 +156,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [selFolder, setSelFolder] = useState<string | null>(null)
 
     const [sessions, setSessions] = useState<Session[]>([])
+    const [status, setStatus] = useState<Map<number, HostState>>(new Map())
     const [activeTab, setActiveTab] = useState('overview')
 
     const [query, setQuery] = useState('')
@@ -188,6 +189,18 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         load()
     }, [load, p.reloadToken])
+
+    // Reachability: right after loading and every 30 s while the page is visible.
+    const refreshStatus = useCallback(() => {
+        App.HostStatus().then(r => setStatus(new Map(Object.entries(r ?? {}).map(([k, v]) => [Number(k), v]))))
+            .catch(() => undefined)
+    }, [])
+    useEffect(() => {
+        if (!p.active || !hosts.length) return
+        refreshStatus()
+        const t = window.setInterval(refreshStatus, 30000)
+        return () => window.clearInterval(t)
+    }, [p.active, hosts, refreshStatus])
 
     // Self-test of the window embedding (TERMIX_EXPLORER_PAGE=hosts/embedtest).
     useEffect(() => {
@@ -336,6 +349,23 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
     const columns: TableColumnDefinition<Host>[] = useMemo(() => [
         createTableColumn<Host>({
+            columnId: 'status',
+            compare: (a, b) => (status.get(a.id)?.state ?? 'unknown').localeCompare(status.get(b.id)?.state ?? 'unknown'),
+            renderHeaderCell: () => 'Status',
+            renderCell: h => {
+                const st = status.get(h.id)
+                const state = st?.state ?? 'unknown'
+                return (
+                    <TableCellLayout truncate title={st?.detail}>
+                        <span style={{display: 'inline-flex', alignItems: 'center', gap: 6}}>
+                            <span style={{width: 8, height: 8, borderRadius: '50%', backgroundColor: STATUS_COLOR[state]}}/>
+                            {STATUS_LABEL[state]}
+                        </span>
+                    </TableCellLayout>
+                )
+            },
+        }),
+        createTableColumn<Host>({
             columnId: 'name', compare: (a, b) => a.name.localeCompare(b.name, 'de', {numeric: true}),
             renderHeaderCell: () => 'Name',
             renderCell: h => <TableCellLayout media={typeIcon(h.connectionType)} truncate>{h.name}</TableCellLayout>,
@@ -376,9 +406,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 </div>
             ),
         }),
-    ], [s])
+    ], [s, status])
 
     const columnSizing = {
+        status: {idealWidth: 130, minWidth: 100},
         name: {idealWidth: 240, minWidth: 140}, ip: {idealWidth: 160, minWidth: 110}, type: {idealWidth: 70, minWidth: 64},
         user: {idealWidth: 140, minWidth: 90}, folder: {idealWidth: 240, minWidth: 100}, tags: {idealWidth: 200, minWidth: 80},
     }
@@ -406,6 +437,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         selectedHost={selHost}
                         selectedFolder={selFolder}
                         openHosts={openHosts}
+                        status={status}
                         onSelectHost={h => {
                             setSelHost(h.id)
                             setSelFolder(null)

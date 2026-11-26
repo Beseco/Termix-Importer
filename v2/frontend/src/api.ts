@@ -7,6 +7,23 @@ export {App, engine, main, sources, store, termix, EventsOn}
 export type Host = termix.Host
 export type Profile = store.Profile
 export type Settings = store.Settings
+export interface HostState {
+    state: string
+    detail: string
+}
+
+/** Colours of the reachability dot. */
+export const STATUS_COLOR: Record<string, string> = {
+    online: '#16a34a',
+    offline: '#dc2626',
+    unknown: '#9ca3af',
+}
+
+export const STATUS_LABEL: Record<string, string> = {
+    online: 'Erreichbar',
+    offline: 'Nicht erreichbar',
+    unknown: 'Unbekannt',
+}
 
 /** Wails rejects with the Go error string. */
 export function errMsg(e: unknown): string {

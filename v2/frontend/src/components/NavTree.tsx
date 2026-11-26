@@ -7,9 +7,10 @@ import {
     Folder16Filled,
     FolderOpen16Filled,
     Globe16Regular,
+    PlugConnected20Regular,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
-import {folderSegments, Host} from '../api'
+import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL} from '../api'
 
 /** Tree node: folder or host. */
 interface FolderNode {
@@ -93,9 +94,10 @@ const useStyles = makeStyles({
     label: {overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1},
     folderLabel: {fontWeight: tokens.fontWeightSemibold},
     count: {color: tokens.colorNeutralForeground3},
-    open: {
-        width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0,
-        backgroundColor: tokens.colorPaletteGreenForeground1,
+    open: {color: tokens.colorBrandForeground1, flexShrink: 0, display: 'grid'},
+    status: {
+        width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0,
+        boxShadow: `0 0 0 1.5px ${tokens.colorNeutralBackground1}`,
     },
     empty: {padding: '16px', color: tokens.colorNeutralForeground3},
 })
@@ -107,6 +109,7 @@ export interface NavTreeProps {
     selectedHost: number | null
     selectedFolder: string | null
     openHosts: Set<number>
+    status: Map<number, HostState>
     onSelectHost: (h: Host) => void
     onSelectFolder: (path: string) => void
     onOpenHost: (h: Host) => void
@@ -258,13 +261,14 @@ export default function NavTree(p: NavTreeProps) {
                 }
                 const h = r.host
                 const sel = p.selectedHost === h.id
+                const st = p.status.get(h.id)
                 const icon = h.connectionType === 'rdp' ? <span className={s.rdpIcon}><Desktop16Regular/></span>
                     : h.connectionType === 'ssh' ? <span className={s.sshIcon}><WindowConsole20Regular style={{fontSize: 16}}/></span>
                         : <span className={s.sshIcon}><Globe16Regular/></span>
                 return (
                     <div key={'h:' + h.id} role="treeitem" data-selected={sel}
                          className={mergeClasses(s.row, sel && s.selected)} style={pad}
-                         title={`${h.name} — ${h.ip}:${h.port}`}
+                         title={`${h.name} — ${h.ip}:${h.port}\n${STATUS_LABEL[st?.state ?? 'unknown']}${st?.detail ? ` (${st.detail})` : ''}`}
                          draggable
                          onDragStart={e => {
                              e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify([h.id]))
@@ -276,10 +280,13 @@ export default function NavTree(p: NavTreeProps) {
                              p.onSelectHost(h)
                              p.onHostMenu(e, h)
                          }}>
-                        <span className={s.chevron}/>
+                        <span className={s.chevron}>
+                            <span className={s.status} style={{backgroundColor: STATUS_COLOR[st?.state ?? 'unknown']}}/>
+                        </span>
                         {icon}
                         <span className={s.label}>{h.name}</span>
-                        {p.openHosts.has(h.id) && <span className={s.open} title="Sitzung offen"/>}
+                        {p.openHosts.has(h.id) &&
+                            <span className={s.open} title="Sitzung offen"><PlugConnected20Regular style={{fontSize: 14}}/></span>}
                     </div>
                 )
             })}

@@ -1,0 +1,59 @@
+package main
+
+import (
+	"termix-explorer/internal/reach"
+	"termix-explorer/internal/termix"
+)
+
+// HostState is the reachability shown next to a host.
+type HostState struct {
+	State  string `json:"state"`  // online | offline | unknown
+	Detail string `json:"detail"` // e.g. "Termix: online", "von diesem PC: Port 22 offen"
+}
+
+// HostStatus combines Termix' own status checks with a TCP check from this PC
+// for hosts Termix doesn't monitor (setting "localStatusCheck").
+func (a *App) HostStatus() (map[int]HostState, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	hosts := make([]termix.Host, 0, len(a.hosts))
+	for _, h := range a.hosts {
+		hosts = append(hosts, h)
+	}
+	a.mu.Unlock()
+
+	out := make(map[int]HostState, len(hosts))
+	termixStatus, _ := c.Statuses() // older Termix or no checks: empty
+	var probe []reach.Target
+	for _, h := range hosts {
+		switch termixStatus[h.ID] {
+		case "online", "reachable":
+			out[h.ID] = HostState{reach.Online, "Termix: " + termixStatus[h.ID]}
+		case "offline":
+			out[h.ID] = HostState{reach.Offline, "Termix: offline"}
+		default:
+			out[h.ID] = HostState{reach.Unknown, "nicht geprüft"}
+			if s.LocalStatusCheck {
+				probe = append(probe, reach.Target{ID: h.ID, Address: h.IP, Port: h.Port})
+			}
+		}
+	}
+	for id, st := range a.prober.Check(probe) {
+		if st == reach.Unknown {
+			continue
+		}
+		detail := "von diesem PC: Port erreichbar"
+		if st == reach.Offline {
+			detail = "von diesem PC: Port nicht erreichbar"
+		}
+		out[id] = HostState{st, detail}
+	}
+	return out, nil
+}

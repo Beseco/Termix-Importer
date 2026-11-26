@@ -14,29 +14,30 @@ import (
 
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
+	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
 
 // Version of the application.
-const Version = "2.2.0"
+const Version = "2.3.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
 	ctx   context.Context
 	store *store.Store
 
-	mu        sync.Mutex
-	hosts     map[int]termix.Host // last loaded hosts incl. raw API objects
-	plans     map[string]engine.Plan
-	credUsers map[int]string // credential id → username, for connecting
-	sess      *sessions
-	cancel    context.CancelFunc
+	mu     sync.Mutex
+	hosts  map[int]termix.Host // last loaded hosts incl. raw API objects
+	plans  map[string]engine.Plan
+	sess   *sessions
+	prober *reach.Prober
+	cancel context.CancelFunc
 }
 
 func NewApp(st *store.Store) *App {
-	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}, sess: newSessions()}
+	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
 }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
@@ -254,7 +255,7 @@ func (a *App) ConnectHost(id int) (string, error) {
 		return "", err
 	}
 	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
-	err = connect.Session(h, a.credentialUsers(h)[h.CredentialID], opt)
+	err = connect.Session(h, a.login(h), opt)
 	if errors.Is(err, connect.ErrUnsupported) {
 		return "web", a.OpenInTermix(id)
 	}
@@ -262,35 +263,6 @@ func (a *App) ConnectHost(id int) (string, error) {
 		return "", err
 	}
 	return h.ConnectionType, nil
-}
-
-// credentialUsers maps credential ids to usernames, loaded once per session.
-func (a *App) credentialUsers(h termix.Host) map[int]string {
-	if h.AuthType != "credential" || h.CredentialID == 0 {
-		return nil
-	}
-	a.mu.Lock()
-	cached := a.credUsers
-	a.mu.Unlock()
-	if cached != nil && cached[h.CredentialID] != "" {
-		return cached
-	}
-	c, err := a.client()
-	if err != nil {
-		return nil
-	}
-	creds, err := c.ListCredentials()
-	if err != nil {
-		return nil
-	}
-	m := make(map[int]string, len(creds))
-	for _, cr := range creds {
-		m[cr.ID] = cr.Username
-	}
-	a.mu.Lock()
-	a.credUsers = m
-	a.mu.Unlock()
-	return m
 }
 
 func (a *App) OpenTermix() error {

@@ -38,6 +38,10 @@ export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
 
+export function HostStatus() {
+  return window['go']['main']['App']['HostStatus']();
+}
+
 export function ListCredentials() {
   return window['go']['main']['App']['ListCredentials']();
 }

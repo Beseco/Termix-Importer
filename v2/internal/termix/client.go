@@ -256,6 +256,82 @@ func (c *Client) CredentialSecret(id int) (CredentialSecret, error) {
 	}, nil
 }
 
+// HostSecret returns a resolved secret of a host (GET /host/db/host/:id/password):
+// field is password | key | keyPassword, or protocol (e.g. "rdp") for that
+// protocol's saved password. Credentials are resolved by Termix. "" if none.
+func (c *Client) HostSecret(id int, field, protocol string) (string, error) {
+	q := url.Values{}
+	if protocol != "" {
+		q.Set("protocol", protocol)
+	} else {
+		q.Set("field", field)
+	}
+	var r struct {
+		Value string `json:"value"`
+	}
+	err := c.do("GET", fmt.Sprintf("/host/db/host/%d/password?%s", id, q.Encode()), nil, &r)
+	if errors.Is(err, ErrNotFound) {
+		return "", nil
+	}
+	return r.Value, err
+}
+
+// LocalAuth is the resolved login for a host shared with this user.
+type LocalAuth struct {
+	Username    string `json:"username"`
+	AuthType    string `json:"authType"`
+	Password    string `json:"password"`
+	Key         string `json:"key"`
+	KeyPassword string `json:"keyPassword"`
+}
+
+// LocalConnectionAuth works only for hosts shared with edit/manage rights;
+// ErrNotFound for own hosts (and on older servers).
+func (c *Client) LocalConnectionAuth(id int) (LocalAuth, error) {
+	var m map[string]any
+	if err := c.do("GET", fmt.Sprintf("/host/db/host/%d/local-connection-auth", id), nil, &m); err != nil {
+		return LocalAuth{}, err
+	}
+	return LocalAuth{Username: asString(m["username"]), AuthType: asString(m["authType"]),
+		Password: asString(m["password"]), Key: asString(m["key"]), KeyPassword: asString(m["keyPassword"])}, nil
+}
+
+// InheritedCredential resolves the credential a host inherits from its folder
+// or the user's defaults (GET /host/defaults/resolve). 0 if none.
+func (c *Client) InheritedCredential(hostID int) (int, error) {
+	var r struct {
+		Values map[string]struct {
+			Value map[string]any `json:"value"`
+		} `json:"values"`
+	}
+	if err := c.do("GET", fmt.Sprintf("/host/defaults/resolve?hostId=%d", hostID), nil, &r); err != nil {
+		return 0, err
+	}
+	auth := r.Values["core.auth"].Value
+	if asString(auth["authType"]) != "credential" {
+		return 0, nil
+	}
+	return asInt(auth["credentialId"]), nil
+}
+
+// Statuses returns Termix' reachability checks: host id → online | reachable | offline.
+// Hosts without status checks are missing.
+func (c *Client) Statuses() (map[int]string, error) {
+	var raw map[string]struct {
+		Status string `json:"status"`
+	}
+	if err := c.do("GET", "/host/status", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make(map[int]string, len(raw))
+	for k, v := range raw {
+		if id := asInt(k); id > 0 && v.Status != "" {
+			out[id] = v.Status
+		}
+	}
+	return out, nil
+}
+
 type Role struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`

@@ -26,15 +26,24 @@ type Server struct {
 	Roles  []map[string]any
 	// NoBulkUpdate simulates an older Termix without PATCH /host/bulk-update.
 	NoBulkUpdate bool
+	// Secrets per host id: "password", "key", "keyPassword", "proto:rdp".
+	Secrets map[int]map[string]string
+	// FolderCredential: credential inherited by hosts in a folder.
+	FolderCredential map[string]int
+	// Status per host id: online | reachable | offline.
+	Status map[int]string
 }
 
 func New(apiKey string) *Server {
 	return &Server{
-		APIKey: apiKey,
-		hosts:  map[int]map[string]any{},
-		nextID: 1,
-		Creds:  []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin", "password": "geheim"}},
-		Roles:  []map[string]any{{"id": 3, "name": "ops", "displayName": "Betrieb"}, {"id": 4, "name": "helpdesk", "displayName": "Helpdesk"}},
+		APIKey:           apiKey,
+		hosts:            map[int]map[string]any{},
+		Secrets:          map[int]map[string]string{},
+		FolderCredential: map[string]int{},
+		Status:           map[int]string{},
+		nextID:           1,
+		Creds:            []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin", "password": "geheim"}},
+		Roles:            []map[string]any{{"id": 3, "name": "ops", "displayName": "Betrieb"}, {"id": 4, "name": "helpdesk", "displayName": "Helpdesk"}},
 	}
 }
 
@@ -60,7 +69,18 @@ func (s *Server) addLocked(h map[string]any) int {
 		c["tags"] = a
 	}
 	c["id"] = float64(id)
-	delete(c, "password")
+	sec := map[string]string{}
+	for _, k := range []string{"password", "key", "keyPassword"} {
+		if v, ok := c[k].(string); ok && v != "" {
+			sec[k] = v
+		}
+		delete(c, k)
+	}
+	if v, ok := c["rdpPassword"].(string); ok {
+		sec["proto:rdp"] = v
+		delete(c, "rdpPassword")
+	}
+	s.Secrets[id] = sec
 	s.hosts[id] = c
 	return id
 }
@@ -128,6 +148,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, 200, out)
+	case r.Method == "GET" && p == "/host/status":
+		out := map[string]any{}
+		for id, st := range s.Status {
+			out[strconv.Itoa(id)] = map[string]string{"status": st, "lastChecked": "2026-01-01T00:00:00Z"}
+		}
+		writeJSON(w, 200, out)
+	case r.Method == "GET" && p == "/host/defaults/resolve":
+		id, _ := strconv.Atoi(r.URL.Query().Get("hostId"))
+		values := map[string]any{}
+		if h := s.hosts[id]; h != nil {
+			if cid := s.FolderCredential[str(h["folder"])]; cid > 0 {
+				values["core.auth"] = map[string]any{"value": map[string]any{"authType": "credential", "credentialId": cid}}
+			}
+		}
+		writeJSON(w, 200, map[string]any{"values": values})
+	case r.Method == "GET" && strings.HasPrefix(p, "/host/db/host/") && strings.HasSuffix(p, "/password"):
+		id, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, "/host/db/host/"), "/password"))
+		v := s.secret(id, r.URL.Query().Get("field"), r.URL.Query().Get("protocol"))
+		if v == "" {
+			writeJSON(w, 404, map[string]string{"error": "No password set"})
+			return
+		}
+		writeJSON(w, 200, map[string]string{"value": v})
+	case r.Method == "GET" && strings.HasPrefix(p, "/host/db/host/") && strings.HasSuffix(p, "/local-connection-auth"):
+		id, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, "/host/db/host/"), "/local-connection-auth"))
+		h := s.hosts[id]
+		if h == nil || h["isShared"] != true {
+			writeJSON(w, 404, map[string]string{"error": "Shared host not found"})
+			return
+		}
+		user := str(h["username"])
+		if c := s.cred(s.credID(h)); c != nil && h["overrideCredentialUsername"] != true {
+			user = str(c["username"])
+		}
+		writeJSON(w, 200, map[string]any{"username": user, "authType": h["authType"],
+			"password": s.secret(id, "password", ""), "key": nil, "keyPassword": nil, "keyType": nil})
 	case r.Method == "GET" && p == "/credentials":
 		list := make([]map[string]any, 0, len(s.Creds))
 		for _, c := range s.Creds { // the list never contains secrets
@@ -204,6 +260,46 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, 404, map[string]string{"error": "Not found"})
 	}
+}
+
+func (s *Server) cred(id int) map[string]any {
+	for _, c := range s.Creds {
+		if c["id"] == id {
+			return c
+		}
+	}
+	return nil
+}
+
+func (s *Server) credID(h map[string]any) int {
+	if str(h["authType"]) != "credential" {
+		return 0
+	}
+	if f, ok := h["credentialId"].(float64); ok && f > 0 {
+		return int(f)
+	}
+	if n, ok := h["credentialId"].(int); ok && n > 0 {
+		return n
+	}
+	return s.FolderCredential[str(h["folder"])]
+}
+
+// secret resolves like Termix: a credential's secret for credential hosts.
+func (s *Server) secret(id int, field, protocol string) string {
+	h := s.hosts[id]
+	if h == nil {
+		return ""
+	}
+	if protocol != "" {
+		return s.Secrets[id]["proto:"+protocol]
+	}
+	if field == "" {
+		field = "password"
+	}
+	if c := s.cred(s.credID(h)); c != nil {
+		return str(c[field])
+	}
+	return s.Secrets[id][field]
 }
 
 // bulkImport mirrors Termix: hosts are matched by ip:port:username.

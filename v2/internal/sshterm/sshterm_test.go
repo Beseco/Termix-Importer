@@ -1,8 +1,10 @@
 package sshterm
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -18,11 +20,21 @@ import (
 
 // testServer is a minimal SSH server: password "geheim" for user "admin",
 // gives a PTY shell that echoes input and reports window changes.
+// clientKey is accepted for user "deploy" (public key auth).
+var clientPub, clientPriv, _ = ed25519.GenerateKey(rand.Reader)
+
 func testServer(t *testing.T) (addr string, hostKey ssh.Signer) {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)
+	authorized, _ := ssh.NewPublicKey(clientPub)
 	cfg := &ssh.ServerConfig{
+		PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if c.User() == "deploy" && bytes.Equal(k.Marshal(), authorized.Marshal()) {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("denied")
+		},
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			if c.User() == "admin" && string(pw) == "geheim" {
 				return nil, nil
@@ -178,4 +190,26 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	t.Fatal("timeout")
+}
+
+func TestKeyFromTermix(t *testing.T) {
+	addr, hk := testServer(t)
+	host, port := split(addr)
+	cfg := cfgFor(t)
+	block, err := ssh.MarshalPrivateKeyWithPassphrase(clientPriv, "", []byte("phrase"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := string(pem.EncodeToMemory(block))
+	tgt := Target{Address: host, Port: port, User: "deploy", Key: keyPEM, KeyPass: "phrase",
+		TrustKey: ssh.FingerprintSHA256(hk.PublicKey())}
+	s, err := Connect(cfg, tgt, func([]byte) {}, func(error) {})
+	if err != nil {
+		t.Fatalf("key login failed: %v", err)
+	}
+	s.Close()
+	tgt.KeyPass = "falsch"
+	if _, err := Connect(cfg, tgt, func([]byte) {}, func(error) {}); err == nil {
+		t.Fatal("wrong passphrase must not log in")
+	}
 }

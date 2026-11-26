@@ -43,11 +43,18 @@ func main() {
 		if i%3 == 0 && d.conn == "ssh" {
 			auth = "credential"
 		}
-		m.Add(map[string]any{
+		id := m.Add(map[string]any{
 			"name": d.name, "ip": d.ip, "port": port, "username": d.user, "folder": d.folder,
 			"connectionType": d.conn, "authType": auth, "tags": []string{d.conn, "demo"},
 			"enableSsh": d.conn == "ssh", "enableRdp": d.conn == "rdp",
 		})
+		// Demo reachability as Termix' status checks would report it; the rest stays unchecked.
+		switch i % 4 {
+		case 0, 1:
+			m.Status[id] = "online"
+		case 2:
+			m.Status[id] = "offline"
+		}
 	}
 	fmt.Printf("Mock-Termix auf http://%s  (API-Key: %s)\n", *addr, *key)
 	log.Fatal(http.ListenAndServe(*addr, m))

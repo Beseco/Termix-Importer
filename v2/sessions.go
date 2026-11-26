@@ -42,20 +42,18 @@ func (s *sessions) closeAll() {
 	s.rdp.CloseAll()
 }
 
-// credential returns username and password of the host's Termix credential.
-func (a *App) credential(h termix.Host) (user, password string) {
-	if h.AuthType != "credential" || h.CredentialID == 0 {
-		return "", ""
-	}
+// login resolves how Termix itself would log in to the host (user, domain,
+// password or key — credential, inherited folder credential, shared host).
+func (a *App) login(h termix.Host) termix.Login {
 	c, err := a.client()
 	if err != nil {
-		return "", ""
+		return termix.Login{User: h.Username}
 	}
-	cs, err := c.CredentialSecret(h.CredentialID)
-	if err != nil {
-		return "", ""
+	proto := h.ConnectionType
+	if proto == termix.SSH {
+		proto = ""
 	}
-	return cs.Username, cs.Password
+	return c.ResolveLogin(h, proto)
 }
 
 // SessionKind tells the UI how a host is opened: ssh | rdp | web.
@@ -92,13 +90,16 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	if err != nil {
 		return SSHResult{Code: "error", Message: err.Error()}
 	}
-	credUser, credPass := a.credential(h)
-	t := connect.TargetFor(h, credUser)
+	lg := a.login(h)
+	t := connect.TargetFor(h, lg)
+	key, keyPass := lg.Key, lg.KeyPassword
 	if user != "" {
 		t.User = user
 	}
 	if password == "" {
-		password = credPass
+		password = lg.Password
+	} else {
+		key = "" // the user typed a password: use exactly that
 	}
 	res := SSHResult{User: t.User, Address: t.Address}
 	if t.User == "" {
@@ -107,7 +108,8 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	}
 	cfg := sshterm.DefaultConfig(a.store.Dir)
 	sess, err := sshterm.Connect(cfg, sshterm.Target{
-		Address: t.Address, Port: t.Port, User: t.User, Password: password, TrustKey: trustKey, Cols: cols, Rows: rows,
+		Address: t.Address, Port: t.Port, User: t.User, Password: password, Key: key, KeyPass: keyPass,
+		TrustKey: trustKey, Cols: cols, Rows: rows,
 	}, func(b []byte) {
 		runtime.EventsEmit(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
 	}, func(err error) {
@@ -169,8 +171,8 @@ func (a *App) RDPOpen(sid string, id int, width, height int) error {
 	if err != nil {
 		return err
 	}
-	credUser, credPass := a.credential(h)
-	t := connect.TargetFor(h, credUser)
+	lg := a.login(h)
+	t := connect.TargetFor(h, lg)
 	if t.Address == "" {
 		return errors.New("Host hat keine Adresse")
 	}
@@ -178,8 +180,8 @@ func (a *App) RDPOpen(sid string, id int, width, height int) error {
 	if err != nil {
 		return err
 	}
-	if credPass != "" && t.User != "" {
-		provideRDPPassword(t, credPass)
+	if lg.Password != "" && t.User != "" {
+		provideRDPPassword(t, lg.Password)
 	}
 	return a.sess.rdp.Start(sid, path,
 		func() { runtime.EventsEmit(a.ctx, "rdp:attached", sid) },

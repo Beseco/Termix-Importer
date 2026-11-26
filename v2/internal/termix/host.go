@@ -46,7 +46,22 @@ type Host struct {
 	RDPDomain     string `json:"rdpDomain"`
 	RDPIgnoreCert bool   `json:"rdpIgnoreCert"`
 
+	// Login details (Termix 2.9+): use the credential's username unless overridden,
+	// and per-protocol logins for RDP/VNC/… (no secrets, only what is configured).
+	OverrideCredentialUsername bool                     `json:"overrideCredentialUsername"`
+	ProtocolAuth               map[string]ProtocolLogin `json:"protocolAuth"`
+	StatusCheckEnabled         bool                     `json:"statusCheckEnabled"`
+
 	Raw map[string]any `json:"-"`
+}
+
+// ProtocolLogin is Termix' summary of one protocol's login.
+type ProtocolLogin struct {
+	AuthType     string            `json:"authType"` // direct | credential | none
+	CredentialID int               `json:"credentialId"`
+	Username     string            `json:"username"`
+	HasPassword  bool              `json:"hasPassword"`
+	Fields       map[string]string `json:"fields"`
 }
 
 // Key used by Termix' bulk import to recognise an existing host.
@@ -82,6 +97,26 @@ func HostFromAPI(m map[string]any) Host {
 		RDPDomain:      asString(m["rdpDomain"]),
 		RDPIgnoreCert:  asBool(m["rdpIgnoreCert"]),
 		Raw:            m,
+
+		OverrideCredentialUsername: asBool(m["overrideCredentialUsername"]),
+		StatusCheckEnabled:         m["statusCheckEnabled"] == nil || asBool(m["statusCheckEnabled"]),
+		ProtocolAuth:               map[string]ProtocolLogin{},
+	}
+	if pa, ok := m["protocolAuth"].(map[string]any); ok {
+		for proto, v := range pa {
+			if l, ok := v.(map[string]any); ok {
+				h.ProtocolAuth[proto] = ProtocolLogin{
+					AuthType: asString(l["authType"]), CredentialID: asInt(l["credentialId"]),
+					Username: asString(l["username"]), HasPassword: asBool(l["hasPassword"]),
+					Fields: map[string]string{},
+				}
+				if f, ok := l["fields"].(map[string]any); ok {
+					for k, v := range f {
+						h.ProtocolAuth[proto].Fields[k] = asString(v)
+					}
+				}
+			}
+		}
 	}
 	if h.ConnectionType == "" {
 		h.ConnectionType = SSH
@@ -137,6 +172,10 @@ func (h Host) UpdatePayload() map[string]any {
 		p[k] = v
 	}
 	for _, k := range secretKeys {
+		delete(p, k)
+	}
+	// Read-only summaries the list adds; absent means "keep" on update.
+	for _, k := range []string{"protocolAuth", "authOverrides", "isShared", "permissionLevel"} {
 		delete(p, k)
 	}
 	p["name"] = h.Name

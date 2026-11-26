@@ -8,12 +8,18 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 ## Funktionen
 
 **Hosts & Sitzungen** (Aufbau wie im Remote Desktop Manager)
+- **Erreichbarkeit**: Punkt vor jedem Host — grün erreichbar, rot offline, grau unbekannt. Quelle ist die
+  Statusprüfung von Termix; Hosts ohne Termix-Prüfung werden (abschaltbar) per TCP-Verbindung zum Port von
+  diesem PC geprüft. Aktualisierung alle 30 s, auch als Spalte in der Übersicht.
 - **Navigationsbaum**: Ordner und Hosts in einem Baum, natürliche Sortierung, Suche, Pfeiltasten/Enter,
   Kontextmenüs, Drag & Drop von Hosts auf Ordner, Markierung offener Sitzungen
 - **Sitzungen als Tabs im Hauptbereich** (Doppelklick/Enter auf einen Host):
-  - **SSH** im eingebauten Terminal (xterm.js). Anmeldung automatisch mit dem **Termix-Credential** des Hosts
-    (Benutzer + Passwort über die Termix-API), sonst ssh-agent bzw. Schlüssel aus `%USERPROFILE%\.ssh`, sonst
-    Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
+  - **Anmeldung wie in Termix konfiguriert**: Credential (dessen Benutzername, außer „Benutzernamen
+    überschreiben“ ist gesetzt), vom Ordner/den Standards geerbtes Credential, am Host gespeichertes Passwort oder
+    SSH-Schlüssel (mit Passphrase), bei geteilten Hosts die freigegebene Anmeldung; RDP nutzt die RDP-Anmeldung
+    des Hosts inkl. Domäne. Termix löst die Geheimnisse serverseitig auf (`/host/db/host/:id/password`).
+  - **SSH** im eingebauten Terminal (xterm.js). Ohne Anmeldedaten in Termix: ssh-agent bzw. Schlüssel aus
+    `%USERPROFILE%\.ssh`, sonst Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
     Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
     zum Kopieren/Einfügen.
   - **RDP**: `mstsc` wird gestartet und sein Sitzungsfenster rahmenlos in den Tab eingehängt (dynamische
@@ -84,6 +90,7 @@ Aufbau:
 | `internal/secrets` | Windows-Anmeldeinformationsspeicher |
 | `internal/sshterm` | SSH-Sitzungen fürs eingebaute Terminal (Anmeldekette, Host-Schlüssel) |
 | `internal/rdpembed` | Einbetten des Remote-Desktop-Fensters (Win32) |
+| `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |
 | `app.go`, `cli.go`, `service.go` | Anbindung an die Oberfläche bzw. Kommandozeile |

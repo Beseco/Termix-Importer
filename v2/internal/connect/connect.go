@@ -182,19 +182,16 @@ func OpenSSH(t Target, opt Options) error {
 	return start(exec.Command(exe, args...), newConsole)
 }
 
-// TargetFor derives address, port and user of a host. credUser is the
-// username of the host's Termix credential ("" if none).
-func TargetFor(h termix.Host, credUser string) Target {
-	user := h.Username
-	if h.AuthType == "credential" && credUser != "" {
-		user = credUser
+// TargetFor derives address, port, user and domain of a host from the login
+// Termix resolved for it (termix.Client.ResolveLogin).
+func TargetFor(h termix.Host, login termix.Login) Target {
+	user := login.User
+	if user == "" {
+		user = h.Username
 	}
 	t := Target{Name: h.Name, Address: h.IP, Port: h.Port, User: user}
 	if h.ConnectionType == termix.RDP {
-		if h.RDPUser != "" {
-			t.User = h.RDPUser
-		}
-		t.Domain, t.IgnoreTLS = h.RDPDomain, h.RDPIgnoreCert
+		t.Domain, t.IgnoreTLS = login.Domain, h.RDPIgnoreCert
 		if t.Port == 0 {
 			t.Port = h.RDPPort
 		}
@@ -205,8 +202,8 @@ func TargetFor(h termix.Host, credUser string) Target {
 }
 
 // Session opens the right external client for the host's connection type.
-func Session(h termix.Host, credUser string, opt Options) error {
-	t := TargetFor(h, credUser)
+func Session(h termix.Host, login termix.Login, opt Options) error {
+	t := TargetFor(h, login)
 	switch h.ConnectionType {
 	case termix.RDP:
 		return OpenRDP(t, opt)

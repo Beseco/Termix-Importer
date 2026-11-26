@@ -143,6 +143,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
 
             <Section title="Verbinden"
                      description="Doppelklick auf einen Host öffnet die Sitzung als Tab im Explorer. Die Anmeldung nutzt das Termix-Credential des Hosts, sonst SSH-Schlüssel aus %USERPROFILE%\.ssh bzw. den ssh-agent — oder fragt nach dem Passwort.">
+                <Switch label="Erreichbarkeit von diesem PC prüfen (für Hosts ohne Termix-Statusprüfung)"
+                        checked={s.localStatusCheck} onChange={(_, d) => set({localStatusCheck: d.checked})}/>
                 <Switch label="Sitzungen in eigenen Fenstern öffnen (Windows Terminal / Remote Desktop) statt als Tab"
                         checked={s.externalSessions} onChange={(_, d) => set({externalSessions: d.checked})}/>
                 <div className={f.grid}>
