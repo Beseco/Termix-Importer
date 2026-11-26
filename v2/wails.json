@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Termix Explorer",
+  "outputfilename": "TermixExplorer",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Florian Beubl"
+  },
+  "info": {
+    "companyName": "Termix Community",
+    "productName": "Termix Explorer",
+    "productVersion": "2.0.0",
+    "copyright": "MIT License",
+    "comments": "Host-Verwaltung und Sync für Termix"
+  }
+}

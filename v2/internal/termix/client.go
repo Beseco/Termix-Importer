@@ -1,0 +1,267 @@
+package termix
+
+import (
+	"bytes"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Client talks to the Termix REST API with an API key.
+type Client struct {
+	base string
+	key  string
+	http *http.Client
+}
+
+// ErrNotFound is returned for HTTP 404 (e.g. endpoint missing on older servers).
+var ErrNotFound = errors.New("not found")
+
+// New creates a client. Termix runs on the internal network, so the system
+// proxy is bypassed deliberately.
+func New(baseURL, apiKey string, verifySSL bool) *Client {
+	tr := &http.Transport{
+		Proxy:           nil,
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: !verifySSL}, //nolint:gosec // user setting
+	}
+	return &Client{
+		base: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		key:  strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(apiKey), "Bearer ")),
+		http: &http.Client{Transport: tr, Timeout: 120 * time.Second},
+	}
+}
+
+// BaseURL returns the configured server URL.
+func (c *Client) BaseURL() string { return c.base }
+
+func (c *Client) do(method, path string, body, out any) error {
+	if c.base == "" || c.key == "" {
+		return errors.New("Termix-Server oder API-Key nicht konfiguriert")
+	}
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, c.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return friendlyNetError(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%s %s: %w", method, path, ErrNotFound)
+	}
+	if resp.StatusCode >= 300 {
+		return apiError(resp.StatusCode, data)
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, out)
+}
+
+func apiError(status int, data []byte) error {
+	var e struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(data, &e)
+	msg := e.Error
+	if msg == "" {
+		msg = e.Message
+	}
+	if msg == "" {
+		msg = strings.TrimSpace(string(data))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+	}
+	switch {
+	case status == http.StatusUnauthorized:
+		return fmt.Errorf("API-Key ungültig oder abgelaufen (401): %s", msg)
+	case strings.Contains(strings.ToLower(msg), "locked") || strings.Contains(strings.ToLower(msg), "encryption key"):
+		return fmt.Errorf("Termix-Datenspeicher ist gesperrt — bitte einmal in der Termix-Weboberfläche anmelden (%d): %s", status, msg)
+	}
+	return fmt.Errorf("Termix-Fehler %d: %s", status, msg)
+}
+
+func friendlyNetError(err error) error {
+	s := err.Error()
+	switch {
+	case strings.Contains(s, "refused") || strings.Contains(s, "verweigert"):
+		return fmt.Errorf("Termix-Server nicht erreichbar (Verbindung abgelehnt): %w", err)
+	case strings.Contains(s, "certificate"):
+		return fmt.Errorf("Zertifikat ungültig — ggf. 'SSL prüfen' in den Einstellungen deaktivieren: %w", err)
+	case strings.Contains(s, "Timeout") || strings.Contains(s, "timeout"):
+		return fmt.Errorf("Zeitüberschreitung beim Termix-Server: %w", err)
+	}
+	return err
+}
+
+// ── Hosts ─────────────────────────────────────────────────────────
+
+func (c *Client) ListHosts() ([]Host, error) {
+	var raw []map[string]any
+	if err := c.do("GET", "/host/db/host", nil, &raw); err != nil {
+		return nil, err
+	}
+	hosts := make([]Host, 0, len(raw))
+	for _, m := range raw {
+		hosts = append(hosts, HostFromAPI(m))
+	}
+	return hosts, nil
+}
+
+func (c *Client) Test() error {
+	var raw []map[string]any
+	return c.do("GET", "/host/db/host", nil, &raw)
+}
+
+// ImportResult is the summary returned by the bulk import endpoint.
+type ImportResult struct {
+	Success int      `json:"success"`
+	Updated int      `json:"updated"`
+	Skipped int      `json:"skipped"`
+	Failed  int      `json:"failed"`
+	Errors  []string `json:"errors"`
+}
+
+func (r *ImportResult) Add(o ImportResult) {
+	r.Success += o.Success
+	r.Updated += o.Updated
+	r.Skipped += o.Skipped
+	r.Failed += o.Failed
+	r.Errors = append(r.Errors, o.Errors...)
+}
+
+// BulkImport posts hosts in batches of 25.
+func (c *Client) BulkImport(payloads []map[string]any, overwrite bool, progress func(done, total int)) (ImportResult, error) {
+	const batch = 25
+	var total ImportResult
+	for i := 0; i < len(payloads); i += batch {
+		end := min(i+batch, len(payloads))
+		var r ImportResult
+		body := map[string]any{"hosts": payloads[i:end], "overwrite": overwrite}
+		if err := c.do("POST", "/host/bulk-import", body, &r); err != nil {
+			return total, err
+		}
+		total.Add(r)
+		if progress != nil {
+			progress(end, len(payloads))
+		}
+	}
+	return total, nil
+}
+
+// UpdateHost replaces a host (PUT /host/db/host/:id). Use Host.UpdatePayload.
+func (c *Client) UpdateHost(id int, payload map[string]any) error {
+	return c.do("PUT", fmt.Sprintf("/host/db/host/%d", id), payload, nil)
+}
+
+// MoveHosts sets the folder of several hosts without touching other fields
+// (PATCH /host/bulk-update). Returns ErrNotFound on servers without it.
+func (c *Client) MoveHosts(ids []int, folder string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	body := map[string]any{"hostIds": ids, "updates": map[string]any{"folder": folder}}
+	return c.do("PATCH", "/host/bulk-update", body, nil)
+}
+
+func (c *Client) DeleteHost(id int) error {
+	return c.do("DELETE", fmt.Sprintf("/host/db/host/%d", id), nil, nil)
+}
+
+// ── Folders ───────────────────────────────────────────────────────
+
+func (c *Client) ListFolders() ([]string, error) {
+	var raw []any
+	if err := c.do("GET", "/host/folders", nil, &raw); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range raw {
+		switch t := f.(type) {
+		case string:
+			out = append(out, t)
+		case map[string]any:
+			if n := asString(t["name"]); n != "" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) RenameFolder(oldName, newName string) error {
+	return c.do("PUT", "/host/folders/rename", map[string]string{"oldName": oldName, "newName": newName}, nil)
+}
+
+// ── Credentials & roles ───────────────────────────────────────────
+
+type Credential struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Username string `json:"username"`
+}
+
+func (c *Client) ListCredentials() ([]Credential, error) {
+	var raw []map[string]any
+	if err := c.do("GET", "/credentials", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Credential, 0, len(raw))
+	for _, m := range raw {
+		out = append(out, Credential{ID: asInt(m["id"]), Name: asString(m["name"]), Username: asString(m["username"])})
+	}
+	return out, nil
+}
+
+type Role struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+}
+
+func (c *Client) ListRoles() ([]Role, error) {
+	var raw struct {
+		Roles []map[string]any `json:"roles"`
+	}
+	if err := c.do("GET", "/rbac/roles", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Role, 0, len(raw.Roles))
+	for _, m := range raw.Roles {
+		out = append(out, Role{ID: asInt(m["id"]), Name: asString(m["name"]), DisplayName: asString(m["displayName"])})
+	}
+	return out, nil
+}
+
+func (c *Client) ShareHostWithRole(hostID, roleID int) error {
+	body := map[string]any{"targetType": "role", "targetRoleId": roleID}
+	return c.do("POST", fmt.Sprintf("/rbac/host/%d/share", hostID), body, nil)
+}
+
+// HostWebURL is the link that opens a host in the Termix web UI.
+func (c *Client) HostWebURL(id int) string {
+	return c.base + "/#/host/" + url.PathEscape(fmt.Sprint(id))
+}

@@ -1,0 +1,441 @@
+export namespace engine {
+	
+	export class Change {
+	    field: string;
+	    old: string;
+	    new: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Change(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.field = source["field"];
+	        this.old = source["old"];
+	        this.new = source["new"];
+	    }
+	}
+	export class Item {
+	    action: string;
+	    key: string;
+	    device?: sources.Device;
+	    desired?: termix.Host;
+	    existing?: termix.Host;
+	    changes: Change[];
+	    credential: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Item(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.key = source["key"];
+	        this.device = this.convertValues(source["device"], sources.Device);
+	        this.desired = this.convertValues(source["desired"], termix.Host);
+	        this.existing = this.convertValues(source["existing"], termix.Host);
+	        this.changes = this.convertValues(source["changes"], Change);
+	        this.credential = source["credential"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Plan {
+	    profileId: string;
+	    items: Item[];
+	    counts: Record<string, number>;
+	    folders: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Plan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profileId = source["profileId"];
+	        this.items = this.convertValues(source["items"], Item);
+	        this.counts = source["counts"];
+	        this.folders = source["folders"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace main {
+	
+	export class HostsResult {
+	    hosts: termix.Host[];
+	    folders: string[];
+	    server: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostsResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hosts = this.convertValues(source["hosts"], termix.Host);
+	        this.folders = source["folders"];
+	        this.server = source["server"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SourceType {
+	    id: string;
+	    label: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SourceType(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	    }
+	}
+
+}
+
+export namespace sources {
+	
+	export class Device {
+	    key: string;
+	    name: string;
+	    ip: string;
+	    osHint: string;
+	    ports: number[];
+	    folder: string;
+	    meta: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Device(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.name = source["name"];
+	        this.ip = source["ip"];
+	        this.osHint = source["osHint"];
+	        this.ports = source["ports"];
+	        this.folder = source["folder"];
+	        this.meta = source["meta"];
+	    }
+	}
+
+}
+
+export namespace store {
+	
+	export class SourceConfig {
+	    host: string;
+	    port: number;
+	    user: string;
+	    password?: string;
+	    tokenName: string;
+	    tokenValue?: string;
+	    verifySsl: boolean;
+	    includeOff: boolean;
+	    folderFilter: string;
+	    nodeFilter: string;
+	    filePath: string;
+	    delimiter: string;
+	    includeRdp: boolean;
+	    includeSsh: boolean;
+	    includeVnc: boolean;
+	    resolveDns: boolean;
+	    subnet: string;
+	    scanPorts: string;
+	    nmapPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SourceConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.password = source["password"];
+	        this.tokenName = source["tokenName"];
+	        this.tokenValue = source["tokenValue"];
+	        this.verifySsl = source["verifySsl"];
+	        this.includeOff = source["includeOff"];
+	        this.folderFilter = source["folderFilter"];
+	        this.nodeFilter = source["nodeFilter"];
+	        this.filePath = source["filePath"];
+	        this.delimiter = source["delimiter"];
+	        this.includeRdp = source["includeRdp"];
+	        this.includeSsh = source["includeSsh"];
+	        this.includeVnc = source["includeVnc"];
+	        this.resolveDns = source["resolveDns"];
+	        this.subnet = source["subnet"];
+	        this.scanPorts = source["scanPorts"];
+	        this.nmapPath = source["nmapPath"];
+	    }
+	}
+	export class Profile {
+	    id: string;
+	    name: string;
+	    sourceType: string;
+	    source: SourceConfig;
+	    folderMapping: Record<string, string>;
+	    defaultFolder: string;
+	    credLinux: string;
+	    credWindows: string;
+	    credByFolder: Record<string, string>;
+	    tags: string[];
+	    shareRoles: string[];
+	    orphanPolicy: string;
+	    lastRun: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Profile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.sourceType = source["sourceType"];
+	        this.source = this.convertValues(source["source"], SourceConfig);
+	        this.folderMapping = source["folderMapping"];
+	        this.defaultFolder = source["defaultFolder"];
+	        this.credLinux = source["credLinux"];
+	        this.credWindows = source["credWindows"];
+	        this.credByFolder = source["credByFolder"];
+	        this.tags = source["tags"];
+	        this.shareRoles = source["shareRoles"];
+	        this.orphanPolicy = source["orphanPolicy"];
+	        this.lastRun = source["lastRun"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RunRecord {
+	    time: string;
+	    profile: string;
+	    dryRun: boolean;
+	    trigger: string;
+	    created: number;
+	    updated: number;
+	    deleted: number;
+	    shared: number;
+	    failed: number;
+	    errors: string[];
+	    duration: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.profile = source["profile"];
+	        this.dryRun = source["dryRun"];
+	        this.trigger = source["trigger"];
+	        this.created = source["created"];
+	        this.updated = source["updated"];
+	        this.deleted = source["deleted"];
+	        this.shared = source["shared"];
+	        this.failed = source["failed"];
+	        this.errors = source["errors"];
+	        this.duration = source["duration"];
+	    }
+	}
+	export class Settings {
+	    termixUrl: string;
+	    apiKey?: string;
+	    verifySsl: boolean;
+	    sshUser: string;
+	    rdpUser: string;
+	    rdpDomain: string;
+	    credentialName: string;
+	    shareRoles: string[];
+	    theme: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.termixUrl = source["termixUrl"];
+	        this.apiKey = source["apiKey"];
+	        this.verifySsl = source["verifySsl"];
+	        this.sshUser = source["sshUser"];
+	        this.rdpUser = source["rdpUser"];
+	        this.rdpDomain = source["rdpDomain"];
+	        this.credentialName = source["credentialName"];
+	        this.shareRoles = source["shareRoles"];
+	        this.theme = source["theme"];
+	    }
+	}
+
+}
+
+export namespace termix {
+	
+	export class Credential {
+	    id: number;
+	    name: string;
+	    username: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Credential(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.username = source["username"];
+	    }
+	}
+	export class Host {
+	    id: number;
+	    name: string;
+	    ip: string;
+	    port: number;
+	    username: string;
+	    folder: string;
+	    tags: string[];
+	    connectionType: string;
+	    authType: string;
+	    credentialId: number;
+	    notes: string;
+	    pin: boolean;
+	    enableSsh: boolean;
+	    enableRdp: boolean;
+	    enableVnc: boolean;
+	    enableTelnet: boolean;
+	    sshPort: number;
+	    rdpPort: number;
+	    vncPort: number;
+	    telnetPort: number;
+	    rdpUser: string;
+	    rdpDomain: string;
+	    rdpIgnoreCert: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Host(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.ip = source["ip"];
+	        this.port = source["port"];
+	        this.username = source["username"];
+	        this.folder = source["folder"];
+	        this.tags = source["tags"];
+	        this.connectionType = source["connectionType"];
+	        this.authType = source["authType"];
+	        this.credentialId = source["credentialId"];
+	        this.notes = source["notes"];
+	        this.pin = source["pin"];
+	        this.enableSsh = source["enableSsh"];
+	        this.enableRdp = source["enableRdp"];
+	        this.enableVnc = source["enableVnc"];
+	        this.enableTelnet = source["enableTelnet"];
+	        this.sshPort = source["sshPort"];
+	        this.rdpPort = source["rdpPort"];
+	        this.vncPort = source["vncPort"];
+	        this.telnetPort = source["telnetPort"];
+	        this.rdpUser = source["rdpUser"];
+	        this.rdpDomain = source["rdpDomain"];
+	        this.rdpIgnoreCert = source["rdpIgnoreCert"];
+	    }
+	}
+	export class Role {
+	    id: number;
+	    name: string;
+	    displayName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Role(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.displayName = source["displayName"];
+	    }
+	}
+
+}
+

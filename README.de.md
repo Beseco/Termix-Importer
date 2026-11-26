@@ -1,5 +1,7 @@
 # Termix Importer
 
+> **Neu: Termix Explorer 2** — natives Windows-Programm (eine EXE, Fluent-Oberfläche, Sync mit Vorschau, Aufgabenplanung). Siehe [`v2/`](v2/README.md). Dieses Python-Tool (1.x) bleibt bis zur Ablösung nutzbar.
+
 Desktop-Tool zum Importieren von Infrastruktur in [Termix](https://github.com/Termix-SSH/Termix) aus verschiedenen Quellen.
 
 Erkennt automatisch das Betriebssystem und erstellt den richtigen Verbindungstyp — **SSH** für Linux, **RDP** für Windows.

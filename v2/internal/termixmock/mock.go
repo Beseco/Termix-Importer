@@ -1,0 +1,233 @@
+// Package termixmock is an in-memory imitation of the Termix REST API
+// endpoints used by the explorer (modelled on the Termix sources). It backs
+// the client integration tests and `go run ./tools/mocktermix` for UI work
+// without a real server.
+package termixmock
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+type Server struct {
+	APIKey string
+
+	mu     sync.Mutex
+	hosts  map[int]map[string]any
+	nextID int
+	Shares [][2]int
+	Calls  []string // "METHOD path" log
+	Creds  []map[string]any
+	Roles  []map[string]any
+	// NoBulkUpdate simulates an older Termix without PATCH /host/bulk-update.
+	NoBulkUpdate bool
+}
+
+func New(apiKey string) *Server {
+	return &Server{
+		APIKey: apiKey,
+		hosts:  map[int]map[string]any{},
+		nextID: 1,
+		Creds:  []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin"}},
+		Roles:  []map[string]any{{"id": 3, "name": "ops", "displayName": "Betrieb"}, {"id": 4, "name": "helpdesk", "displayName": "Helpdesk"}},
+	}
+}
+
+// Add stores a host as the API would return it and returns its id.
+func (s *Server) Add(h map[string]any) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addLocked(h)
+}
+
+func (s *Server) addLocked(h map[string]any) int {
+	id := s.nextID
+	s.nextID++
+	c := map[string]any{"connectionType": "ssh", "authType": "none", "tags": []any{}, "folder": nil, "pin": false}
+	for k, v := range h {
+		c[k] = v
+	}
+	if t, ok := c["tags"].([]string); ok {
+		a := make([]any, len(t))
+		for i := range t {
+			a[i] = t[i]
+		}
+		c["tags"] = a
+	}
+	c["id"] = float64(id)
+	delete(c, "password")
+	s.hosts[id] = c
+	return id
+}
+
+// Host returns a copy of a stored host.
+func (s *Server) Host(id int) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hosts[id]
+}
+
+func (s *Server) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.hosts)
+}
+
+func str(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+func key(h map[string]any) string {
+	port := h["port"]
+	if f, ok := port.(float64); ok {
+		port = int(f)
+	}
+	return fmt.Sprintf("%s:%v:%s", str(h["ip"]), port, str(h["username"]))
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Calls = append(s.Calls, r.Method+" "+r.URL.Path)
+	if r.Header.Get("Authorization") != "Bearer "+s.APIKey {
+		writeJSON(w, 401, map[string]string{"error": "Invalid API key"})
+		return
+	}
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	p := r.URL.Path
+	switch {
+	case r.Method == "GET" && p == "/host/db/host":
+		ids := make([]int, 0, len(s.hosts))
+		for id := range s.hosts {
+			ids = append(ids, id)
+		}
+		sort.Ints(ids)
+		out := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, s.hosts[id])
+		}
+		writeJSON(w, 200, out)
+	case r.Method == "GET" && p == "/host/folders":
+		seen := map[string]bool{}
+		out := []map[string]any{}
+		for _, h := range s.hosts {
+			if f := str(h["folder"]); f != "" && !seen[f] {
+				seen[f] = true
+				out = append(out, map[string]any{"name": f})
+			}
+		}
+		writeJSON(w, 200, out)
+	case r.Method == "GET" && p == "/credentials":
+		writeJSON(w, 200, s.Creds)
+	case r.Method == "GET" && p == "/rbac/roles":
+		writeJSON(w, 200, map[string]any{"roles": s.Roles})
+	case r.Method == "POST" && p == "/host/bulk-import":
+		s.bulkImport(w, body)
+	case r.Method == "PATCH" && p == "/host/bulk-update":
+		if s.NoBulkUpdate {
+			writeJSON(w, 404, map[string]string{"error": "Not found"})
+			return
+		}
+		upd, _ := body["updates"].(map[string]any)
+		n := 0
+		for _, v := range body["hostIds"].([]any) {
+			if h := s.hosts[int(v.(float64))]; h != nil {
+				if f, ok := upd["folder"]; ok {
+					h["folder"] = f
+				}
+				n++
+			}
+		}
+		writeJSON(w, 200, map[string]any{"updated": n, "failed": 0, "errors": []string{}})
+	case r.Method == "PUT" && strings.HasPrefix(p, "/host/db/host/"):
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/host/db/host/"))
+		old := s.hosts[id]
+		if old == nil {
+			writeJSON(w, 404, map[string]string{"error": "Host not found"})
+			return
+		}
+		if str(body["ip"]) == "" {
+			writeJSON(w, 400, map[string]string{"error": "Invalid SSH data"})
+			return
+		}
+		body["id"] = float64(id)
+		delete(body, "password")
+		s.hosts[id] = body
+		writeJSON(w, 200, body)
+	case r.Method == "DELETE" && strings.HasPrefix(p, "/host/db/host/"):
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/host/db/host/"))
+		if s.hosts[id] == nil {
+			writeJSON(w, 404, map[string]string{"error": "Host not found"})
+			return
+		}
+		delete(s.hosts, id)
+		writeJSON(w, 200, map[string]string{"message": "deleted"})
+	case r.Method == "PUT" && p == "/host/folders/rename":
+		oldName, newName := str(body["oldName"]), str(body["newName"])
+		n := 0
+		for _, h := range s.hosts {
+			f := str(h["folder"])
+			if f == oldName || strings.HasPrefix(f, oldName+`\`) {
+				h["folder"] = newName + strings.TrimPrefix(f, oldName)
+				n++
+			}
+		}
+		writeJSON(w, 200, map[string]any{"message": "Folder renamed successfully", "updatedHosts": n})
+	case r.Method == "POST" && strings.HasPrefix(p, "/rbac/host/") && strings.HasSuffix(p, "/share"):
+		id, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, "/rbac/host/"), "/share"))
+		s.Shares = append(s.Shares, [2]int{id, int(body["targetRoleId"].(float64))})
+		writeJSON(w, 200, map[string]string{"message": "shared"})
+	default:
+		writeJSON(w, 404, map[string]string{"error": "Not found"})
+	}
+}
+
+// bulkImport mirrors Termix: hosts are matched by ip:port:username.
+func (s *Server) bulkImport(w http.ResponseWriter, body map[string]any) {
+	list, _ := body["hosts"].([]any)
+	overwrite, _ := body["overwrite"].(bool)
+	byKey := map[string]int{}
+	for id, h := range s.hosts {
+		byKey[key(h)] = id
+	}
+	res := map[string]any{"success": 0, "updated": 0, "skipped": 0, "failed": 0, "errors": []string{}}
+	inc := func(k string) { res[k] = res[k].(int) + 1 }
+	for _, x := range list {
+		h := x.(map[string]any)
+		if str(h["ip"]) == "" {
+			inc("failed")
+			res["errors"] = append(res["errors"].([]string), "missing ip")
+			continue
+		}
+		if id, ok := byKey[key(h)]; ok {
+			if !overwrite {
+				inc("skipped")
+				continue
+			}
+			h["id"] = float64(id)
+			s.hosts[id] = h
+			inc("updated")
+			continue
+		}
+		s.addLocked(h)
+		inc("success")
+	}
+	writeJSON(w, 200, res)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

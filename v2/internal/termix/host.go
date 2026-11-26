@@ -1,0 +1,259 @@
+// Package termix contains the Termix host model and the REST API client.
+package termix
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Connection types supported by Termix.
+const (
+	SSH    = "ssh"
+	RDP    = "rdp"
+	VNC    = "vnc"
+	Telnet = "telnet"
+)
+
+// Host is a Termix host as shown and edited in the explorer.
+// Raw keeps the complete API object so updates never drop fields this app
+// does not know about (jump hosts, SOCKS settings, plugin options, …).
+type Host struct {
+	ID             int      `json:"id"`
+	Name           string   `json:"name"`
+	IP             string   `json:"ip"`
+	Port           int      `json:"port"`
+	Username       string   `json:"username"`
+	Folder         string   `json:"folder"`
+	Tags           []string `json:"tags"`
+	ConnectionType string   `json:"connectionType"`
+	AuthType       string   `json:"authType"`
+	CredentialID   int      `json:"credentialId"`
+	Notes          string   `json:"notes"`
+	Pin            bool     `json:"pin"`
+
+	EnableSSH    bool `json:"enableSsh"`
+	EnableRDP    bool `json:"enableRdp"`
+	EnableVNC    bool `json:"enableVnc"`
+	EnableTelnet bool `json:"enableTelnet"`
+	SSHPort      int  `json:"sshPort"`
+	RDPPort      int  `json:"rdpPort"`
+	VNCPort      int  `json:"vncPort"`
+	TelnetPort   int  `json:"telnetPort"`
+
+	RDPUser       string `json:"rdpUser"`
+	RDPDomain     string `json:"rdpDomain"`
+	RDPIgnoreCert bool   `json:"rdpIgnoreCert"`
+
+	Raw map[string]any `json:"-"`
+}
+
+// Key used by Termix' bulk import to recognise an existing host.
+func (h Host) ImportKey() string {
+	return fmt.Sprintf("%s:%d:%s", h.IP, h.Port, h.Username)
+}
+
+// HostFromAPI converts a raw API object. Termix returns tags as array or
+// comma string and booleans as bool or 0/1, so all access is lenient.
+func HostFromAPI(m map[string]any) Host {
+	h := Host{
+		ID:             asInt(m["id"]),
+		Name:           asString(m["name"]),
+		IP:             asString(m["ip"]),
+		Port:           asInt(m["port"]),
+		Username:       asString(m["username"]),
+		Folder:         asString(m["folder"]),
+		Tags:           asTags(m["tags"]),
+		ConnectionType: asString(m["connectionType"]),
+		AuthType:       asString(m["authType"]),
+		CredentialID:   asInt(m["credentialId"]),
+		Notes:          asString(m["notes"]),
+		Pin:            asBool(m["pin"]),
+		EnableSSH:      asBool(m["enableSsh"]),
+		EnableRDP:      asBool(m["enableRdp"]),
+		EnableVNC:      asBool(m["enableVnc"]),
+		EnableTelnet:   asBool(m["enableTelnet"]),
+		SSHPort:        asInt(m["sshPort"]),
+		RDPPort:        asInt(m["rdpPort"]),
+		VNCPort:        asInt(m["vncPort"]),
+		TelnetPort:     asInt(m["telnetPort"]),
+		RDPUser:        asString(m["rdpUser"]),
+		RDPDomain:      asString(m["rdpDomain"]),
+		RDPIgnoreCert:  asBool(m["rdpIgnoreCert"]),
+		Raw:            m,
+	}
+	if h.ConnectionType == "" {
+		h.ConnectionType = SSH
+	}
+	if h.Name == "" {
+		h.Name = h.IP
+	}
+	return h
+}
+
+// ImportPayload is the object sent to POST /host/bulk-import for a new host.
+func (h Host) ImportPayload() map[string]any {
+	p := map[string]any{
+		"name":           h.Name,
+		"ip":             h.IP,
+		"port":           h.Port,
+		"username":       h.Username,
+		"authType":       orDefault(h.AuthType, "none"),
+		"connectionType": orDefault(h.ConnectionType, SSH),
+		"tags":           nonNil(h.Tags),
+		"enableSsh":      h.EnableSSH,
+		"enableRdp":      h.EnableRDP,
+		"enableVnc":      h.EnableVNC,
+		"enableTelnet":   h.EnableTelnet,
+		"sshPort":        orInt(h.SSHPort, 22),
+		"rdpPort":        orInt(h.RDPPort, 3389),
+		"vncPort":        orInt(h.VNCPort, 5900),
+		"telnetPort":     orInt(h.TelnetPort, 23),
+		"rdpIgnoreCert":  h.RDPIgnoreCert,
+	}
+	setIf(p, "folder", h.Folder)
+	setIf(p, "notes", h.Notes)
+	setIf(p, "rdpUser", h.RDPUser)
+	setIf(p, "rdpDomain", h.RDPDomain)
+	if h.CredentialID > 0 {
+		p["credentialId"] = h.CredentialID
+	}
+	return p
+}
+
+// secretKeys are never echoed back on update: Termix keeps stored secrets
+// when they are absent, but would overwrite them with whatever we send.
+var secretKeys = []string{
+	"password", "key", "keyPassword", "sudoPassword", "socks5Password",
+	"rdpPassword", "vncPassword", "telnetPassword", "autostartPassword",
+}
+
+// UpdatePayload is the full object for PUT /host/db/host/:id — the original
+// API object with this host's editable fields applied on top.
+func (h Host) UpdatePayload() map[string]any {
+	p := make(map[string]any, len(h.Raw)+16)
+	for k, v := range h.Raw {
+		p[k] = v
+	}
+	for _, k := range secretKeys {
+		delete(p, k)
+	}
+	p["name"] = h.Name
+	p["ip"] = h.IP
+	p["port"] = h.Port
+	p["username"] = h.Username
+	p["folder"] = h.Folder
+	p["tags"] = nonNil(h.Tags)
+	p["connectionType"] = orDefault(h.ConnectionType, SSH)
+	p["notes"] = h.Notes
+	p["enableSsh"] = h.EnableSSH
+	p["enableRdp"] = h.EnableRDP
+	p["enableVnc"] = h.EnableVNC
+	p["enableTelnet"] = h.EnableTelnet
+	p["rdpUser"] = h.RDPUser
+	p["rdpDomain"] = h.RDPDomain
+	p["rdpIgnoreCert"] = h.RDPIgnoreCert
+	if h.AuthType != "" {
+		p["authType"] = h.AuthType
+	}
+	if h.CredentialID > 0 {
+		p["credentialId"] = h.CredentialID
+	}
+	if h.SSHPort > 0 {
+		p["sshPort"] = h.SSHPort
+	}
+	if h.RDPPort > 0 {
+		p["rdpPort"] = h.RDPPort
+	}
+	return p
+}
+
+// ── lenient conversions ───────────────────────────────────────────
+
+func asString(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	default:
+		return fmt.Sprint(t)
+	}
+}
+
+func asInt(v any) int {
+	switch t := v.(type) {
+	case float64:
+		return int(t)
+	case int:
+		return t
+	case json.Number:
+		n, _ := t.Int64()
+		return int(n)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(t))
+		return n
+	}
+	return 0
+}
+
+func asBool(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case float64:
+		return t != 0
+	case string:
+		return t == "true" || t == "1"
+	}
+	return false
+}
+
+func asTags(v any) []string {
+	var out []string
+	switch t := v.(type) {
+	case []any:
+		for _, x := range t {
+			if s := strings.TrimSpace(asString(x)); s != "" {
+				out = append(out, s)
+			}
+		}
+	case string:
+		for _, s := range strings.Split(t, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return nonNil(out)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}
+
+func orInt(n, d int) int {
+	if n == 0 {
+		return d
+	}
+	return n
+}
+
+func setIf(m map[string]any, k, v string) {
+	if v != "" {
+		m[k] = v
+	}
+}
