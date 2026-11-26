@@ -194,6 +194,24 @@ export namespace main {
 	        this.label = source["label"];
 	    }
 	}
+	export class WebOpen {
+	    mode: string;
+	    url: string;
+	    title: string;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WebOpen(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.url = source["url"];
+	        this.title = source["title"];
+	        this.reason = source["reason"];
+	    }
+	}
 
 }
 
@@ -423,6 +441,32 @@ export namespace termix {
 	        this.username = source["username"];
 	    }
 	}
+	export class WebEndpoint {
+	    id: string;
+	    label: string;
+	    scheme: string;
+	    port: number;
+	    path: string;
+	    access: string;
+	    render: string;
+	    bindHost?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WebEndpoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.label = source["label"];
+	        this.scheme = source["scheme"];
+	        this.port = source["port"];
+	        this.path = source["path"];
+	        this.access = source["access"];
+	        this.render = source["render"];
+	        this.bindHost = source["bindHost"];
+	    }
+	}
 	export class ProtocolLogin {
 	    authType: string;
 	    credentialId: number;
@@ -470,6 +514,7 @@ export namespace termix {
 	    overrideCredentialUsername: boolean;
 	    protocolAuth: Record<string, ProtocolLogin>;
 	    statusCheckEnabled: boolean;
+	    webEndpoints: WebEndpoint[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Host(source);
@@ -503,6 +548,7 @@ export namespace termix {
 	        this.overrideCredentialUsername = source["overrideCredentialUsername"];
 	        this.protocolAuth = this.convertValues(source["protocolAuth"], ProtocolLogin, true);
 	        this.statusCheckEnabled = source["statusCheckEnabled"];
+	        this.webEndpoints = this.convertValues(source["webEndpoints"], WebEndpoint);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

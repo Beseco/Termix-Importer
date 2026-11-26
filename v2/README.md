@@ -30,6 +30,11 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
     Hosts per IP werden über ihren DNS-Namen verbunden, wenn Reverse- und Forward-Lookup übereinstimmen.
   - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; VNC/Telnet öffnen das Termix-Webterminal.
 - Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop
+- **Web-Oberflächen** aus dem Termix-Plugin „Web Endpoint“ (z. B. Switch-, iLO-, Firewall-GUI): im Baum unter dem
+  Host, im Kontextmenü und im Host-Editor pflegbar (gespeichert in Termix, für alle Admins sichtbar). Seiten, die
+  Einbetten erlauben und ein gültiges Zertifikat haben, öffnen als Tab — sonst in einem Edge-App-Fenster
+  (ohne Adressleiste, mit dem eigenen Edge-Profil). Tunnel-Endpunkte öffnen den Host in Termix.
+- **Termix selbst** öffnet als App-Fenster (Termix verbietet das Einbetten) — Navigation oder Einstellungen → Termix.
 - Übersichtstabelle (gefiltert auf den gewählten Ordner) mit Suche, Typ-Filter, Sortierung, Mehrfachauswahl
 - Bearbeiten im Seitenpanel (F2) — Passwörter, Schlüssel, Jump-Hosts und alle übrigen Termix-Einstellungen bleiben erhalten
 - Verschieben, Löschen, Ordner umbenennen/auflösen, Export als Termix-Import-JSON, „In Termix öffnen“
@@ -103,6 +108,7 @@ Aufbau:
 | `internal/rdpembed` | Einbetten fremder Fenster in den Tab (Win32) |
 | `internal/rdphost` | RDP-Hilfsprogramm (C#, ActiveX); neu bauen mit `go generate ./internal/rdphost` |
 | `internal/applock` | App-Sperre: Zustand, Windows-Sperre/Inaktivität, Windows Hello bzw. Windows-Anmeldung |
+| `internal/web` | Einbett-Prüfung von Web-Seiten, Edge-App-Fenster |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |

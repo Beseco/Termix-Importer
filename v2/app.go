@@ -22,7 +22,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.5.0"
+const Version = "2.6.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -254,7 +254,7 @@ func (a *App) OpenInTermix(id int) error {
 	if err != nil {
 		return err
 	}
-	runtime.BrowserOpenURL(a.ctx, c.HostWebURL(id))
+	a.openWindow(c.HostWebURL(id))
 	return nil
 }
 
@@ -294,7 +294,8 @@ func (a *App) OpenTermix() error {
 	if err != nil {
 		return err
 	}
-	runtime.BrowserOpenURL(a.ctx, c.BaseURL())
+	// Termix forbids being embedded (X-Frame-Options: DENY) — app window instead.
+	a.openWindow(c.BaseURL())
 	return nil
 }
 

@@ -44,6 +44,10 @@ export function OpenInTermix(arg1:number):Promise<void>;
 
 export function OpenTermix():Promise<void>;
 
+export function OpenURLWindow(arg1:string):Promise<void>;
+
+export function OpenWeb(arg1:number,arg2:string):Promise<main.WebOpen>;
+
 export function PickFile(arg1:string,arg2:string):Promise<string>;
 
 export function PreviewSync(arg1:string):Promise<engine.Plan>;
@@ -73,6 +77,8 @@ export function SaveHost(arg1:termix.Host):Promise<void>;
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
 
 export function SaveSettings(arg1:store.Settings):Promise<void>;
+
+export function SaveWebEndpoints(arg1:number,arg2:Array<termix.WebEndpoint>):Promise<void>;
 
 export function SessionKind(arg1:number):Promise<string>;
 

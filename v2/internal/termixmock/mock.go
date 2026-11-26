@@ -184,6 +184,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"username": user, "authType": h["authType"],
 			"password": s.secret(id, "password", ""), "key": nil, "keyPassword": nil, "keyType": nil})
+	case r.Method == "PUT" && strings.HasPrefix(p, "/plugins/web-endpoint/settings/host/"):
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/plugins/web-endpoint/settings/host/"))
+		h := s.hosts[id]
+		if h == nil {
+			writeJSON(w, 403, map[string]string{"error": "Access denied to host"})
+			return
+		}
+		ps, _ := h["pluginSettings"].(map[string]any)
+		if ps == nil {
+			ps = map[string]any{}
+		}
+		ps["web-endpoint"] = body
+		h["pluginSettings"] = ps
+		writeJSON(w, 200, map[string]any{"id": "web-endpoint", "values": body})
 	case r.Method == "GET" && p == "/credentials":
 		list := make([]map[string]any, 0, len(s.Creds))
 		for _, c := range s.Creds { // the list never contains secrets

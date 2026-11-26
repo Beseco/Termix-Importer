@@ -14,7 +14,7 @@ import {
     Spinner,
     Switch,
 } from '@fluentui/react-components'
-import {PlugConnected20Regular, Save20Regular} from '@fluentui/react-icons'
+import {Open20Regular, PlugConnected20Regular, Save20Regular} from '@fluentui/react-icons'
 import {App, errMsg, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
@@ -148,6 +148,16 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         <MessageBarBody>{test.msg}</MessageBarBody>
                     </MessageBar>
                 )}
+            </Section>
+
+            <Section title="Termix"
+                     description="Die Termix-Weboberfläche (Einstellungen, Benutzer, Credentials, Plugins). Termix erlaubt kein Einbetten in andere Programme — sie öffnet sich daher als eigenes App-Fenster.">
+                <div className={f.row}>
+                    <Button icon={<Open20Regular/>} disabled={!s.termixUrl}
+                            onClick={() => App.OpenTermix().catch(e => notify('error', 'Termix nicht geöffnet', errMsg(e)))}>
+                        Termix öffnen
+                    </Button>
+                </div>
             </Section>
 
             <Section title="Verbinden"

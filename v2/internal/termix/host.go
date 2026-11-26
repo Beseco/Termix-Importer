@@ -51,6 +51,7 @@ type Host struct {
 	OverrideCredentialUsername bool                     `json:"overrideCredentialUsername"`
 	ProtocolAuth               map[string]ProtocolLogin `json:"protocolAuth"`
 	StatusCheckEnabled         bool                     `json:"statusCheckEnabled"`
+	WebEndpoints               []WebEndpoint            `json:"webEndpoints"` // only when the plugin is enabled for the host
 
 	Raw map[string]any `json:"-"`
 }
@@ -101,6 +102,11 @@ func HostFromAPI(m map[string]any) Host {
 		OverrideCredentialUsername: asBool(m["overrideCredentialUsername"]),
 		StatusCheckEnabled:         m["statusCheckEnabled"] == nil || asBool(m["statusCheckEnabled"]),
 		ProtocolAuth:               map[string]ProtocolLogin{},
+	}
+	if on, eps := webEndpointsFrom(m); on {
+		h.WebEndpoints = eps
+	} else {
+		h.WebEndpoints = []WebEndpoint{}
 	}
 	if pa, ok := m["protocolAuth"].(map[string]any); ok {
 		for proto, v := range pa {
@@ -175,7 +181,7 @@ func (h Host) UpdatePayload() map[string]any {
 		delete(p, k)
 	}
 	// Read-only summaries the list adds; absent means "keep" on update.
-	for _, k := range []string{"protocolAuth", "authOverrides", "isShared", "permissionLevel"} {
+	for _, k := range []string{"protocolAuth", "authOverrides", "isShared", "permissionLevel", "pluginSettings"} {
 		delete(p, k)
 	}
 	p["name"] = h.Name

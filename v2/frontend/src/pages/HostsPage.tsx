@@ -53,11 +53,12 @@ import {
     WindowConsole20Regular,
     WindowNew20Regular,
 } from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, Host, HostState, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL} from '../api'
+import {App, CONNECTION_LABEL, errMsg, Host, HostState, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
 import HostEditor from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
 import RdpView from '../components/RdpView'
+import WebView from '../components/WebView'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 
@@ -122,9 +123,11 @@ const STATE_COLOR: Record<string, string> = {
 interface Session {
     sid: string
     host: Host
-    kind: 'ssh' | 'rdp'
+    kind: 'ssh' | 'rdp' | 'web'
     state: string
     selfTest?: boolean
+    url?: string
+    title?: string
 }
 
 function matches(h: Host, q: string): boolean {
@@ -217,11 +220,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         if (autoOpened.current || !hosts.length) return
         App.StartPage().then(sp => {
-            const m = /^hosts\/open:(\d+)$/.exec(sp)
-            const h = m && hosts.find(x => x.id === Number(m[1]))
+            const m = /^hosts\/(open|web):(\d+)$/.exec(sp)
+            const h = m && hosts.find(x => x.id === Number(m[2]))
             if (h && !autoOpened.current) {
                 autoOpened.current = true
-                openSession(h)
+                if (m[1] === 'web' && h.webEndpoints?.length) openWeb(h, h.webEndpoints[0])
+                else openSession(h)
             }
         })
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,6 +267,21 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         const sid = `s${Date.now()}-${++sidCounter}`
         setSessions(list => [...list, {sid, host: h, kind, state: 'connecting'}])
         setActiveTab(sid)
+    }
+
+    const openWeb = async (h: Host, ep: termix.WebEndpoint) => {
+        try {
+            const r = await App.OpenWeb(h.id, ep.id)
+            if (r.mode === 'tab') {
+                const sid = `w${Date.now()}-${++sidCounter}`
+                setSessions(list => [...list, {sid, host: h, kind: 'web', state: 'connected', url: r.url, title: r.title}])
+                setActiveTab(sid)
+            } else {
+                notify('info', `${r.title} im eigenen Fenster`, r.reason ? `Kein Tab möglich: ${r.reason}` : undefined)
+            }
+        } catch (e) {
+            notify('error', 'Web-Oberfläche nicht geöffnet', errMsg(e))
+        }
     }
 
     const closeSession = (sid: string) => {
@@ -449,6 +468,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             setActiveTab('overview')
                         }}
                         onOpenHost={h => openSession(h)}
+                        onOpenWeb={openWeb}
                         onHostMenu={(e, h) => setHostMenu({target: virtual(e), ids: [h.id]})}
                         onFolderMenu={(e, f) => setFolderMenu({target: virtual(e), path: f})}
                         onDropHosts={(f, ids) => move(ids, f)}
@@ -480,8 +500,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'rdp' ? <Desktop16Regular/> : <WindowConsole20Regular style={{fontSize: 16}}/>}
-                            <span className={s.tabLabel}>{x.host.name}</span>
+                            {x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                                : <WindowConsole20Regular style={{fontSize: 16}}/>}
+                            <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
                                 e.stopPropagation()
                                 closeSession(x.sid)
@@ -581,7 +602,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 {/* Sessions stay mounted while hidden so connections survive tab and page switches. */}
                 {sessions.map(x => (
                     <div key={x.sid} className={mergeClasses(s.pane, activeTab !== x.sid && s.hidden)}>
-                        {x.kind === 'ssh'
+                        {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
+                            : x.kind === 'ssh'
                             ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
                                            onState={st => setSessionState(x.sid, st)}/>
                             : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest}
@@ -604,6 +626,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <MenuItem icon={<Open20Regular/>} disabled={!menuHost} onClick={() => menuHost && App.OpenInTermix(menuHost.id)}>
                             Im Termix-Webterminal öffnen
                         </MenuItem>
+                        {(menuHost?.webEndpoints ?? []).map(ep => (
+                            <MenuItem key={ep.id} icon={<Globe20Regular/>} onClick={() => menuHost && openWeb(menuHost, ep)}>
+                                Web: {ep.label}
+                            </MenuItem>
+                        ))}
                         <MenuDivider/>
                         <MenuItem icon={<Edit20Regular/>} disabled={!menuHost} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
                         <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>

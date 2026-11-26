@@ -10,7 +10,7 @@ import {
     PlugConnected20Regular,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
-import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL} from '../api'
+import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 
 /** Tree node: folder or host. */
 interface FolderNode {
@@ -24,7 +24,8 @@ interface FolderNode {
 
 type Row =
     | { kind: 'folder'; node: FolderNode; depth: number; open: boolean }
-    | { kind: 'host'; host: Host; depth: number }
+    | { kind: 'host'; host: Host; depth: number; open: boolean }
+    | { kind: 'web'; host: Host; ep: termix.WebEndpoint; depth: number }
 
 const natural = (a: string, b: string) => a.localeCompare(b, 'de', {numeric: true, sensitivity: 'base'})
 
@@ -53,7 +54,8 @@ function buildTree(hosts: Host[], folders: string[]): FolderNode {
 }
 
 function matches(h: Host, words: string[]): boolean {
-    const hay = `${h.name} ${h.ip} ${h.folder} ${h.notes} ${(h.tags ?? []).join(' ')}`.toLowerCase()
+    const web = (h.webEndpoints ?? []).map(e => e.label).join(' ')
+    const hay = `${h.name} ${h.ip} ${h.folder} ${h.notes} ${(h.tags ?? []).join(' ')} ${web}`.toLowerCase()
     return words.every(w => hay.includes(w))
 }
 
@@ -91,6 +93,7 @@ const useStyles = makeStyles({
     folderIcon: {color: '#d9a630', flexShrink: 0, display: 'grid'},
     sshIcon: {color: tokens.colorPaletteBlueForeground2, flexShrink: 0, display: 'grid'},
     rdpIcon: {color: tokens.colorPaletteTealForeground2, flexShrink: 0, display: 'grid'},
+    webIcon: {color: tokens.colorPaletteBerryForeground2, flexShrink: 0, display: 'grid'},
     label: {overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1},
     folderLabel: {fontWeight: tokens.fontWeightSemibold},
     count: {color: tokens.colorNeutralForeground3},
@@ -113,6 +116,7 @@ export interface NavTreeProps {
     onSelectHost: (h: Host) => void
     onSelectFolder: (path: string) => void
     onOpenHost: (h: Host) => void
+    onOpenWeb: (h: Host, ep: termix.WebEndpoint) => void
     onHostMenu: (e: MouseEvent, h: Host) => void
     onFolderMenu: (e: MouseEvent, path: string) => void
     onDropHosts: (folder: string, ids: number[]) => void
@@ -122,6 +126,13 @@ export default function NavTree(p: NavTreeProps) {
     const s = useStyles()
     const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
     const [dropTarget, setDropTarget] = useState<string | null>(null)
+    const [expanded, setExpanded] = useState<Set<number>>(new Set())
+    const toggleHost = (id: number, force?: boolean) => setExpanded(e => {
+        const n = new Set(e)
+        const open = force ?? !n.has(id)
+        open ? n.add(id) : n.delete(id)
+        return n
+    })
     const ref = useRef<HTMLDivElement>(null)
 
     useEffect(() => {
@@ -152,7 +163,11 @@ export default function NavTree(p: NavTreeProps) {
             }
             for (const h of n.hosts) {
                 if (!searching || matches(h, words)) {
-                    out.push({kind: 'host', host: h, depth})
+                    const eps = h.webEndpoints ?? []
+                    // Hosts with web interfaces expand like folders (collapsed by default).
+                    const open = eps.length > 0 && (searching || expanded.has(h.id))
+                    out.push({kind: 'host', host: h, depth, open})
+                    if (open) for (const ep of eps) out.push({kind: 'web', host: h, ep, depth: depth + 1})
                     any = true
                 }
             }
@@ -162,7 +177,7 @@ export default function NavTree(p: NavTreeProps) {
         flatten(root, 0, out)
         return out
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [root, collapsed, p.filter])
+    }, [root, collapsed, expanded, p.filter])
 
     const toggle = (path: string, force?: boolean) => setCollapsed(c => {
         const n = new Set(c)
@@ -172,10 +187,20 @@ export default function NavTree(p: NavTreeProps) {
         return n
     })
 
+    const [selWeb, setSelWeb] = useState<string | null>(null)
     const index = rows.findIndex(r =>
-        r.kind === 'host' ? r.host.id === p.selectedHost : r.node.path === p.selectedFolder)
+        r.kind === 'web' ? selWeb === `${r.host.id}/${r.ep.id}`
+            : r.kind === 'host' ? !selWeb && r.host.id === p.selectedHost : r.node.path === p.selectedFolder)
 
-    const select = (r: Row) => r.kind === 'host' ? p.onSelectHost(r.host) : p.onSelectFolder(r.node.path)
+    const select = (r: Row) => {
+        if (r.kind === 'web') {
+            setSelWeb(`${r.host.id}/${r.ep.id}`)
+            p.onSelectHost(r.host)
+            return
+        }
+        setSelWeb(null)
+        r.kind === 'host' ? p.onSelectHost(r.host) : p.onSelectFolder(r.node.path)
+    }
 
     const onKey = (e: KeyboardEvent) => {
         const cur = rows[index]
@@ -188,9 +213,12 @@ export default function NavTree(p: NavTreeProps) {
                 break
             case 'ArrowRight':
                 if (cur?.kind === 'folder') toggle(cur.node.path, true)
+                if (cur?.kind === 'host' && cur.host.webEndpoints?.length) toggleHost(cur.host.id, true)
                 break
             case 'ArrowLeft':
                 if (cur?.kind === 'folder' && cur.open) toggle(cur.node.path, false)
+                else if (cur?.kind === 'host' && cur.open) toggleHost(cur.host.id, false)
+                else if (cur?.kind === 'web') select({kind: 'host', host: cur.host, depth: 0, open: true})
                 else if (cur) {
                     const parent = cur.kind === 'host' ? folderSegments(cur.host.folder).join('\\') :
                         folderSegments(cur.node.path).slice(0, -1).join('\\')
@@ -199,6 +227,7 @@ export default function NavTree(p: NavTreeProps) {
                 break
             case 'Enter':
                 if (cur?.kind === 'host') p.onOpenHost(cur.host)
+                else if (cur?.kind === 'web') p.onOpenWeb(cur.host, cur.ep)
                 else if (cur?.kind === 'folder') toggle(cur.node.path)
                 break
             default:
@@ -259,8 +288,22 @@ export default function NavTree(p: NavTreeProps) {
                         </div>
                     )
                 }
+                if (r.kind === 'web') {
+                    const key = `${r.host.id}/${r.ep.id}`
+                    return (
+                        <div key={'w:' + key} role="treeitem" data-selected={selWeb === key}
+                             className={mergeClasses(s.row, selWeb === key && s.selected)} style={pad}
+                             title={`${r.ep.label} — ${r.ep.scheme}://${r.host.ip}${r.ep.port ? ':' + r.ep.port : ''}${r.ep.path}`}
+                             onClick={() => select(r)}
+                             onDoubleClick={() => p.onOpenWeb(r.host, r.ep)}>
+                            <span className={s.chevron}/>
+                            <span className={s.webIcon}><Globe16Regular/></span>
+                            <span className={s.label}>{r.ep.label}</span>
+                        </div>
+                    )
+                }
                 const h = r.host
-                const sel = p.selectedHost === h.id
+                const sel = !selWeb && p.selectedHost === h.id
                 const st = p.status.get(h.id)
                 const icon = h.connectionType === 'rdp' ? <span className={s.rdpIcon}><Desktop16Regular/></span>
                     : h.connectionType === 'ssh' ? <span className={s.sshIcon}><WindowConsole20Regular style={{fontSize: 16}}/></span>
@@ -274,15 +317,19 @@ export default function NavTree(p: NavTreeProps) {
                              e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify([h.id]))
                              e.dataTransfer.effectAllowed = 'move'
                          }}
-                         onClick={() => p.onSelectHost(h)}
+                         onClick={() => select(r)}
                          onDoubleClick={() => p.onOpenHost(h)}
                          onContextMenu={e => {
                              p.onSelectHost(h)
                              p.onHostMenu(e, h)
                          }}>
-                        <span className={s.chevron}>
-                            <span className={s.status} style={{backgroundColor: STATUS_COLOR[st?.state ?? 'unknown']}}/>
-                        </span>
+                        {(h.webEndpoints?.length ?? 0) > 0 ? (
+                            <span className={s.chevron} title="Web-Oberflächen" onClick={e => {
+                                e.stopPropagation()
+                                toggleHost(h.id)
+                            }}>{r.open ? <ChevronDown12Regular/> : <ChevronRight12Regular/>}</span>
+                        ) : <span className={s.chevron}/>}
+                        <span className={s.status} style={{backgroundColor: STATUS_COLOR[st?.state ?? 'unknown']}}/>
                         {icon}
                         <span className={s.label}>{h.name}</span>
                         {p.openHosts.has(h.id) &&

@@ -131,3 +131,28 @@ func TestSyncRoundTrip(t *testing.T) {
 		t.Fatalf("moved host %v", h)
 	}
 }
+
+func TestWebEndpointsRoundTrip(t *testing.T) {
+	m, c := setup(t)
+	id := m.Add(map[string]any{"name": "sw01", "ip": "10.0.0.2", "port": 22, "username": "admin",
+		"jumpHosts": []any{}, "pluginSettings": map[string]any{"ssh-terminal": map[string]any{"fontSize": 14.0}}})
+	eps := []termix.WebEndpoint{{ID: "x", Label: "Web-GUI", Scheme: "https", Port: 443, Path: "/"}}
+	if err := c.SetWebEndpoints(id, eps); err != nil {
+		t.Fatal(err)
+	}
+	hosts, _ := c.ListHosts()
+	h := hosts[0]
+	if len(h.WebEndpoints) != 1 || h.WebEndpoints[0].URL(h.IP) != "https://10.0.0.2/" {
+		t.Fatalf("%+v", h.WebEndpoints)
+	}
+	if ps := m.Host(id)["pluginSettings"].(map[string]any); ps["ssh-terminal"] == nil {
+		t.Fatal("other plugin settings must survive")
+	}
+	if err := c.SetWebEndpoints(id, nil); err != nil {
+		t.Fatal(err)
+	}
+	hosts, _ = c.ListHosts()
+	if len(hosts[0].WebEndpoints) != 0 {
+		t.Fatal("removing all endpoints disables the web UI")
+	}
+}

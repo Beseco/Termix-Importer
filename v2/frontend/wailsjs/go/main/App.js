@@ -78,6 +78,14 @@ export function OpenTermix() {
   return window['go']['main']['App']['OpenTermix']();
 }
 
+export function OpenURLWindow(arg1) {
+  return window['go']['main']['App']['OpenURLWindow'](arg1);
+}
+
+export function OpenWeb(arg1, arg2) {
+  return window['go']['main']['App']['OpenWeb'](arg1, arg2);
+}
+
 export function PickFile(arg1, arg2) {
   return window['go']['main']['App']['PickFile'](arg1, arg2);
 }
@@ -136,6 +144,10 @@ export function SaveProfile(arg1) {
 
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
+}
+
+export function SaveWebEndpoints(arg1, arg2) {
+  return window['go']['main']['App']['SaveWebEndpoints'](arg1, arg2);
 }
 
 export function SessionKind(arg1) {
