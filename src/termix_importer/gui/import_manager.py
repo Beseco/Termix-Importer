@@ -9,8 +9,8 @@ from tkinter import messagebox, simpledialog, ttk
 from termix_importer.config import load_config
 from termix_importer.gui.theme import COLORS, FONT, FONT_BOLD, FONT_SMALL, FONT_HEADING
 from termix_importer.import_profile import ImportProfile, load_profiles, save_profiles
-from termix_importer.models import ConnectionType, DiscoveredDevice, TermixHost, AuthType
-from termix_importer.providers.base import Provider
+from termix_importer import sync
+from termix_importer.models import DiscoveredDevice
 
 
 # Source type labels + tab classes (lazy-loaded)
@@ -38,9 +38,7 @@ class ImportManager(tk.Toplevel):
         self._profiles: list[ImportProfile] = load_profiles()
         self._current_profile: ImportProfile | None = None
         self._discovered: list[DiscoveredDevice] = []
-        self._preview_hosts: list[TermixHost] = []
-        self._provider_helper = _ProviderHelper()
-        self._existing_hosts: list[dict] = []
+        self._plan: sync.SyncPlan | None = None
 
         self._build()
         self._refresh_profile_list()
@@ -238,7 +236,7 @@ class ImportManager(tk.Toplevel):
         self._current_profile = profile
         self._header_var.set(f"{profile.name}")
         self._discovered = []
-        self._preview_hosts = []
+        self._plan = None
 
         # Load source tab
         self._load_source_tab(profile)
@@ -363,13 +361,7 @@ class ImportManager(tk.Toplevel):
         self._status_var.set(f"{n} Geräte erkannt von {source}")
 
         # Extract source folders for mapping
-        source_folders: set[str] = set()
-        for d in devices:
-            for key in ("rdm_group", "folder_path", "node"):
-                val = d.metadata.get(key, "")
-                if val:
-                    source_folders.add(val)
-                    break
+        source_folders = {f for f in map(sync.source_folder_of, devices) if f}
 
         # Add new folders to mapping (keep existing mappings)
         if self._current_profile and source_folders:
@@ -499,31 +491,8 @@ class ImportManager(tk.Toplevel):
         save_profiles(self._profiles)
 
         cfg = load_config()
+        hosts = sync.build_hosts(self._discovered, self._current_profile, cfg)
 
-        # Convert devices to TermixHost using folder mapping
-        hosts = self._provider_helper.to_termix_hosts(
-            self._discovered,
-            ssh_user=cfg.get("ssh_user", "root"),
-            rdp_user=cfg.get("rdp_user", "Administrator"),
-            rdp_domain=cfg.get("rdp_domain", ""),
-            tags=[self._current_profile.source_type],
-        )
-
-        # Apply folder mapping from profile
-        profile = self._current_profile
-        for host, dev in zip(hosts, self._discovered):
-            source_folder = (dev.metadata.get("rdm_group")
-                             or dev.metadata.get("folder_path")
-                             or dev.metadata.get("node")
-                             or "")
-            if source_folder and source_folder in profile.folder_mapping:
-                mapped = profile.folder_mapping[source_folder]
-                if mapped:
-                    host.folder = mapped
-
-        self._preview_hosts = hosts
-
-        # Load existing hosts for diff
         self._preview_status_var.set("Prüfe Duplikate…")
         self.update_idletasks()
 
@@ -535,61 +504,42 @@ class ImportManager(tk.Toplevel):
                     cfg.get("api_key", ""),
                     verify_ssl=cfg.get("verify_ssl", True),
                 )
-                self._existing_hosts = client.list_hosts()
+                existing = client.list_hosts()
             except Exception:
-                self._existing_hosts = []
-            self.after(0, self._render_preview)
+                existing = []
+            plan = sync.build_plan(hosts, existing)
+            self.after(0, lambda: self._render_preview(plan, cfg))
 
         threading.Thread(target=_do_diff, daemon=True).start()
 
-    def _render_preview(self):
+    _ACTION_LABELS = {
+        sync.Action.NEW: "🟢 Neu",
+        sync.Action.UPDATE: "🟡 Update",
+        sync.Action.UNCHANGED: "⚪ Gleich",
+    }
+
+    def _render_preview(self, plan: sync.SyncPlan, cfg: dict):
+        self._plan = plan
         self._preview_tree.delete(*self._preview_tree.get_children())
 
-        existing_ips = {h.get("ip", ""): h for h in self._existing_hosts if h.get("ip")}
-
-        counts = {"new": 0, "update": 0, "unchanged": 0}
-
-        for host in self._preview_hosts:
-            ex = existing_ips.get(host.ip)
-            if ex is None:
-                status = "🟢 Neu"
-                tag = "new"
-                counts["new"] += 1
-            else:
-                # Check if anything changed
-                old_folder = ex.get("folder", "") or ""
-                new_folder = host.folder or ""
-                if old_folder != new_folder:
-                    status = "🟡 Update"
-                    tag = "update"
-                    counts["update"] += 1
-                else:
-                    status = "⚪ Gleich"
-                    tag = "unchanged"
-                    counts["unchanged"] += 1
-
-            conn = host.connection_type.value.upper()
-            cred = ""
-            if self._current_profile:
-                source_folder = host.folder or ""
-                os_hint = "windows" if conn == "RDP" else "linux"
-                cred = self._current_profile.resolve_credential(source_folder, os_hint) or ""
-
+        for item in plan.items:
+            host = item.host
+            cred = sync.credential_for(host, self._current_profile, cfg) \
+                if self._current_profile else ""
             self._preview_tree.insert(
                 "", "end",
-                values=(status, host.name, host.ip, host.folder or "", conn, cred),
-                tags=[tag],
+                values=(self._ACTION_LABELS[item.action], host.name, host.ip,
+                        host.folder or "", host.connection_type.value.upper(), cred),
+                tags=[item.action.value],
             )
 
-        self._preview_status_var.set(
-            f"{counts['new']} neu  •  {counts['update']} aktualisieren  •  "
-            f"{counts['unchanged']} unverändert  •  {len(self._preview_hosts)} gesamt"
-        )
+        self._preview_status_var.set(plan.summary())
 
     # ── Import ──────────────────────────────────────────────
 
     def _do_import(self):
-        if not self._preview_hosts:
+        plan = self._plan
+        if not plan or not plan.items:
             self._preview_status_var.set("Erst Vorschau laden")
             return
 
@@ -607,62 +557,21 @@ class ImportManager(tk.Toplevel):
         self._import_btn.configure(state="disabled")
         self._preview_status_var.set("Importiere…")
 
+        def _status(msg: str):
+            self.after(0, lambda m=msg: self._preview_status_var.set(m))
+
         def _do_run():
             try:
                 from termix_importer.termix_client import TermixClient
                 client = TermixClient(url, api_key,
                                        verify_ssl=cfg.get("verify_ssl", True))
-
-                # Resolve credentials per host
-                cred_cache: dict[str, int | None] = {}
-                for host in self._preview_hosts:
-                    os_hint = "windows" if host.connection_type == ConnectionType.RDP else "linux"
-                    cred_name = profile.resolve_credential(host.folder or "", os_hint)
-                    if not cred_name:
-                        cred_name = cfg.get("credential_name", "")
-                    if cred_name:
-                        if cred_name not in cred_cache:
-                            cred_cache[cred_name] = client.resolve_credential_name(cred_name)
-                        cred_id = cred_cache[cred_name]
-                        if cred_id and host.connection_type == ConnectionType.SSH:
-                            host.auth_type = AuthType.CREDENTIAL
-                            host.credential_id = cred_id
-
-                result = client.bulk_import(self._preview_hosts, overwrite=True)
-
-                # Update profile timestamp
-                from datetime import datetime
-                profile.last_import = datetime.now().isoformat(timespec="seconds")
+                outcome = sync.execute_plan(plan, client, profile, cfg, on_status=_status)
                 save_profiles(self._profiles)
 
-                msg = (f"Fertig: {result.success} neu, {result.updated} aktualisiert, "
-                       f"{result.skipped} übersprungen, {result.failed} Fehler")
+                self.after(0, lambda m=outcome.message(): self._import_finished(m))
 
-                # Share with roles if configured
-                role_names = profile.share_roles or cfg.get("share_roles", [])
-                if role_names and (result.success > 0 or result.updated > 0):
-                    roles = client.list_roles()
-                    role_ids = [r.get("id") for r in roles
-                                if r.get("name") in role_names and r.get("id")]
-                    if role_ids:
-                        self.after(0, lambda: self._preview_status_var.set("Teile mit Roles…"))
-                        all_hosts = client.list_hosts()
-                        ip_to_id = {h.get("ip", ""): h.get("id")
-                                    for h in all_hosts if h.get("ip") and h.get("id")}
-                        shared = 0
-                        for h in self._preview_hosts:
-                            hid = ip_to_id.get(h.ip)
-                            if hid:
-                                for rid in role_ids:
-                                    if client.share_host_with_role(hid, rid):
-                                        shared += 1
-                                        break
-                        msg += f"\n{shared} Hosts geteilt"
-
-                self.after(0, lambda m=msg: self._import_finished(m))
-
-                if result.errors:
-                    errs = "\n".join(result.errors[:5])
+                if outcome.result.errors:
+                    errs = "\n".join(outcome.result.errors[:5])
                     self.after(0, lambda e=errs: messagebox.showwarning(
                         "Import-Warnungen", e, parent=self))
 
@@ -678,9 +587,3 @@ class ImportManager(tk.Toplevel):
         self._refresh_profile_list()
         if self._on_import_done:
             self._on_import_done()
-
-
-class _ProviderHelper(Provider):
-    """Helper to access to_termix_hosts() without an actual discover()."""
-    def discover(self) -> list[DiscoveredDevice]:
-        return []

@@ -25,7 +25,7 @@ Erkennt automatisch das Betriebssystem und erstellt den richtigen Verbindungstyp
 - **Verbindungstest** — Termix-Verbindung testen bevor importiert wird
 - **Export als JSON** — Hosts als JSON speichern für manuelle Prüfung
 - **Dark Theme** — modernes dunkles Design mit tkinter/ttk
-- **Einstellungen werden gespeichert** — alle Settings in `~/.termix-importer.json`
+- **Einstellungen werden gespeichert** — Settings in `~/.termix-importer.json`; API-Key und vCenter-Passwort liegen im Windows-Anmeldeinformationsspeicher
 - **Erweiterbar** — eigene Provider mit einer einfachen Python-Klasse hinzufügen
 
 ## Schnellstart

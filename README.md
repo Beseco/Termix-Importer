@@ -25,7 +25,7 @@ Automatically detects the OS and creates the right connection type — **SSH** f
 - **Connection test** — verify Termix server connectivity before importing
 - **Export to JSON** — save discovered hosts for manual review
 - **Dark theme** — modern dark UI built with tkinter/ttk
-- **Config persistence** — all settings saved to `~/.termix-importer.json`
+- **Config persistence** — settings saved to `~/.termix-importer.json`; API key and vCenter password are stored in the Windows Credential Manager
 - **Extensible** — add custom providers with a simple Python class
 
 ## Quick Start
