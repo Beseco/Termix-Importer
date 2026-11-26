@@ -18,6 +18,7 @@ import {Open20Regular, PlugConnected20Regular, Save20Regular} from '@fluentui/re
 import {App, errMsg, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
+import {UpdateSettings} from '../components/UpdatePanel'
 
 const AUTOLOCK: Record<number, string> = {
     5: '5 Minuten Inaktivität',
@@ -222,6 +223,13 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         </Dropdown>
                     </Field>
                 </div>
+            </Section>
+
+            <Section title="Updates und Installation"
+                     description="Neue Versionen kommen als GitHub-Release. Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
+                <Switch label="Beim Start nach neuen Versionen suchen" checked={s.updateCheck}
+                        onChange={(_, d) => set({updateCheck: d.checked})}/>
+                <UpdateSettings/>
             </Section>
 
             <Section title="Darstellung">

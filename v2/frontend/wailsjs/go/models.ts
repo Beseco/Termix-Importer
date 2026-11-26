@@ -194,6 +194,44 @@ export namespace main {
 	        this.label = source["label"];
 	    }
 	}
+	export class UpdateInfo {
+	    current: string;
+	    available?: update.Release;
+	    installed: boolean;
+	    installDir: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.available = this.convertValues(source["available"], update.Release);
+	        this.installed = source["installed"];
+	        this.installDir = source["installDir"];
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class WebOpen {
 	    mode: string;
 	    url: string;
@@ -396,6 +434,7 @@ export namespace store {
 	    localStatusCheck: boolean;
 	    appLock: boolean;
 	    autoLockMinutes: number;
+	    updateCheck: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -418,6 +457,7 @@ export namespace store {
 	        this.localStatusCheck = source["localStatusCheck"];
 	        this.appLock = source["appLock"];
 	        this.autoLockMinutes = source["autoLockMinutes"];
+	        this.updateCheck = source["updateCheck"];
 	    }
 	}
 
@@ -514,6 +554,7 @@ export namespace termix {
 	    overrideCredentialUsername: boolean;
 	    protocolAuth: Record<string, ProtocolLogin>;
 	    statusCheckEnabled: boolean;
+	    jumpHostIds: number[];
 	    webEndpoints: WebEndpoint[];
 	
 	    static createFrom(source: any = {}) {
@@ -548,6 +589,7 @@ export namespace termix {
 	        this.overrideCredentialUsername = source["overrideCredentialUsername"];
 	        this.protocolAuth = this.convertValues(source["protocolAuth"], ProtocolLogin, true);
 	        this.statusCheckEnabled = source["statusCheckEnabled"];
+	        this.jumpHostIds = source["jumpHostIds"];
 	        this.webEndpoints = this.convertValues(source["webEndpoints"], WebEndpoint);
 	    }
 	
@@ -584,6 +626,33 @@ export namespace termix {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.displayName = source["displayName"];
+	    }
+	}
+
+}
+
+export namespace update {
+	
+	export class Release {
+	    version: string;
+	    notes: string;
+	    url: string;
+	    download: string;
+	    sha256: string;
+	    published: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Release(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.notes = source["notes"];
+	        this.url = source["url"];
+	        this.download = source["download"];
+	        this.sha256 = source["sha256"];
+	        this.published = source["published"];
 	    }
 	}
 

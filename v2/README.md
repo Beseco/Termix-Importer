@@ -21,6 +21,7 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
     überschreiben“ ist gesetzt), vom Ordner/den Standards geerbtes Credential, am Host gespeichertes Passwort oder
     SSH-Schlüssel (mit Passphrase), bei geteilten Hosts die freigegebene Anmeldung; RDP nutzt die RDP-Anmeldung
     des Hosts inkl. Domäne. Termix löst die Geheimnisse serverseitig auf (`/host/db/host/:id/password`).
+  - **Sprunghosts** (Jump-Hosts) aus Termix werden genutzt — jeder mit seiner eigenen Termix-Anmeldung.
   - **SSH** im eingebauten Terminal (xterm.js). Ohne Anmeldedaten in Termix: ssh-agent bzw. Schlüssel aus
     `%USERPROFILE%\.ssh`, sonst Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
     Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
@@ -49,6 +50,15 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
   prüft das Kennwort (`LogonUser`), es muss das eigene Konto sein, das Kennwort wird sofort verworfen. Nach drei
   Fehlversuchen steigende Wartezeit (Schutz vor Kontosperrung durch Raten).
 - Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
+
+**Verteilung und Updates**
+- „Installieren“ (Einstellungen) kopiert den Explorer nach `%LOCALAPPDATA%\Programs\TermixExplorer` und legt einen
+  Startmenü-Eintrag an — ohne Adminrechte.
+- Beim Start wird auf GitHub nach einer neueren Version gesucht (abschaltbar); „Jetzt aktualisieren“ lädt sie,
+  prüft die SHA-256-Summe, ersetzt die EXE und startet neu.
+- **Release erstellen:** Version in `app.go` (und `wails.json`) erhöhen, committen, Tag pushen:
+  `git tag v2.8.0 && git push origin v2.8.0` — der Workflow `.github/workflows/release-v2.yml` testet, baut und
+  veröffentlicht `TermixExplorer.exe` samt Prüfsumme.
 
 **Sync** (Quelle → Termix)
 - Profile für vCenter/ESXi, Proxmox (QEMU + LXC, API-Token oder Passwort), RDM-Export (JSON/CSV), CSV, nmap-Scan
@@ -112,6 +122,7 @@ Aufbau:
 | `internal/rdphost` | RDP-Hilfsprogramm (C#, ActiveX); neu bauen mit `go generate ./internal/rdphost` |
 | `internal/applock` | App-Sperre: Zustand, Windows-Sperre/Inaktivität, Windows Hello bzw. Windows-Anmeldung |
 | `internal/web` | Einbett-Prüfung von Web-Seiten, Edge-App-Fenster |
+| `internal/update` | Update-Prüfung (GitHub-Releases), Selbstaktualisierung, Installationsort |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |

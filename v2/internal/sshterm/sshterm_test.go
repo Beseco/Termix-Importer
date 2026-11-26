@@ -67,6 +67,28 @@ func serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	}
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
+		if nch.ChannelType() == "direct-tcpip" { // act as jump host
+			var req struct {
+				Host     string
+				Port     uint32
+				OrigHost string
+				OrigPort uint32
+			}
+			if err := ssh.Unmarshal(nch.ExtraData(), &req); err != nil {
+				nch.Reject(ssh.ConnectionFailed, "bad request")
+				continue
+			}
+			up, err := net.Dial("tcp", net.JoinHostPort(req.Host, fmt.Sprint(req.Port)))
+			if err != nil {
+				nch.Reject(ssh.ConnectionFailed, err.Error())
+				continue
+			}
+			ch, creqs, _ := nch.Accept()
+			go ssh.DiscardRequests(creqs)
+			go func() { io.Copy(ch, up); ch.Close() }()
+			go func() { io.Copy(up, ch); up.Close() }()
+			continue
+		}
 		ch, creqs, _ := nch.Accept()
 		go func() {
 			for r := range creqs {
@@ -211,5 +233,48 @@ func TestKeyFromTermix(t *testing.T) {
 	tgt.KeyPass = "falsch"
 	if _, err := Connect(cfg, tgt, func([]byte) {}, func(error) {}); err == nil {
 		t.Fatal("wrong passphrase must not log in")
+	}
+}
+
+func TestJumpHost(t *testing.T) {
+	jumpAddr, jumpKey := testServer(t)
+	targetAddr, targetKey := testServer(t)
+	jh, jp := split(jumpAddr)
+	th, tp := split(targetAddr)
+	cfg := cfgFor(t)
+	tgt := Target{Address: th, Port: tp, User: "admin", Password: "geheim",
+		Jumps: []Hop{{Name: "bastion", Address: jh, Port: jp, User: "admin", Password: "geheim"}}}
+
+	// 1. the jump host is unknown first
+	_, err := Connect(cfg, tgt, func([]byte) {}, func(error) {})
+	var e *Error
+	if !errors.As(err, &e) || e.Code != CodeHostUnknown || e.Fingerprint != ssh.FingerprintSHA256(jumpKey.PublicKey()) ||
+		!strings.Contains(e.Message, "bastion") {
+		t.Fatalf("want unknown jump host key, got %v", err)
+	}
+	// 2. trusted → now the target is unknown
+	tgt.TrustKey = e.Fingerprint
+	_, err = Connect(cfg, tgt, func([]byte) {}, func(error) {})
+	if !errors.As(err, &e) || e.Code != CodeHostUnknown || e.Fingerprint != ssh.FingerprintSHA256(targetKey.PublicKey()) {
+		t.Fatalf("want unknown target key, got %v", err)
+	}
+	// 3. both trusted → shell through the jump host
+	tgt.TrustKey = e.Fingerprint
+	var mu sync.Mutex
+	var got strings.Builder
+	s, err := Connect(cfg, tgt, func(b []byte) { mu.Lock(); got.Write(b); mu.Unlock() }, func(error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Write([]byte("ueber-bastion"))
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return strings.Contains(got.String(), "ueber-bastion") })
+
+	// wrong password on the jump host is reported as a jump host problem, not as a target prompt
+	tgt.TrustKey = ""
+	tgt.Jumps[0].Password = "falsch"
+	_, err = Connect(cfg, tgt, func([]byte) {}, func(error) {})
+	if !errors.As(err, &e) || e.Code != "error" || !strings.Contains(e.Message, "bastion") {
+		t.Fatalf("want jump host login error, got %v", err)
 	}
 }

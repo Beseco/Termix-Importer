@@ -1,0 +1,56 @@
+name: Termix Explorer 2 – Release
+
+# Push a tag like v2.8.0 → builds TermixExplorer.exe and publishes a GitHub
+# release. Running Explorers find it via the update check.
+on:
+  push:
+    tags: ["v2.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: v2/go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version im Tag und im Code müssen übereinstimmen
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $code = (Select-String -Path app.go -Pattern 'const Version = "(.+)"').Matches[0].Groups[1].Value
+          if ($tag -ne $code) { throw "Tag $tag passt nicht zu Version $code in app.go" }
+
+      - name: Tests
+        run: go test ./...
+
+      - name: Build
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+          wails build -clean -trimpath -ldflags "-s -w"
+
+      - name: Prüfsumme
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash build/bin/TermixExplorer.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  TermixExplorer.exe" | Out-File -Encoding ascii build/bin/TermixExplorer.exe.sha256
+
+      - name: Release veröffentlichen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" build/bin/TermixExplorer.exe build/bin/TermixExplorer.exe.sha256 `
+            --title "Termix Explorer ${{ github.ref_name }}" --generate-notes

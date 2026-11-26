@@ -22,7 +22,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.7.0"
+const Version = "2.8.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -47,6 +47,7 @@ func NewApp(st *store.Store) *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.initLock()
+	a.startupUpdate()
 }
 
 func (a *App) shutdown(context.Context) {

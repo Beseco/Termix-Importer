@@ -29,6 +29,7 @@ import {NotifyProvider} from './components/notify'
 import logo from './assets/logo.png'
 import ErrorBoundary from './components/ErrorBoundary'
 import LockScreen from './components/LockScreen'
+import {UpdateBanner} from './components/UpdatePanel'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {applock} from '../wailsjs/go/models'
 import HostsPage from './pages/HostsPage'
@@ -183,6 +184,7 @@ export default function App() {
                         <Caption1 className={styles.footer}>{compact ? `v${version}` : `Version ${version}`}</Caption1>
                     </nav>
                     <main className={styles.content}>
+                        <UpdateBanner/>
                         {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
                         <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
                             <ErrorBoundary>

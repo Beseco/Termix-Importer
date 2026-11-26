@@ -226,7 +226,7 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
                 <div className={s.overlay}>
                     <div className={s.card}>
                         <div className={s.head}><ShieldKeyhole20Regular/><Subtitle2>Unbekannter Server</Subtitle2></div>
-                        <Body1>Mit {p.host.ip} wurde noch nie verbunden. Stimmt der Fingerabdruck des Servers?</Body1>
+                        <Body1>Mit {phase.message.startsWith('Sprunghost') ? `dem ${phase.message.split(':')[0]}` : p.host.ip}{' '}wurde noch nie verbunden. Stimmt der Fingerabdruck des Servers?</Body1>
                         <div className={s.mono}>{phase.fingerprint}</div>
                         <div className={s.actions}>
                             <Button onClick={() => setPhase({k: 'error', message: 'Verbindung abgebrochen'})}>Abbrechen</Button>

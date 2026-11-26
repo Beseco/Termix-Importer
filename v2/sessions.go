@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,6 +84,29 @@ type SSHResult struct {
 	Address     string `json:"address"`
 }
 
+// jumpChain resolves the host's Termix jump hosts with their own logins.
+func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
+	var hops []sshterm.Hop
+	for _, id := range h.JumpHostIDs {
+		if id == h.ID {
+			continue
+		}
+		j, err := a.cached(id)
+		if err != nil {
+			return nil, errors.New("Sprunghost (ID " + strconv.Itoa(id) + ") nicht gefunden — Liste aktualisieren")
+		}
+		lg := a.login(termix.Host{ID: j.ID, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
+			OverrideCredentialUsername: j.OverrideCredentialUsername, ConnectionType: termix.SSH, Raw: j.Raw})
+		port := j.Port
+		if j.ConnectionType != termix.SSH && j.SSHPort > 0 {
+			port = j.SSHPort
+		}
+		hops = append(hops, sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
+			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword})
+	}
+	return hops, nil
+}
+
 // SSHOpen connects terminal session sid to host id. password/user/trustKey
 // come from the prompts in the tab; empty means "use what Termix knows".
 func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int) SSHResult {
@@ -109,8 +133,14 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 		res.Code, res.Message = sshterm.CodeAuth, "Benutzername fehlt"
 		return res
 	}
+	jumps, err := a.jumpChain(h)
+	if err != nil {
+		res.Code, res.Message = "error", err.Error()
+		return res
+	}
 	cfg := sshterm.DefaultConfig(a.store.Dir)
 	sess, err := sshterm.Connect(cfg, sshterm.Target{
+		Jumps:   jumps,
 		Address: t.Address, Port: t.Port, User: t.User, Password: password, Key: key, KeyPass: keyPass,
 		TrustKey: trustKey, Cols: cols, Rows: rows,
 	}, func(b []byte) {

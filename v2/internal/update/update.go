@@ -1,0 +1,228 @@
+// Package update checks GitHub releases for a newer Termix Explorer, replaces
+// the running EXE, and installs it per user (no admin rights).
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Repo is the GitHub repository releases are published in.
+const Repo = "Beseco/Termix-Importer"
+
+// AssetName is the release file that contains the program.
+const AssetName = "TermixExplorer.exe"
+
+// Release is a newer version available for download.
+type Release struct {
+	Version   string `json:"version"`
+	Notes     string `json:"notes"`
+	URL       string `json:"url"`      // release page
+	Download  string `json:"download"` // EXE asset
+	SHA256    string `json:"sha256"`   // from an optional TermixExplorer.exe.sha256 asset
+	Published string `json:"published"`
+}
+
+// APIBase can be replaced in tests.
+var APIBase = "https://api.github.com"
+
+// Client uses the system proxy (GitHub is outside the internal network).
+var Client = &http.Client{Timeout: 60 * time.Second}
+
+// ParseVersion turns "v2.8.0" into comparable numbers.
+func ParseVersion(v string) ([3]int, bool) {
+	var out [3]int
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(strings.SplitN(p, "-", 2)[0])
+		if err != nil {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+// Newer reports whether a is newer than b.
+func Newer(a, b string) bool {
+	va, ok1 := ParseVersion(a)
+	vb, ok2 := ParseVersion(b)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range va {
+		if va[i] != vb[i] {
+			return va[i] > vb[i]
+		}
+	}
+	return false
+}
+
+// Check returns the newest release that is newer than current and contains
+// the EXE, or nil. Pre-releases and drafts are ignored.
+func Check(ctx context.Context, current string) (*Release, error) {
+	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/repos/%s/releases?per_page=20", APIBase, Repo), nil)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "TermixExplorer-Updater")
+	resp, err := Client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub nicht erreichbar: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("GitHub: HTTP %d", resp.StatusCode)
+	}
+	var list []struct {
+		Tag        string `json:"tag_name"`
+		Body       string `json:"body"`
+		HTMLURL    string `json:"html_url"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+		Published  string `json:"published_at"`
+		Assets     []struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return nil, err
+	}
+	var best *Release
+	for _, r := range list {
+		if r.Draft || r.Prerelease || !Newer(r.Tag, current) {
+			continue
+		}
+		rel := Release{Version: strings.TrimPrefix(r.Tag, "v"), Notes: r.Body, URL: r.HTMLURL, Published: r.Published}
+		var sumURL string
+		for _, a := range r.Assets {
+			switch a.Name {
+			case AssetName:
+				rel.Download = a.URL
+			case AssetName + ".sha256":
+				sumURL = a.URL
+			}
+		}
+		if rel.Download == "" {
+			continue
+		}
+		if best != nil && !Newer(rel.Version, best.Version) {
+			continue
+		}
+		if sumURL != "" {
+			rel.SHA256 = fetchSum(ctx, sumURL)
+		}
+		best = &rel
+	}
+	return best, nil
+}
+
+func fetchSum(ctx context.Context, url string) string {
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	resp, err := Client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	f := strings.Fields(string(b))
+	if len(f) == 0 || len(f[0]) != 64 {
+		return ""
+	}
+	return strings.ToLower(f[0])
+}
+
+// Apply downloads the release and replaces exe (the running program: Windows
+// allows renaming it). The old file stays as <exe>.old until the next start.
+func Apply(ctx context.Context, rel Release, exe string, progress func(done, total int64)) error {
+	req, _ := http.NewRequestWithContext(ctx, "GET", rel.Download, nil)
+	req.Header.Set("User-Agent", "TermixExplorer-Updater")
+	resp, err := Client.Do(req)
+	if err != nil {
+		return fmt.Errorf("Download fehlgeschlagen: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("Download: HTTP %d", resp.StatusCode)
+	}
+	tmp := exe + ".new"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	var done int64
+	buf := make([]byte, 256*1024)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				f.Close()
+				os.Remove(tmp)
+				return werr
+			}
+			h.Write(buf[:n])
+			done += int64(n)
+			if progress != nil {
+				progress(done, resp.ContentLength)
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			f.Close()
+			os.Remove(tmp)
+			return fmt.Errorf("Download abgebrochen: %w", rerr)
+		}
+	}
+	f.Close()
+	if done < 1<<20 || (resp.ContentLength > 0 && done != resp.ContentLength) {
+		os.Remove(tmp)
+		return errors.New("Download unvollständig")
+	}
+	if rel.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != rel.SHA256 {
+		os.Remove(tmp)
+		return errors.New("Prüfsumme stimmt nicht — Update verworfen")
+	}
+	old := exe + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("Programmdatei nicht ersetzbar: %w", err)
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		_ = os.Rename(old, exe)
+		return err
+	}
+	return nil
+}
+
+// Cleanup removes the leftover of a previous update.
+func Cleanup(exe string) { _ = os.Remove(exe + ".old") }
+
+// InstallDir is the per-user install location.
+func InstallDir() string {
+	base, _ := os.UserCacheDir() // %LOCALAPPDATA%
+	return filepath.Join(base, "Programs", "TermixExplorer")
+}
+
+// Installed reports whether exe already runs from the install location.
+func Installed(exe string) bool {
+	a, err1 := filepath.Abs(exe)
+	b, err2 := filepath.Abs(filepath.Join(InstallDir(), AssetName))
+	return err1 == nil && err2 == nil && strings.EqualFold(a, b)
+}

@@ -51,6 +51,7 @@ type Host struct {
 	OverrideCredentialUsername bool                     `json:"overrideCredentialUsername"`
 	ProtocolAuth               map[string]ProtocolLogin `json:"protocolAuth"`
 	StatusCheckEnabled         bool                     `json:"statusCheckEnabled"`
+	JumpHostIDs                []int                    `json:"jumpHostIds"`  // Termix jump hosts, closest to this PC first
 	WebEndpoints               []WebEndpoint            `json:"webEndpoints"` // only when the plugin is enabled for the host
 
 	Raw map[string]any `json:"-"`
@@ -102,6 +103,14 @@ func HostFromAPI(m map[string]any) Host {
 		OverrideCredentialUsername: asBool(m["overrideCredentialUsername"]),
 		StatusCheckEnabled:         m["statusCheckEnabled"] == nil || asBool(m["statusCheckEnabled"]),
 		ProtocolAuth:               map[string]ProtocolLogin{},
+	}
+	h.JumpHostIDs = []int{}
+	if jl, ok := m["jumpHosts"].([]any); ok {
+		for _, j := range jl {
+			if jm, ok := j.(map[string]any); ok && asInt(jm["hostId"]) > 0 {
+				h.JumpHostIDs = append(h.JumpHostIDs, asInt(jm["hostId"]))
+			}
+		}
 	}
 	if on, eps := webEndpointsFrom(m); on {
 		h.WebEndpoints = eps

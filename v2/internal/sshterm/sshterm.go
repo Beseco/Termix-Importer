@@ -46,6 +46,18 @@ type Target struct {
 	KeyPass    string // its passphrase
 	TrustKey   string // fingerprint the user accepted for an unknown host
 	Cols, Rows int
+	Jumps      []Hop // jump hosts, closest to this PC first (like ssh -J)
+}
+
+// Hop is one jump host with its own login.
+type Hop struct {
+	Name     string
+	Address  string
+	Port     int
+	User     string
+	Password string
+	Key      string
+	KeyPass  string
 }
 
 // Config holds machine-wide settings.
@@ -75,6 +87,7 @@ func DefaultConfig(dataDir string) Config {
 // Session is one open shell.
 type Session struct {
 	client *ssh.Client
+	hops   []*ssh.Client // jump host connections, closed with the session
 	sess   *ssh.Session
 	stdin  io.WriteCloser
 	once   sync.Once
@@ -88,40 +101,62 @@ func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Sessi
 		t.Port = 22
 	}
 	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
-	auths, cleanup := authMethods(cfg, t)
-	defer cleanup()
 
-	var hostErr *Error
-	cc := &ssh.ClientConfig{
-		User:            t.User,
-		Auth:            auths,
-		HostKeyCallback: hostKeyCallback(cfg, t.TrustKey, &hostErr),
-		Timeout:         15 * time.Second,
+	// Jump hosts: each hop is reached through the previous one (direct-tcpip).
+	var hops []*ssh.Client
+	closeHops := func() {
+		for i := len(hops) - 1; i >= 0; i-- {
+			hops[i].Close()
+		}
 	}
-	conn, err := cfg.Dial("tcp", addr, 15*time.Second)
+	dial := func(a string) (net.Conn, error) {
+		if len(hops) > 0 {
+			return hops[len(hops)-1].Dial("tcp", a)
+		}
+		return cfg.Dial("tcp", a, 15*time.Second)
+	}
+	for _, h := range t.Jumps {
+		if h.Port == 0 {
+			h.Port = 22
+		}
+		ha := net.JoinHostPort(h.Address, fmt.Sprint(h.Port))
+		conn, err := dial(ha)
+		if err != nil {
+			closeHops()
+			return nil, fmt.Errorf("Sprunghost %s nicht erreichbar: %w", h.Name, err)
+		}
+		c, err := handshake(cfg, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass}, t.TrustKey)
+		if err != nil {
+			closeHops()
+			var e *Error
+			if errors.As(err, &e) {
+				e.Message = "Sprunghost " + h.Name + ": " + e.Message
+				if e.Code == CodeAuth { // the prompt in the tab is for the target, not the jump host
+					e.Code = "error"
+					e.Message += " — Anmeldung des Sprunghosts in Termix prüfen"
+				}
+				return nil, e
+			}
+			return nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
+		}
+		hops = append(hops, c)
+	}
+
+	conn, err := dial(addr)
 	if err != nil {
+		closeHops()
 		return nil, fmt.Errorf("%s nicht erreichbar: %w", addr, err)
 	}
-	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cc)
+	client, err := handshake(cfg, conn, addr, t.User, t, t.TrustKey)
 	if err != nil {
-		conn.Close()
-		if hostErr != nil {
-			return nil, hostErr
-		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
-			msg := "Anmeldung fehlgeschlagen"
-			if t.Password != "" {
-				msg = "Benutzer oder Passwort falsch"
-			}
-			return nil, &Error{Code: CodeAuth, Message: msg}
-		}
+		closeHops()
 		return nil, err
 	}
-	client := ssh.NewClient(c, chans, reqs)
 
 	sess, err := client.NewSession()
 	if err != nil {
 		client.Close()
+		closeHops()
 		return nil, err
 	}
 	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 115200, ssh.TTY_OP_OSPEED: 115200}
@@ -130,6 +165,7 @@ func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Sessi
 	}
 	if err := sess.RequestPty("xterm-256color", t.Rows, t.Cols, modes); err != nil {
 		client.Close()
+		closeHops()
 		return nil, err
 	}
 	stdin, _ := sess.StdinPipe()
@@ -137,10 +173,11 @@ func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Sessi
 	stderr, _ := sess.StderrPipe()
 	if err := sess.Shell(); err != nil {
 		client.Close()
+		closeHops()
 		return nil, err
 	}
 
-	s := &Session{client: client, sess: sess, stdin: stdin, done: make(chan struct{})}
+	s := &Session{client: client, hops: hops, sess: sess, stdin: stdin, done: make(chan struct{})}
 	pump := func(r io.Reader) {
 		buf := make([]byte, 32*1024)
 		for {
@@ -199,7 +236,40 @@ func (s *Session) Close() {
 		close(s.done)
 		s.sess.Close()
 		s.client.Close()
+		for i := len(s.hops) - 1; i >= 0; i-- {
+			s.hops[i].Close()
+		}
 	})
+}
+
+// handshake runs SSH over conn and returns the client. Unknown/changed host
+// keys and failed logins come back as *Error.
+func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust string) (*ssh.Client, error) {
+	auths, cleanup := authMethods(cfg, t)
+	defer cleanup()
+	var hostErr *Error
+	cc := &ssh.ClientConfig{
+		User:            user,
+		Auth:            auths,
+		HostKeyCallback: hostKeyCallback(cfg, trust, &hostErr),
+		Timeout:         15 * time.Second,
+	}
+	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cc)
+	if err != nil {
+		conn.Close()
+		if hostErr != nil {
+			return nil, hostErr
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			msg := "Anmeldung fehlgeschlagen"
+			if t.Password != "" {
+				msg = "Benutzer oder Passwort falsch"
+			}
+			return nil, &Error{Code: CodeAuth, Message: msg}
+		}
+		return nil, err
+	}
+	return ssh.NewClient(c, chans, reqs), nil
 }
 
 // ── Authentication ────────────────────────────────────────────────
