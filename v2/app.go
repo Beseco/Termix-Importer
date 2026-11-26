@@ -12,6 +12,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
@@ -19,17 +20,18 @@ import (
 )
 
 // Version of the application.
-const Version = "2.0.0"
+const Version = "2.1.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
 	ctx   context.Context
 	store *store.Store
 
-	mu     sync.Mutex
-	hosts  map[int]termix.Host // last loaded hosts incl. raw API objects
-	plans  map[string]engine.Plan
-	cancel context.CancelFunc
+	mu        sync.Mutex
+	hosts     map[int]termix.Host // last loaded hosts incl. raw API objects
+	plans     map[string]engine.Plan
+	credUsers map[int]string // credential id → username, for connecting
+	cancel    context.CancelFunc
 }
 
 func NewApp(st *store.Store) *App {
@@ -235,6 +237,57 @@ func (a *App) OpenInTermix(id int) error {
 	}
 	runtime.BrowserOpenURL(a.ctx, c.HostWebURL(id))
 	return nil
+}
+
+// ConnectHost opens an SSH terminal or a Remote Desktop session to the host.
+// Hosts with other connection types open in the Termix web terminal.
+func (a *App) ConnectHost(id int) (string, error) {
+	h, err := a.cached(id)
+	if err != nil {
+		return "", err
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return "", err
+	}
+	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
+	err = connect.Session(h, a.credentialUsers(h), opt)
+	if errors.Is(err, connect.ErrUnsupported) {
+		return "web", a.OpenInTermix(id)
+	}
+	if err != nil {
+		return "", err
+	}
+	return h.ConnectionType, nil
+}
+
+// credentialUsers maps credential ids to usernames, loaded once per session.
+func (a *App) credentialUsers(h termix.Host) map[int]string {
+	if h.AuthType != "credential" || h.CredentialID == 0 {
+		return nil
+	}
+	a.mu.Lock()
+	cached := a.credUsers
+	a.mu.Unlock()
+	if cached != nil && cached[h.CredentialID] != "" {
+		return cached
+	}
+	c, err := a.client()
+	if err != nil {
+		return nil
+	}
+	creds, err := c.ListCredentials()
+	if err != nil {
+		return nil
+	}
+	m := make(map[int]string, len(creds))
+	for _, cr := range creds {
+		m[cr.ID] = cr.Username
+	}
+	a.mu.Lock()
+	a.credUsers = m
+	a.mu.Unlock()
+	return m
 }
 
 func (a *App) OpenTermix() error {

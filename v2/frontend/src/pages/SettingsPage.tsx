@@ -1,5 +1,6 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {
+    Badge,
     Button,
     Combobox,
     Dropdown,
@@ -18,49 +19,85 @@ import {App, errMsg, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 
+const TERMINALS: Record<string, string> = {
+    auto: 'Automatisch (Windows Terminal, sonst PowerShell)',
+    wt: 'Windows Terminal',
+    powershell: 'PowerShell-Fenster',
+    cmd: 'Eingabeaufforderung (cmd)',
+}
+
 export default function SettingsPage(p: { onSaved: () => void }) {
     const f = useFormStyles()
     const notify = useNotify()
     const [s, setS] = useState<Settings | null>(null)
+    const [saved, setSaved] = useState('')
     const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null)
     const [testing, setTesting] = useState(false)
     const [saving, setSaving] = useState(false)
     const [creds, setCreds] = useState<termix.Credential[]>([])
     const [roles, setRoles] = useState<termix.Role[]>([])
 
-    useEffect(() => {
-        App.GetSettings().then(setS).catch(e => notify('error', 'Einstellungen nicht lesbar', errMsg(e)))
+    const dirty = !!s && JSON.stringify(s) !== saved
+    // Latest state for the save-on-leave cleanup below.
+    const latest = useRef<{ s: Settings | null; dirty: boolean }>({s: null, dirty: false})
+    latest.current = {s, dirty}
+
+    const loadLists = () => {
         App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => undefined)
         App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
-    }, [notify])
+    }
+
+    useEffect(() => {
+        App.GetSettings().then(st => {
+            setS(st)
+            setSaved(JSON.stringify(st))
+        }).catch(e => notify('error', 'Einstellungen nicht lesbar', errMsg(e)))
+        loadLists()
+        // Leaving the page never loses changes: save what was entered.
+        return () => {
+            const {s: cur, dirty: isDirty} = latest.current
+            if (cur && isDirty) {
+                App.SaveSettings(cur).then(() => {
+                    notify('success', 'Einstellungen gespeichert')
+                    p.onSaved()
+                }).catch(e => notify('error', 'Einstellungen nicht gespeichert', errMsg(e)))
+            }
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
 
     if (!s) return <Page title="Einstellungen"><Spinner/></Page>
     const set = (patch: Partial<Settings>) => setS(store.Settings.createFrom({...s, ...patch}))
 
-    const runTest = async () => {
+    const save = async (quiet = false) => {
+        setSaving(true)
+        try {
+            await App.SaveSettings(s)
+            setSaved(JSON.stringify(s))
+            if (!quiet) notify('success', 'Einstellungen gespeichert')
+            p.onSaved()
+            loadLists()
+            return true
+        } catch (e) {
+            notify('error', 'Speichern fehlgeschlagen', errMsg(e))
+            return false
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    // A successful test saves right away — that's what you want after it.
+    const testAndSave = async () => {
         setTesting(true)
         setTest(null)
         try {
-            setTest({ok: true, msg: await App.TestConnection(s)})
+            const msg = await App.TestConnection(s)
+            const ok = await save(true)
+            setTest({ok: true, msg: ok ? `${msg} — Einstellungen gespeichert` : msg})
         } catch (e) {
             setTest({ok: false, msg: errMsg(e)})
         } finally {
             setTesting(false)
-        }
-    }
-
-    const save = async () => {
-        setSaving(true)
-        try {
-            await App.SaveSettings(s)
-            notify('success', 'Einstellungen gespeichert')
-            p.onSaved()
-            App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => undefined)
-            App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
-        } catch (e) {
-            notify('error', 'Speichern fehlgeschlagen', errMsg(e))
-        } finally {
-            setSaving(false)
         }
     }
 
@@ -69,10 +106,13 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     return (
         <Page
             title="Einstellungen"
-            subtitle="Verbindung zu Termix und Standardwerte für neue Hosts"
+            subtitle="Verbindung zu Termix und Standardwerte für neue Hosts — Änderungen werden beim Verlassen der Seite gespeichert"
             scroll
-            actions={<Button appearance="primary" icon={saving ? <Spinner size="tiny"/> : <Save20Regular/>}
-                             onClick={save} disabled={saving}>Speichern</Button>}
+            actions={<>
+                {dirty && <Badge appearance="tint" color="warning">Nicht gespeichert</Badge>}
+                <Button appearance="primary" icon={saving ? <Spinner size="tiny"/> : <Save20Regular/>}
+                        onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
+            </>}
         >
             <Section title="Termix-Server"
                      description="Den API-Key erzeugst du in Termix unter Profil → API-Keys. Er wird im Windows-Anmeldeinformationsspeicher abgelegt.">
@@ -89,14 +129,30 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 <div className={f.row}>
                     <Switch label="SSL-Zertifikat prüfen" checked={s.verifySsl}
                             onChange={(_, d) => set({verifySsl: d.checked})}/>
-                    <Button icon={testing ? <Spinner size="tiny"/> : <PlugConnected20Regular/>} onClick={runTest}
-                            disabled={testing || !s.termixUrl || !s.apiKey}>Verbindung testen</Button>
+                    <Button appearance="primary" icon={testing ? <Spinner size="tiny"/> : <PlugConnected20Regular/>}
+                            onClick={testAndSave} disabled={testing || !s.termixUrl || !s.apiKey}>
+                        Verbindung testen &amp; speichern
+                    </Button>
                 </div>
                 {test && (
                     <MessageBar intent={test.ok ? 'success' : 'error'}>
                         <MessageBarBody>{test.msg}</MessageBarBody>
                     </MessageBar>
                 )}
+            </Section>
+
+            <Section title="Verbinden"
+                     description="Doppelklick auf einen Host öffnet SSH im Terminal (OpenSSH von Windows) bzw. Remote Desktop. Passwörter fragt das jeweilige Programm ab — SSH-Schlüssel aus %USERPROFILE%\.ssh werden automatisch genutzt.">
+                <div className={f.grid}>
+                    <Field label="Terminal für SSH">
+                        <Dropdown value={TERMINALS[s.sshTerminal || 'auto']} selectedOptions={[s.sshTerminal || 'auto']}
+                                  onOptionSelect={(_, d) => set({sshTerminal: d.optionValue ?? 'auto'})}>
+                            {Object.entries(TERMINALS).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
+                        </Dropdown>
+                    </Field>
+                </div>
+                <Switch label="Remote Desktop im Vollbild öffnen" checked={s.rdpFullscreen}
+                        onChange={(_, d) => set({rdpFullscreen: d.checked})}/>
             </Section>
 
             <Section title="Standardwerte für importierte Hosts"

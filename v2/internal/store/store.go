@@ -27,7 +27,9 @@ type Settings struct {
 	RDPDomain      string   `json:"rdpDomain"`
 	CredentialName string   `json:"credentialName"`
 	ShareRoles     []string `json:"shareRoles"`
-	Theme          string   `json:"theme"` // system | light | dark
+	Theme          string   `json:"theme"`         // system | light | dark
+	SSHTerminal    string   `json:"sshTerminal"`   // auto | wt | powershell | cmd
+	RDPFullscreen  bool     `json:"rdpFullscreen"` // mstsc full screen instead of a window
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.
@@ -146,7 +148,7 @@ func (s *Store) writeJSON(name string, v any) error {
 // ── Settings ──────────────────────────────────────────────────────
 
 func defaultSettings() Settings {
-	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", ShareRoles: []string{}}
+	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", SSHTerminal: "auto", ShareRoles: []string{}}
 }
 
 func (s *Store) Settings() (Settings, error) {

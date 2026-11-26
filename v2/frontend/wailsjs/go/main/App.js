@@ -10,6 +10,10 @@ export function CancelPreview() {
   return window['go']['main']['App']['CancelPreview']();
 }
 
+export function ConnectHost(arg1) {
+  return window['go']['main']['App']['ConnectHost'](arg1);
+}
+
 export function DeleteHosts(arg1) {
   return window['go']['main']['App']['DeleteHosts'](arg1);
 }

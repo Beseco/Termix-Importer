@@ -8,9 +8,13 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 ## Funktionen
 
 **Hosts**
+- **Verbinden per Doppelklick** (oder Enter): SSH im Windows Terminal / PowerShell / cmd über das OpenSSH von
+  Windows, RDP über Remote Desktop (`mstsc`) mit Benutzer, Domäne und Port aus Termix. Hosts mit Termix-Credential
+  nutzen dessen Benutzernamen. Passwörter fragt das jeweilige Programm ab, SSH-Schlüssel aus `%USERPROFILE%\.ssh`
+  greifen automatisch. VNC/Telnet öffnen das Termix-Webterminal.
 - Ordnerbaum mit Unterordnern und Host-Anzahl, Drag & Drop von Hosts auf Ordner
 - Tabelle mit Suche, Typ-Filter, Sortierung, Mehrfachauswahl und Kontextmenü
-- Bearbeiten im Seitenpanel — Passwörter, Schlüssel, Jump-Hosts und alle übrigen Termix-Einstellungen bleiben erhalten
+- Bearbeiten im Seitenpanel (F2) — Passwörter, Schlüssel, Jump-Hosts und alle übrigen Termix-Einstellungen bleiben erhalten
 - Verschieben, Löschen, Ordner umbenennen/auflösen, Export als Termix-Import-JSON, „In Termix öffnen“
 
 **Sync** (Quelle → Termix)

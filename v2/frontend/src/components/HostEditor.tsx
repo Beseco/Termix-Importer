@@ -20,7 +20,7 @@ import {
     Textarea,
     tokens,
 } from '@fluentui/react-components'
-import {Dismiss24Regular, Open20Regular} from '@fluentui/react-icons'
+import {Dismiss24Regular, Open20Regular, PlugConnected20Regular} from '@fluentui/react-icons'
 import {App, CONNECTION_LABEL, errMsg, Host, splitTags, termix} from '../api'
 import {FolderCombobox} from './dialogs'
 import {useNotify} from './notify'
@@ -82,8 +82,12 @@ export default function HostEditor(p: {
                 <div className={s.meta}>
                     <Badge appearance="tint">ID {h.id}</Badge>
                     <Badge appearance="tint" color="informative">Anmeldung: {authLabel}</Badge>
+                    <Button size="small" appearance="transparent" icon={<PlugConnected20Regular/>}
+                            onClick={() => App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
+                        Verbinden
+                    </Button>
                     <Button size="small" appearance="transparent" icon={<Open20Regular/>}
-                            onClick={() => App.OpenInTermix(h.id)}>In Termix öffnen</Button>
+                            onClick={() => App.OpenInTermix(h.id)}>Webterminal</Button>
                 </div>
             </DrawerHeader>
             <DrawerBody>

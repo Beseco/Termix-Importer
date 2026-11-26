@@ -44,6 +44,7 @@ import {
     Globe20Regular,
     Key20Regular,
     Open20Regular,
+    PlugConnected20Regular,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
 import {App, CONNECTION_LABEL, errMsg, Host, parentFolder} from '../api'
@@ -145,6 +146,17 @@ export default function HostsPage() {
             await load()
         } catch (e) {
             notify('error', 'Verschieben fehlgeschlagen', errMsg(e))
+        }
+    }
+
+    const connect = async (h: Host | null) => {
+        if (!h) return
+        try {
+            const how = await App.ConnectHost(h.id)
+            const label = how === 'rdp' ? 'Remote Desktop' : how === 'web' ? 'Termix-Webterminal' : 'SSH'
+            notify('info', `Verbinde mit ${h.name}`, `${label} · ${h.ip}`)
+        } catch (e) {
+            notify('error', `Verbindung zu ${h.name} nicht möglich`, errMsg(e))
         }
     }
 
@@ -287,15 +299,17 @@ export default function HostsPage() {
                             {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                         </Dropdown>
                         <ToolbarDivider/>
+                        <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
+                                onClick={() => connect(one)}>Verbinden</Button>
                         <Toolbar size="small">
-                            <Tooltip content="Bearbeiten (Doppelklick)" relationship="label">
+                            <Tooltip content="Bearbeiten (F2)" relationship="label">
                                 <ToolbarButton icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}/>
                             </Tooltip>
                             <Tooltip content="In Ordner verschieben (oder auf einen Ordner ziehen)" relationship="label">
                                 <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length}
                                                onClick={() => setMoving(selectedIds)}/>
                             </Tooltip>
-                            <Tooltip content="In Termix öffnen" relationship="label">
+                            <Tooltip content="Im Termix-Webterminal öffnen" relationship="label">
                                 <ToolbarButton icon={<Open20Regular/>} disabled={!one}
                                                onClick={() => one && App.OpenInTermix(one.id)}/>
                             </Tooltip>
@@ -338,7 +352,11 @@ export default function HostsPage() {
                                             selectionCell={{checkboxIndicator: {'aria-label': 'Auswählen'}}}
                                             draggable
                                             onDragStart={(e: React.DragEvent) => onDragStart(e, item)}
-                                            onDoubleClick={() => setEditing(item)}
+                                            onDoubleClick={() => connect(item)}
+                                            onKeyDown={(e: React.KeyboardEvent) => {
+                                                if (e.key === 'Enter') connect(item)
+                                                if (e.key === 'F2') setEditing(item)
+                                            }}
                                             onContextMenu={(e: MouseEvent) => onRowContext(e, item)}
                                         >
                                             {({renderCell}) => <DataGridCell>{renderCell(item)}</DataGridCell>}
@@ -358,10 +376,14 @@ export default function HostsPage() {
             <Menu open={!!menu} onOpenChange={(_, d) => !d.open && setMenu(null)} positioning={{target: menu ?? undefined}}>
                 <MenuPopover>
                     <MenuList>
-                        <MenuItem icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}>Bearbeiten…</MenuItem>
-                        <MenuItem icon={<Open20Regular/>} disabled={!one} onClick={() => one && App.OpenInTermix(one.id)}>
-                            In Termix öffnen
+                        <MenuItem icon={<PlugConnected20Regular/>} disabled={!one} onClick={() => connect(one)}>
+                            <b>Verbinden</b> ({one ? (one.connectionType === 'rdp' ? 'Remote Desktop' : one.connectionType === 'ssh' ? 'SSH' : 'Web') : ''})
                         </MenuItem>
+                        <MenuItem icon={<Open20Regular/>} disabled={!one} onClick={() => one && App.OpenInTermix(one.id)}>
+                            Im Termix-Webterminal öffnen
+                        </MenuItem>
+                        <MenuDivider/>
+                        <MenuItem icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}>Bearbeiten…</MenuItem>
                         <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(selectedIds)}>
                             Verschieben…
                         </MenuItem>

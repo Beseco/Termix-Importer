@@ -325,6 +325,8 @@ export namespace store {
 	    credentialName: string;
 	    shareRoles: string[];
 	    theme: string;
+	    sshTerminal: string;
+	    rdpFullscreen: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -341,6 +343,8 @@ export namespace store {
 	        this.credentialName = source["credentialName"];
 	        this.shareRoles = source["shareRoles"];
 	        this.theme = source["theme"];
+	        this.sshTerminal = source["sshTerminal"];
+	        this.rdpFullscreen = source["rdpFullscreen"];
 	    }
 	}
 

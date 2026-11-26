@@ -9,6 +9,8 @@ export function CLICommand(arg1:string):Promise<string>;
 
 export function CancelPreview():Promise<void>;
 
+export function ConnectHost(arg1:number):Promise<string>;
+
 export function DeleteHosts(arg1:Array<number>):Promise<number>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
