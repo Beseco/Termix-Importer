@@ -163,6 +163,9 @@ func TargetFor(h termix.Host, login termix.Login) Target {
 	}
 	t := Target{Name: h.Name, Address: h.IP, Port: h.Port, User: user}
 	if h.ConnectionType == termix.RDP {
+		// DNS name instead of IP: lets Windows use Kerberos, so the password we
+		// hand over is accepted (see KerberosName).
+		t.Address = KerberosName(h.IP)
 		t.Domain, t.IgnoreTLS = login.Domain, h.RDPIgnoreCert
 		if t.Port == 0 {
 			t.Port = h.RDPPort
