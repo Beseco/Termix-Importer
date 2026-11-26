@@ -39,6 +39,40 @@ static class Program
     static object Call(object o, string n, params object[] a) { return o.GetType().InvokeMember(n, BindingFlags.InvokeMethod, null, o, a); }
     static bool TrySet(object o, string n, object v) { try { Set(o, n, v); return true; } catch { return false; } }
 
+    static string LogPath = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TermixExplorer", "rdphost.log");
+
+    static void Log(string msg)
+    {
+        try { System.IO.File.AppendAllText(LogPath, DateTime.Now.ToString("s") + " " + msg + Environment.NewLine); } catch { }
+    }
+
+    static string Describe(Exception ex)
+    {
+        var inner = ex.InnerException ?? ex;
+        return "0x" + Marshal.GetHRForException(inner).ToString("X8") + " " + inner.Message;
+    }
+
+    // New remote resolution: dynamic resolution first (no reconnect), then a
+    // reconnect at the new size as fallback. Logs why something failed.
+    static bool ApplySize(object ocx, uint w, uint h, uint scale)
+    {
+        if (scale < 100 || scale > 500) scale = 100;
+        var attempts = new[] {
+            new object[] { w, h, w, h, (uint)0, scale, (uint)100 },
+            new object[] { w, h, (uint)0, (uint)0, (uint)0, scale, (uint)100 },
+            new object[] { w, h, (uint)0, (uint)0, (uint)0, (uint)100, (uint)100 },
+        };
+        foreach (var a in attempts)
+        {
+            try { Call(ocx, "UpdateSessionDisplaySettings", a); return true; }
+            catch (Exception ex) { Log("UpdateSessionDisplaySettings " + w + "x" + h + " scale " + a[5] + ": " + Describe(ex)); }
+        }
+        try { Call(ocx, "Reconnect", w, h); Log("Reconnect " + w + "x" + h); return true; }
+        catch (Exception ex) { Log("Reconnect " + w + "x" + h + ": " + Describe(ex)); }
+        return false;
+    }
+
     static Dictionary<string, string> Parse(string[] args)
     {
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -120,9 +154,15 @@ static class Program
             object adv0 = null;
             try { adv0 = Get(ocx, "AdvancedSettings9"); } catch { }
             Console.Out.WriteLine("control ok; ClearTextPassword settable: " + (adv0 != null && TrySet(adv0, "ClearTextPassword", "x")));
+            // Reachable through IDispatch? Unconnected the control answers E_UNEXPECTED (0x8000FFFF).
+            try { Call(ocx, "UpdateSessionDisplaySettings", (uint)800, (uint)600, (uint)800, (uint)600, (uint)0, (uint)100, (uint)100); }
+            catch (Exception ex) { Console.Out.WriteLine("UpdateSessionDisplaySettings: " + Describe(ex)); }
+            try { Call(ocx, "Reconnect", (uint)800, (uint)600); }
+            catch (Exception ex) { Console.Out.WriteLine("Reconnect: " + Describe(ex)); }
             return 0;
         }
 
+        object adv = null;
         try
         {
             Set(ocx, "Server", Str(o, "server"));
@@ -132,7 +172,6 @@ static class Program
             TrySet(ocx, "DesktopHeight", Math.Max(height, 200));
             TrySet(ocx, "ColorDepth", 32);
 
-            object adv = null;
             foreach (var n in new[] { "AdvancedSettings9", "AdvancedSettings8", "AdvancedSettings7", "AdvancedSettings2" })
             {
                 try { adv = Get(ocx, n); if (adv != null) break; } catch { }
@@ -157,21 +196,26 @@ static class Program
             return 3;
         }
 
-        // The session follows the window size (debounced), once connected.
+        // The session follows the window size: while dragging the picture is
+        // stretched (smart sizing), afterwards the remote resolution is set.
         bool connected = false;
-        var resize = new Timer { Interval = 400 };
+        uint lastW = 0, lastH = 0;
+        var resize = new Timer { Interval = 500 };
         resize.Tick += (s, e) =>
         {
             resize.Stop();
             if (!connected) return;
-            try
-            {
-                Call(ocx, "UpdateSessionDisplaySettings", (uint)ax.Width, (uint)ax.Height,
-                    (uint)0, (uint)0, (uint)0, (uint)scale, (uint)100);
-            }
-            catch { }
+            uint w = (uint)Math.Max(200, ax.Width), h = (uint)Math.Max(200, ax.Height);
+            if (w == lastW && h == lastH) { if (adv != null) TrySet(adv, "SmartSizing", false); return; }
+            if (ApplySize(ocx, w, h, (uint)scale)) { lastW = w; lastH = h; }
+            if (adv != null) TrySet(adv, "SmartSizing", false);
         };
-        form.Resize += (s, e) => { resize.Stop(); resize.Start(); };
+        form.Resize += (s, e) =>
+        {
+            if (connected && adv != null) TrySet(adv, "SmartSizing", true);
+            resize.Stop();
+            resize.Start();
+        };
 
         // No interop assembly for events: watch the connection state instead.
         var poll = new Timer { Interval = 500 };
@@ -189,7 +233,12 @@ static class Program
             }
             int st = 0;
             try { st = Convert.ToInt32(Get(ocx, "Connected")); } catch { }
-            if (st == 1 && !connected) { connected = true; resize.Start(); }
+            if (st == 1 && !connected)
+            {
+                connected = true;
+                lastW = (uint)Math.Max(200, Int(o, "width", 0)); lastH = (uint)Math.Max(200, Int(o, "height", 0));
+                resize.Start(); // the tab may have changed size while connecting
+            }
             if (st == 0 && (connected || (DateTime.Now - started).TotalSeconds > 3))
             {
                 poll.Stop();
