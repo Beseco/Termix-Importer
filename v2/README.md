@@ -22,8 +22,9 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
     `%USERPROFILE%\.ssh`, sonst Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
     Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
     zum Kopieren/Einfügen.
-  - **RDP**: `mstsc` wird gestartet und sein Sitzungsfenster rahmenlos in den Tab eingehängt (dynamische
-    Auflösung). Ein Termix-Credential mit Passwort wird kurzzeitig als `TERMSRV/<host>` übergeben — eigene,
+  - **RDP**: `mstsc` wird direkt mit der Adresse gestartet (`/v:`) — ohne .rdp-Datei, daher ohne die Warnung
+    „Unbekannte Remoteverbindung“ der Windows-Updates vom April 2026 — und sein Sitzungsfenster rahmenlos in den
+    Tab eingehängt. Der Benutzername wird als „UsernameHint“ vorbelegt, wie `mstsc` es selbst speichert. Ein Termix-Credential mit Passwort wird kurzzeitig als `TERMSRV/<host>` übergeben — eigene,
     in Windows gespeicherte Anmeldedaten werden nie überschrieben. Tab schließen trennt die Sitzung.
   - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; VNC/Telnet öffnen das Termix-Webterminal.
 - Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop

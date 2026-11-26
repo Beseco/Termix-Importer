@@ -7,7 +7,6 @@ package rdpembed
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -142,15 +141,15 @@ func NewManager(parent func() uintptr) *Manager {
 	return &Manager{Parent: parent, sessions: map[string]*session{}}
 }
 
-// Start launches mstsc with rdpFile and embeds its session window as soon as
+// Start launches mstsc with args and embeds its session window as soon as
 // it appears (credential prompts stay normal dialogs). attached is called
 // once embedded, ended when mstsc exits.
-func (m *Manager) Start(id, rdpFile string, attached func(), ended func(err error)) error {
+func (m *Manager) Start(id string, args []string, attached func(), ended func(err error)) error {
 	parent := m.Parent()
 	if parent == 0 {
 		return fmt.Errorf("Hauptfenster nicht gefunden")
 	}
-	cmd := exec.Command("mstsc.exe", rdpFile)
+	cmd := exec.Command("mstsc.exe", args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -165,7 +164,6 @@ func (m *Manager) Start(id, rdpFile string, attached func(), ended func(err erro
 		m.mu.Lock()
 		delete(m.sessions, id)
 		m.mu.Unlock()
-		_ = os.Remove(rdpFile)
 		ended(err)
 	}()
 

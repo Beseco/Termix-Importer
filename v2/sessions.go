@@ -176,14 +176,11 @@ func (a *App) RDPOpen(sid string, id int, width, height int) error {
 	if t.Address == "" {
 		return errors.New("Host hat keine Adresse")
 	}
-	path, err := connect.WriteRDPFile(t, connect.RDPOptions{Width: width, Height: height})
-	if err != nil {
-		return err
-	}
+	connect.PrepareRDP(t)
 	if lg.Password != "" && t.User != "" {
 		provideRDPPassword(t, lg.Password)
 	}
-	return a.sess.rdp.Start(sid, path,
+	return a.sess.rdp.Start(sid, connect.RDPArgs(t, connect.RDPOptions{Width: width, Height: height}),
 		func() { runtime.EventsEmit(a.ctx, "rdp:attached", sid) },
 		func(err error) {
 			msg := ""
@@ -198,14 +195,11 @@ func (a *App) RDPOpen(sid string, id int, width, height int) error {
 // TERMSRV entry in the Windows credential store. An entry the user saved
 // himself is never touched; ours is removed again after a minute.
 func provideRDPPassword(t connect.Target, password string) {
-	target := "TERMSRV/" + t.Address
+	target := "TERMSRV/" + connect.RDPServer(t)
 	if _, err := wincred.GetDomainPassword(target); err == nil {
 		return
 	}
-	user := t.User
-	if t.Domain != "" && !strings.ContainsAny(user, `\@`) {
-		user = t.Domain + `\` + user
-	}
+	user := connect.RDPUser(t)
 	c := wincred.NewDomainPassword(target)
 	c.UserName = user
 	c.SetPassword(password)

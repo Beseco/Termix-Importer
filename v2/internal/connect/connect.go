@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"termix-explorer/internal/termix"
@@ -46,69 +45,45 @@ func SSHArgs(t Target) []string {
 // RDPOptions control the session window.
 type RDPOptions struct {
 	Fullscreen    bool
-	Width, Height int // initial desktop size (0 = 1600x900)
+	Width, Height int // window size in pixels (0 = mstsc default)
 }
 
-// RDPFile returns the content of an .rdp file for mstsc. It never contains
-// a password — mstsc asks for it (and can remember it in Windows).
-func RDPFile(t Target, o RDPOptions) string {
-	fullscreen := o.Fullscreen
-	w, h := o.Width, o.Height
-	if w < 200 || h < 200 {
-		w, h = 1600, 900
-	}
-	addr := t.Address
+// RDPServer is the address as mstsc names it ("host" or "host:port").
+func RDPServer(t Target) string {
 	if t.Port > 0 && t.Port != 3389 {
-		addr = fmt.Sprintf("%s:%d", t.Address, t.Port)
+		return fmt.Sprintf("%s:%d", t.Address, t.Port)
 	}
-	user := t.User
-	if t.Domain != "" && user != "" && !strings.ContainsAny(user, `\@`) {
-		user = t.Domain + `\` + user
-	}
-	mode := 1
-	if fullscreen {
-		mode = 2
-	}
-	auth := 2 // warn on certificate problems
-	if t.IgnoreTLS {
-		auth = 0
-	}
-	lines := []string{
-		"full address:s:" + addr,
-		fmt.Sprintf("screen mode id:i:%d", mode),
-		"use multimon:i:0",
-		fmt.Sprintf("desktopwidth:i:%d", w),
-		fmt.Sprintf("desktopheight:i:%d", h),
-		"session bpp:i:32",
-		"smart sizing:i:1",
-		"dynamic resolution:i:1",
-		"redirectclipboard:i:1",
-		"redirectprinters:i:0",
-		"audiomode:i:0",
-		fmt.Sprintf("authentication level:i:%d", auth),
-		"prompt for credentials:i:0",
-		"enablecredsspsupport:i:1",
-	}
-	if user != "" {
-		lines = append(lines, "username:s:"+user)
-	}
-	return strings.Join(lines, "\r\n") + "\r\n"
+	return t.Address
 }
 
-var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+// RDPUser is the login name including the domain (DOMAIN\user).
+func RDPUser(t Target) string {
+	if t.Domain != "" && t.User != "" && !strings.ContainsAny(t.User, `\@`) {
+		return t.Domain + `\` + t.User
+	}
+	return t.User
+}
 
-// WriteRDPFile stores an .rdp file in the temp folder and returns its path.
-func WriteRDPFile(t Target, o RDPOptions) (string, error) {
-	dir := filepath.Join(os.TempDir(), "TermixExplorer")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+// RDPArgs are the mstsc arguments. mstsc is started with the address instead
+// of an .rdp file: since the April 2026 Windows updates every unsigned .rdp
+// file triggers the "Unknown remote connection" warning, a direct start does not.
+func RDPArgs(t Target, o RDPOptions) []string {
+	args := []string{"/v:" + RDPServer(t)}
+	switch {
+	case o.Fullscreen:
+		args = append(args, "/f")
+	case o.Width >= 200 && o.Height >= 200:
+		args = append(args, fmt.Sprintf("/w:%d", o.Width), fmt.Sprintf("/h:%d", o.Height))
 	}
-	name := unsafeName.ReplaceAllString(t.Name, "_")
-	if name == "" {
-		name = "host"
+	return args
+}
+
+// PrepareRDP makes mstsc pre-fill the username for this server, exactly like
+// mstsc remembers it after a connection (HKCU Terminal Server Client\Servers).
+func PrepareRDP(t Target) {
+	if u := RDPUser(t); u != "" {
+		setUsernameHint(RDPServer(t), u)
 	}
-	path := filepath.Join(dir, name+".rdp")
-	return path, os.WriteFile(path, []byte(RDPFile(t, o)), 0o600)
 }
 
 // OpenRDP starts mstsc in its own window.
@@ -116,11 +91,8 @@ func OpenRDP(t Target, opt Options) error {
 	if t.Address == "" {
 		return errors.New("Host hat keine Adresse")
 	}
-	path, err := WriteRDPFile(t, RDPOptions{Fullscreen: opt.RDPFullscreen})
-	if err != nil {
-		return err
-	}
-	return start(exec.Command("mstsc.exe", path), false)
+	PrepareRDP(t)
+	return start(exec.Command("mstsc.exe", RDPArgs(t, RDPOptions{Fullscreen: opt.RDPFullscreen})...), false)
 }
 
 func findSSH() (string, error) {

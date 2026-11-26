@@ -2,7 +2,6 @@ package connect
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -15,19 +14,19 @@ func TestSSHArgs(t *testing.T) {
 	}
 }
 
-func TestRDPFile(t *testing.T) {
-	f := RDPFile(Target{Address: "10.0.0.5", Port: 3390, User: "admin", Domain: "LRA", IgnoreTLS: true}, RDPOptions{Fullscreen: true})
-	for _, want := range []string{"full address:s:10.0.0.5:3390\r\n", `username:s:LRA\admin`, "screen mode id:i:2", "authentication level:i:0"} {
-		if !strings.Contains(f, want) {
-			t.Fatalf("missing %q in\n%s", want, f)
-		}
+func TestRDPArgs(t *testing.T) {
+	tg := Target{Address: "10.0.0.5", Port: 3390, User: "admin", Domain: "LRA"}
+	if got := fmt.Sprint(RDPArgs(tg, RDPOptions{Fullscreen: true})); got != "[/v:10.0.0.5:3390 /f]" {
+		t.Fatal(got)
 	}
-	if strings.Contains(strings.ToLower(f), "password") {
-		t.Fatal("rdp file must not contain a password")
+	if got := fmt.Sprint(RDPArgs(Target{Address: "dc01", Port: 3389}, RDPOptions{Width: 1280, Height: 720})); got != "[/v:dc01 /w:1280 /h:720]" {
+		t.Fatal(got)
 	}
-	g := RDPFile(Target{Address: "dc01", Port: 3389, User: "admin@lra.de", Domain: "LRA"}, RDPOptions{Width: 1280, Height: 720})
-	if !strings.Contains(g, "full address:s:dc01\r\n") || !strings.Contains(g, "username:s:admin@lra.de") || !strings.Contains(g, "screen mode id:i:1") || !strings.Contains(g, "desktopwidth:i:1280") {
-		t.Fatalf("upn/port/window handling:\n%s", g)
+	if got := fmt.Sprint(RDPArgs(Target{Address: "dc01"}, RDPOptions{Width: 10, Height: 10})); got != "[/v:dc01]" {
+		t.Fatal(got)
+	}
+	if RDPUser(tg) != `LRA\admin` || RDPUser(Target{User: "a@lra.de", Domain: "LRA"}) != "a@lra.de" {
+		t.Fatal(RDPUser(tg))
 	}
 }
 
