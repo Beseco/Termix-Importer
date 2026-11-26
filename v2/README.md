@@ -7,13 +7,21 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 
 ## Funktionen
 
-**Hosts**
-- **Verbinden per Doppelklick** (oder Enter): SSH im Windows Terminal / PowerShell / cmd über das OpenSSH von
-  Windows, RDP über Remote Desktop (`mstsc`) mit Benutzer, Domäne und Port aus Termix. Hosts mit Termix-Credential
-  nutzen dessen Benutzernamen. Passwörter fragt das jeweilige Programm ab, SSH-Schlüssel aus `%USERPROFILE%\.ssh`
-  greifen automatisch. VNC/Telnet öffnen das Termix-Webterminal.
-- Ordnerbaum mit Unterordnern und Host-Anzahl, Drag & Drop von Hosts auf Ordner
-- Tabelle mit Suche, Typ-Filter, Sortierung, Mehrfachauswahl und Kontextmenü
+**Hosts & Sitzungen** (Aufbau wie im Remote Desktop Manager)
+- **Navigationsbaum**: Ordner und Hosts in einem Baum, natürliche Sortierung, Suche, Pfeiltasten/Enter,
+  Kontextmenüs, Drag & Drop von Hosts auf Ordner, Markierung offener Sitzungen
+- **Sitzungen als Tabs im Hauptbereich** (Doppelklick/Enter auf einen Host):
+  - **SSH** im eingebauten Terminal (xterm.js). Anmeldung automatisch mit dem **Termix-Credential** des Hosts
+    (Benutzer + Passwort über die Termix-API), sonst ssh-agent bzw. Schlüssel aus `%USERPROFILE%\.ssh`, sonst
+    Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
+    Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
+    zum Kopieren/Einfügen.
+  - **RDP**: `mstsc` wird gestartet und sein Sitzungsfenster rahmenlos in den Tab eingehängt (dynamische
+    Auflösung). Ein Termix-Credential mit Passwort wird kurzzeitig als `TERMSRV/<host>` übergeben — eigene,
+    in Windows gespeicherte Anmeldedaten werden nie überschrieben. Tab schließen trennt die Sitzung.
+  - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; VNC/Telnet öffnen das Termix-Webterminal.
+- Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop
+- Übersichtstabelle (gefiltert auf den gewählten Ordner) mit Suche, Typ-Filter, Sortierung, Mehrfachauswahl
 - Bearbeiten im Seitenpanel (F2) — Passwörter, Schlüssel, Jump-Hosts und alle übrigen Termix-Einstellungen bleiben erhalten
 - Verschieben, Löschen, Ordner umbenennen/auflösen, Export als Termix-Import-JSON, „In Termix öffnen“
 
@@ -50,6 +58,9 @@ Verbindungen zu Termix, vCenter und Proxmox gehen direkt (am System-Proxy vorbei
 
 `TERMIX_EXPLORER_HOME=<Ordner>` nutzt einen getrennten Datenordner mit eigenem Namensraum im
 Anmeldeinformationsspeicher — z. B. für eine zweite Termix-Instanz oder Tests.
+`TERMIX_EXPLORER_PAGE` öffnet beim Start eine Seite (`hosts`, `sync`, `sync/preview`, `history`, `settings`)
+oder mit `hosts/open:<Host-ID>` direkt eine Sitzung. `TERMIX_EXPLORER_EMBEDTEST=1` zusammen mit
+`TERMIX_EXPLORER_PAGE=hosts/embedtest` prüft das Einbetten von Fenstern ohne RDP-Server (bettet die Zeichentabelle ein).
 
 ## Entwicklung
 
@@ -71,6 +82,9 @@ Aufbau:
 | `internal/engine` | Sync-Plan (Abgleich, Änderungen) und Ausführung |
 | `internal/store` | Einstellungen, Profile, Zustand, Verlauf, v1-Migration |
 | `internal/secrets` | Windows-Anmeldeinformationsspeicher |
+| `internal/sshterm` | SSH-Sitzungen fürs eingebaute Terminal (Anmeldekette, Host-Schlüssel) |
+| `internal/rdpembed` | Einbetten des Remote-Desktop-Fensters (Win32) |
+| `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |
 | `app.go`, `cli.go`, `service.go` | Anbindung an die Oberfläche bzw. Kommandozeile |
 | `frontend/` | React + Fluent UI 2 |

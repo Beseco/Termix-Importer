@@ -142,16 +142,18 @@ export default function SettingsPage(p: { onSaved: () => void }) {
             </Section>
 
             <Section title="Verbinden"
-                     description="Doppelklick auf einen Host öffnet SSH im Terminal (OpenSSH von Windows) bzw. Remote Desktop. Passwörter fragt das jeweilige Programm ab — SSH-Schlüssel aus %USERPROFILE%\.ssh werden automatisch genutzt.">
+                     description="Doppelklick auf einen Host öffnet die Sitzung als Tab im Explorer. Die Anmeldung nutzt das Termix-Credential des Hosts, sonst SSH-Schlüssel aus %USERPROFILE%\.ssh bzw. den ssh-agent — oder fragt nach dem Passwort.">
+                <Switch label="Sitzungen in eigenen Fenstern öffnen (Windows Terminal / Remote Desktop) statt als Tab"
+                        checked={s.externalSessions} onChange={(_, d) => set({externalSessions: d.checked})}/>
                 <div className={f.grid}>
-                    <Field label="Terminal für SSH">
+                    <Field label="Terminal für SSH in eigenem Fenster">
                         <Dropdown value={TERMINALS[s.sshTerminal || 'auto']} selectedOptions={[s.sshTerminal || 'auto']}
                                   onOptionSelect={(_, d) => set({sshTerminal: d.optionValue ?? 'auto'})}>
                             {Object.entries(TERMINALS).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                         </Dropdown>
                     </Field>
                 </div>
-                <Switch label="Remote Desktop im Vollbild öffnen" checked={s.rdpFullscreen}
+                <Switch label="Remote Desktop in eigenem Fenster im Vollbild öffnen" checked={s.rdpFullscreen}
                         onChange={(_, d) => set({rdpFullscreen: d.checked})}/>
             </Section>
 

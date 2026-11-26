@@ -50,6 +50,21 @@ func TestEditKeepsUnknownFieldsAndSecrets(t *testing.T) {
 	}
 }
 
+func TestCredentialSecret(t *testing.T) {
+	_, c := setup(t)
+	cs, err := c.CredentialSecret(7)
+	if err != nil || cs.Username != "admin" || cs.Password != "geheim" {
+		t.Fatalf("%+v %v", cs, err)
+	}
+	list, _ := c.ListCredentials()
+	if len(list) != 1 || list[0].Name != "Mein_Admin" {
+		t.Fatalf("%+v", list)
+	}
+	if _, err := c.CredentialSecret(99); !errors.Is(err, termix.ErrNotFound) {
+		t.Fatalf("want not found, got %v", err)
+	}
+}
+
 func TestMoveAndFallback(t *testing.T) {
 	m, c := setup(t)
 	a := m.Add(map[string]any{"name": "a", "ip": "1", "port": 22, "username": "root"})

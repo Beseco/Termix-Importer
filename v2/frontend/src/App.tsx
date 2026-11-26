@@ -1,8 +1,10 @@
 import {useCallback, useEffect, useState} from 'react'
 import {
+    Button,
     Caption1,
     FluentProvider,
     makeStyles,
+    mergeClasses,
     Tab,
     TabList,
     tokens,
@@ -15,12 +17,13 @@ import {
     bundleIcon,
     History24Filled,
     History24Regular,
+    Navigation20Regular,
     Server24Filled,
     Server24Regular,
     Settings24Filled,
     Settings24Regular,
 } from '@fluentui/react-icons'
-import {App as Api} from './api'
+import {App as Api, Settings} from './api'
 import {NotifyProvider} from './components/notify'
 import logo from './assets/logo.png'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -54,12 +57,14 @@ const useStyles = makeStyles({
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
-        padding: '4px 10px 18px 10px',
+        padding: '4px 4px 18px 4px',
         fontWeight: tokens.fontWeightSemibold,
         fontSize: tokens.fontSizeBase400,
     },
     logo: {width: '28px', height: '28px'},
     tabs: {flexGrow: 1},
+    navCompact: {width: '60px', padding: '14px 6px 12px 6px'},
+    page: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
     footer: {padding: '0 12px', color: tokens.colorNeutralForeground3},
     content: {
         flexGrow: 1,
@@ -93,11 +98,28 @@ export default function App() {
     const [themeSetting, setThemeSetting] = useState('system')
     const [version, setVersion] = useState('')
     const [settingsRev, setSettingsRev] = useState(0)
+    const [settings, setSettings] = useState<Settings | null>(null)
+    const [compact, setCompact] = useState(() => {
+        try {
+            return localStorage.getItem('termix-explorer.nav.compact') !== '0'
+        } catch {
+            return true
+        }
+    })
+    useEffect(() => {
+        try {
+            localStorage.setItem('termix-explorer.nav.compact', compact ? '1' : '0')
+        } catch { /* storage unavailable */
+        }
+    }, [compact])
     const systemDark = useSystemDark()
     const dark = themeSetting === 'dark' || (themeSetting === 'system' && systemDark)
 
     const reloadSettings = useCallback(() => {
-        Api.GetSettings().then(s => setThemeSetting(s.theme || 'system')).catch(() => undefined)
+        Api.GetSettings().then(s => {
+            setThemeSetting(s.theme || 'system')
+            setSettings(s)
+        }).catch(() => undefined)
         setSettingsRev(r => r + 1)
     }, [])
 
@@ -112,13 +134,14 @@ export default function App() {
     }, [reloadSettings])
 
     return (
-        <FluentProvider theme={dark ? webDarkTheme : webLightTheme} style={{background: 'transparent'}}>
+        <FluentProvider theme={dark ? webDarkTheme : webLightTheme} style={{background: dark ? '#202020' : '#f3f3f3'}}>
             <NotifyProvider>
                 <div className={styles.shell}>
-                    <nav className={styles.nav}>
+                    <nav className={mergeClasses(styles.nav, compact && styles.navCompact)}>
                         <div className={styles.brand}>
-                            <img className={styles.logo} src={logo} alt=""/>
-                            Termix Explorer
+                            <Button appearance="subtle" icon={<Navigation20Regular/>} aria-label="Navigation ein-/ausklappen"
+                                    onClick={() => setCompact(c => !c)}/>
+                            {!compact && <><img className={styles.logo} src={logo} alt=""/>Termix Explorer</>}
                         </div>
                         <TabList
                             className={styles.tabs}
@@ -127,23 +150,32 @@ export default function App() {
                             selectedValue={page}
                             onTabSelect={(_, d) => setPage(d.value as Page)}
                         >
-                            <Tab value="hosts" icon={<HostsIcon/>}>Hosts</Tab>
-                            <Tab value="sync" icon={<SyncIcon/>}>Sync</Tab>
-                            <Tab value="history" icon={<HistoryIcon/>}>Verlauf</Tab>
+                            <Tab value="hosts" icon={<HostsIcon/>} title="Hosts">{!compact && 'Hosts'}</Tab>
+                            <Tab value="sync" icon={<SyncIcon/>} title="Sync">{!compact && 'Sync'}</Tab>
+                            <Tab value="history" icon={<HistoryIcon/>} title="Verlauf">{!compact && 'Verlauf'}</Tab>
                         </TabList>
                         <TabList vertical size="large" selectedValue={page}
                                  onTabSelect={(_, d) => setPage(d.value as Page)}>
-                            <Tab value="settings" icon={<SettingsIcon/>}>Einstellungen</Tab>
+                            <Tab value="settings" icon={<SettingsIcon/>} title="Einstellungen">{!compact && 'Einstellungen'}</Tab>
                         </TabList>
-                        <Caption1 className={styles.footer}>Version {version}</Caption1>
+                        <Caption1 className={styles.footer}>{compact ? `v${version}` : `Version ${version}`}</Caption1>
                     </nav>
                     <main className={styles.content}>
-                        <ErrorBoundary key={page}>
-                        {page === 'hosts' && <HostsPage key={settingsRev}/>}
-                        {page === 'sync' && <SyncPage/>}
-                        {page === 'history' && <HistoryPage/>}
-                        {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
-                        </ErrorBoundary>
+                        {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
+                        <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
+                            <ErrorBoundary>
+                                <HostsPage active={page === 'hosts'} reloadToken={settingsRev} settings={settings}/>
+                            </ErrorBoundary>
+                        </div>
+                        {page !== 'hosts' && (
+                            <div className={styles.page}>
+                                <ErrorBoundary key={page}>
+                                    {page === 'sync' && <SyncPage/>}
+                                    {page === 'history' && <HistoryPage/>}
+                                    {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
+                                </ErrorBoundary>
+                            </div>
+                        )}
                     </main>
                 </div>
             </NotifyProvider>

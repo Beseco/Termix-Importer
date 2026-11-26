@@ -133,6 +133,28 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class SSHResult {
+	    ok: boolean;
+	    code: string;
+	    message: string;
+	    fingerprint: string;
+	    user: string;
+	    address: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SSHResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.fingerprint = source["fingerprint"];
+	        this.user = source["user"];
+	        this.address = source["address"];
+	    }
+	}
 	export class SourceType {
 	    id: string;
 	    label: string;
@@ -327,6 +349,7 @@ export namespace store {
 	    theme: string;
 	    sshTerminal: string;
 	    rdpFullscreen: boolean;
+	    externalSessions: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -345,6 +368,7 @@ export namespace store {
 	        this.theme = source["theme"];
 	        this.sshTerminal = source["sshTerminal"];
 	        this.rdpFullscreen = source["rdpFullscreen"];
+	        this.externalSessions = source["externalSessions"];
 	    }
 	}
 

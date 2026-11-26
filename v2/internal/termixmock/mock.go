@@ -33,7 +33,7 @@ func New(apiKey string) *Server {
 		APIKey: apiKey,
 		hosts:  map[int]map[string]any{},
 		nextID: 1,
-		Creds:  []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin"}},
+		Creds:  []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin", "password": "geheim"}},
 		Roles:  []map[string]any{{"id": 3, "name": "ops", "displayName": "Betrieb"}, {"id": 4, "name": "helpdesk", "displayName": "Helpdesk"}},
 	}
 }
@@ -129,7 +129,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, out)
 	case r.Method == "GET" && p == "/credentials":
-		writeJSON(w, 200, s.Creds)
+		list := make([]map[string]any, 0, len(s.Creds))
+		for _, c := range s.Creds { // the list never contains secrets
+			list = append(list, map[string]any{"id": c["id"], "name": c["name"], "username": c["username"]})
+		}
+		writeJSON(w, 200, list)
+	case r.Method == "GET" && strings.HasPrefix(p, "/credentials/"):
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/credentials/"))
+		for _, c := range s.Creds {
+			if c["id"] == id {
+				writeJSON(w, 200, c)
+				return
+			}
+		}
+		writeJSON(w, 404, map[string]string{"error": "Credential not found"})
 	case r.Method == "GET" && p == "/rbac/roles":
 		writeJSON(w, 200, map[string]any{"roles": s.Roles})
 	case r.Method == "POST" && p == "/host/bulk-import":

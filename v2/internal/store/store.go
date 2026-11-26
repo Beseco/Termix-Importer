@@ -19,17 +19,18 @@ import (
 
 // Settings are the global app settings.
 type Settings struct {
-	TermixURL      string   `json:"termixUrl"`
-	APIKey         string   `json:"apiKey,omitempty"` // kept in the secret store
-	VerifySSL      bool     `json:"verifySsl"`
-	SSHUser        string   `json:"sshUser"`
-	RDPUser        string   `json:"rdpUser"`
-	RDPDomain      string   `json:"rdpDomain"`
-	CredentialName string   `json:"credentialName"`
-	ShareRoles     []string `json:"shareRoles"`
-	Theme          string   `json:"theme"`         // system | light | dark
-	SSHTerminal    string   `json:"sshTerminal"`   // auto | wt | powershell | cmd
-	RDPFullscreen  bool     `json:"rdpFullscreen"` // mstsc full screen instead of a window
+	TermixURL        string   `json:"termixUrl"`
+	APIKey           string   `json:"apiKey,omitempty"` // kept in the secret store
+	VerifySSL        bool     `json:"verifySsl"`
+	SSHUser          string   `json:"sshUser"`
+	RDPUser          string   `json:"rdpUser"`
+	RDPDomain        string   `json:"rdpDomain"`
+	CredentialName   string   `json:"credentialName"`
+	ShareRoles       []string `json:"shareRoles"`
+	Theme            string   `json:"theme"`            // system | light | dark
+	SSHTerminal      string   `json:"sshTerminal"`      // auto | wt | powershell | cmd
+	RDPFullscreen    bool     `json:"rdpFullscreen"`    // external mstsc: full screen instead of a window
+	ExternalSessions bool     `json:"externalSessions"` // open SSH/RDP in external windows instead of tabs
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.

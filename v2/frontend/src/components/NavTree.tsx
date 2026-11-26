@@ -1,0 +1,288 @@
+import {KeyboardEvent, MouseEvent, useEffect, useMemo, useRef, useState} from 'react'
+import {Caption1, makeStyles, mergeClasses, tokens} from '@fluentui/react-components'
+import {
+    ChevronDown12Regular,
+    ChevronRight12Regular,
+    Desktop16Regular,
+    Folder16Filled,
+    FolderOpen16Filled,
+    Globe16Regular,
+    WindowConsole20Regular,
+} from '@fluentui/react-icons'
+import {folderSegments, Host} from '../api'
+
+/** Tree node: folder or host. */
+interface FolderNode {
+    kind: 'folder'
+    path: string
+    name: string
+    folders: FolderNode[]
+    hosts: Host[]
+    total: number
+}
+
+type Row =
+    | { kind: 'folder'; node: FolderNode; depth: number; open: boolean }
+    | { kind: 'host'; host: Host; depth: number }
+
+const natural = (a: string, b: string) => a.localeCompare(b, 'de', {numeric: true, sensitivity: 'base'})
+
+function buildTree(hosts: Host[], folders: string[]): FolderNode {
+    const root: FolderNode = {kind: 'folder', path: '', name: '', folders: [], hosts: [], total: 0}
+    const index = new Map<string, FolderNode>([['', root]])
+    const ensure = (path: string): FolderNode => {
+        const hit = index.get(path)
+        if (hit) return hit
+        const segs = folderSegments(path)
+        const parent = ensure(segs.slice(0, -1).join('\\'))
+        const node: FolderNode = {kind: 'folder', path, name: segs[segs.length - 1], folders: [], hosts: [], total: 0}
+        parent.folders.push(node)
+        index.set(path, node)
+        return node
+    }
+    for (const f of folders) ensure(folderSegments(f).join('\\'))
+    for (const h of hosts) ensure(folderSegments(h.folder ?? '').join('\\')).hosts.push(h)
+    const finish = (n: FolderNode): number => {
+        n.folders.sort((a, b) => natural(a.name, b.name))
+        n.hosts.sort((a, b) => natural(a.name, b.name))
+        return (n.total = n.hosts.length + n.folders.reduce((s, c) => s + finish(c), 0))
+    }
+    finish(root)
+    return root
+}
+
+function matches(h: Host, words: string[]): boolean {
+    const hay = `${h.name} ${h.ip} ${h.folder} ${h.notes} ${(h.tags ?? []).join(' ')}`.toLowerCase()
+    return words.every(w => hay.includes(w))
+}
+
+const STORAGE_KEY = 'termix-explorer.tree.collapsed'
+
+function loadCollapsed(): Set<string> {
+    try {
+        return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]'))
+    } catch {
+        return new Set()
+    }
+}
+
+const useStyles = makeStyles({
+    tree: {outline: 'none', padding: '4px 4px 12px 4px', fontSize: tokens.fontSizeBase300},
+    row: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '6px',
+        height: '26px',
+        paddingRight: '8px',
+        borderRadius: tokens.borderRadiusMedium,
+        cursor: 'default',
+        whiteSpace: 'nowrap',
+        color: tokens.colorNeutralForeground1,
+        ':hover': {backgroundColor: tokens.colorSubtleBackgroundHover},
+    },
+    selected: {
+        backgroundColor: tokens.colorSubtleBackgroundSelected,
+        ':hover': {backgroundColor: tokens.colorSubtleBackgroundSelected},
+    },
+    focusRing: {boxShadow: `inset 0 0 0 1px ${tokens.colorStrokeFocus2}`},
+    drop: {outline: `2px dashed ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorBrandBackground2},
+    chevron: {width: '14px', display: 'grid', placeItems: 'center', flexShrink: 0, color: tokens.colorNeutralForeground3},
+    folderIcon: {color: '#d9a630', flexShrink: 0, display: 'grid'},
+    sshIcon: {color: tokens.colorPaletteBlueForeground2, flexShrink: 0, display: 'grid'},
+    rdpIcon: {color: tokens.colorPaletteTealForeground2, flexShrink: 0, display: 'grid'},
+    label: {overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1},
+    folderLabel: {fontWeight: tokens.fontWeightSemibold},
+    count: {color: tokens.colorNeutralForeground3},
+    open: {
+        width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0,
+        backgroundColor: tokens.colorPaletteGreenForeground1,
+    },
+    empty: {padding: '16px', color: tokens.colorNeutralForeground3},
+})
+
+export interface NavTreeProps {
+    hosts: Host[]
+    folders: string[]
+    filter: string
+    selectedHost: number | null
+    selectedFolder: string | null
+    openHosts: Set<number>
+    onSelectHost: (h: Host) => void
+    onSelectFolder: (path: string) => void
+    onOpenHost: (h: Host) => void
+    onHostMenu: (e: MouseEvent, h: Host) => void
+    onFolderMenu: (e: MouseEvent, path: string) => void
+    onDropHosts: (folder: string, ids: number[]) => void
+}
+
+export default function NavTree(p: NavTreeProps) {
+    const s = useStyles()
+    const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
+    const [dropTarget, setDropTarget] = useState<string | null>(null)
+    const ref = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify([...collapsed]))
+        } catch { /* storage unavailable */
+        }
+    }, [collapsed])
+
+    const root = useMemo(() => buildTree(p.hosts, p.folders), [p.hosts, p.folders])
+    const words = p.filter.toLowerCase().split(/\s+/).filter(Boolean)
+
+    // Flatten to visible rows; while searching, everything that matches is expanded.
+    const rows = useMemo(() => {
+        const searching = words.length > 0
+        const flatten = (n: FolderNode, depth: number, out: Row[]): boolean => {
+            let any = false
+            for (const f of n.folders) {
+                const open = searching || !collapsed.has(f.path)
+                const children: Row[] = []
+                const hit = flatten(f, depth + 1, children)
+                const selfHit = searching && words.every(w => f.name.toLowerCase().includes(w))
+                if (!searching || hit || selfHit) {
+                    out.push({kind: 'folder', node: f, depth, open})
+                    if (open) out.push(...children)
+                    any = any || hit || selfHit
+                }
+            }
+            for (const h of n.hosts) {
+                if (!searching || matches(h, words)) {
+                    out.push({kind: 'host', host: h, depth})
+                    any = true
+                }
+            }
+            return any
+        }
+        const out: Row[] = []
+        flatten(root, 0, out)
+        return out
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [root, collapsed, p.filter])
+
+    const toggle = (path: string, force?: boolean) => setCollapsed(c => {
+        const n = new Set(c)
+        const isCollapsed = n.has(path)
+        const collapse = force === undefined ? !isCollapsed : !force
+        collapse ? n.add(path) : n.delete(path)
+        return n
+    })
+
+    const index = rows.findIndex(r =>
+        r.kind === 'host' ? r.host.id === p.selectedHost : r.node.path === p.selectedFolder)
+
+    const select = (r: Row) => r.kind === 'host' ? p.onSelectHost(r.host) : p.onSelectFolder(r.node.path)
+
+    const onKey = (e: KeyboardEvent) => {
+        const cur = rows[index]
+        switch (e.key) {
+            case 'ArrowDown':
+                if (index < rows.length - 1) select(rows[index + 1])
+                break
+            case 'ArrowUp':
+                if (index > 0) select(rows[index - 1])
+                break
+            case 'ArrowRight':
+                if (cur?.kind === 'folder') toggle(cur.node.path, true)
+                break
+            case 'ArrowLeft':
+                if (cur?.kind === 'folder' && cur.open) toggle(cur.node.path, false)
+                else if (cur) {
+                    const parent = cur.kind === 'host' ? folderSegments(cur.host.folder).join('\\') :
+                        folderSegments(cur.node.path).slice(0, -1).join('\\')
+                    if (parent) p.onSelectFolder(parent)
+                }
+                break
+            case 'Enter':
+                if (cur?.kind === 'host') p.onOpenHost(cur.host)
+                else if (cur?.kind === 'folder') toggle(cur.node.path)
+                break
+            default:
+                return
+        }
+        e.preventDefault()
+    }
+
+    // Keep the selected row in view when moving with the keyboard.
+    useEffect(() => {
+        ref.current?.querySelector('[data-selected="true"]')?.scrollIntoView({block: 'nearest'})
+    }, [index])
+
+    const dropProps = (folder: string) => ({
+        onDragOver: (e: React.DragEvent) => {
+            if (e.dataTransfer.types.includes('application/x-termix-hosts')) {
+                e.preventDefault()
+                setDropTarget(folder)
+            }
+        },
+        onDragLeave: () => setDropTarget(t => (t === folder ? null : t)),
+        onDrop: (e: React.DragEvent) => {
+            e.preventDefault()
+            setDropTarget(null)
+            const ids = JSON.parse(e.dataTransfer.getData('application/x-termix-hosts') || '[]') as number[]
+            if (ids.length) p.onDropHosts(folder, ids)
+        },
+    })
+
+    if (!rows.length) {
+        return <div className={s.empty}>{p.filter ? 'Keine Treffer.' : 'Keine Hosts.'}</div>
+    }
+
+    return (
+        <div ref={ref} className={s.tree} tabIndex={0} onKeyDown={onKey} role="tree">
+            {rows.map(r => {
+                const pad = {paddingLeft: 4 + r.depth * 16}
+                if (r.kind === 'folder') {
+                    const sel = p.selectedFolder === r.node.path
+                    return (
+                        <div key={'f:' + r.node.path} role="treeitem" aria-expanded={r.open} data-selected={sel}
+                             className={mergeClasses(s.row, sel && s.selected, dropTarget === r.node.path && s.drop)}
+                             style={pad} title={r.node.path}
+                             onClick={() => p.onSelectFolder(r.node.path)}
+                             onDoubleClick={() => toggle(r.node.path)}
+                             onContextMenu={e => {
+                                 p.onSelectFolder(r.node.path)
+                                 p.onFolderMenu(e, r.node.path)
+                             }}
+                             {...dropProps(r.node.path)}>
+                            <span className={s.chevron} onClick={e => {
+                                e.stopPropagation()
+                                toggle(r.node.path)
+                            }}>{r.open ? <ChevronDown12Regular/> : <ChevronRight12Regular/>}</span>
+                            <span className={s.folderIcon}>{r.open ? <FolderOpen16Filled/> : <Folder16Filled/>}</span>
+                            <span className={mergeClasses(s.label, s.folderLabel)}>{r.node.name}</span>
+                            <Caption1 className={s.count}>{r.node.total}</Caption1>
+                        </div>
+                    )
+                }
+                const h = r.host
+                const sel = p.selectedHost === h.id
+                const icon = h.connectionType === 'rdp' ? <span className={s.rdpIcon}><Desktop16Regular/></span>
+                    : h.connectionType === 'ssh' ? <span className={s.sshIcon}><WindowConsole20Regular style={{fontSize: 16}}/></span>
+                        : <span className={s.sshIcon}><Globe16Regular/></span>
+                return (
+                    <div key={'h:' + h.id} role="treeitem" data-selected={sel}
+                         className={mergeClasses(s.row, sel && s.selected)} style={pad}
+                         title={`${h.name} — ${h.ip}:${h.port}`}
+                         draggable
+                         onDragStart={e => {
+                             e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify([h.id]))
+                             e.dataTransfer.effectAllowed = 'move'
+                         }}
+                         onClick={() => p.onSelectHost(h)}
+                         onDoubleClick={() => p.onOpenHost(h)}
+                         onContextMenu={e => {
+                             p.onSelectHost(h)
+                             p.onHostMenu(e, h)
+                         }}>
+                        <span className={s.chevron}/>
+                        {icon}
+                        <span className={s.label}>{h.name}</span>
+                        {p.openHosts.has(h.id) && <span className={s.open} title="Sitzung offen"/>}
+                    </div>
+                )
+            })}
+        </div>
+    )
+}

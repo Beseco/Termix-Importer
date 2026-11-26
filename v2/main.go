@@ -36,14 +36,14 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0},
+		BackgroundColour: &options.RGBA{R: 243, G: 243, B: 243, A: 255},
 		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
+		// No Mica/translucency: a translucent window has no redirection surface,
+		// and the embedded Remote Desktop window (classic Win32) would not be drawn.
 		Windows: &windows.Options{
-			WebviewIsTransparent: true,
-			WindowIsTranslucent:  true,
-			BackdropType:         windows.Mica,
-			Theme:                windows.SystemDefault,
+			Theme: windows.SystemDefault,
 		},
 	})
 	if err != nil {

@@ -1,0 +1,302 @@
+// Package sshterm runs interactive SSH sessions for the embedded terminal.
+// Output goes to a callback; the UI feeds keystrokes and resizes back in.
+package sshterm
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+// Error codes the UI reacts to (returned as "<code>: message").
+const (
+	CodeAuth        = "auth-required"   // ask for a password and retry
+	CodeHostUnknown = "hostkey-unknown" // ask to trust the fingerprint and retry
+	CodeHostChanged = "hostkey-changed" // refuse — possible MITM
+)
+
+// Error carries a code for the UI plus details.
+type Error struct {
+	Code        string
+	Message     string
+	Fingerprint string
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+// Target describes where and how to connect.
+type Target struct {
+	Address    string
+	Port       int
+	User       string
+	Password   string // from the Termix credential or typed by the user
+	TrustKey   string // fingerprint the user accepted for an unknown host
+	Cols, Rows int
+}
+
+// Config holds machine-wide settings.
+type Config struct {
+	KnownHostsFile string   // our own known_hosts (written)
+	ReadKnownHosts []string // additionally trusted files (e.g. ~/.ssh/known_hosts)
+	KeyFiles       []string // private keys to try (unencrypted ones are used)
+	AgentPipe      string   // Windows OpenSSH agent pipe
+	Dial           func(network, addr string, timeout time.Duration) (net.Conn, error)
+}
+
+// DefaultConfig uses the user's ~/.ssh and the Windows OpenSSH agent.
+func DefaultConfig(dataDir string) Config {
+	home, _ := os.UserHomeDir()
+	sshDir := filepath.Join(home, ".ssh")
+	return Config{
+		KnownHostsFile: filepath.Join(dataDir, "known_hosts"),
+		ReadKnownHosts: []string{filepath.Join(sshDir, "known_hosts")},
+		KeyFiles: []string{
+			filepath.Join(sshDir, "id_ed25519"), filepath.Join(sshDir, "id_ecdsa"), filepath.Join(sshDir, "id_rsa"),
+		},
+		AgentPipe: `\\.\pipe\openssh-ssh-agent`,
+		Dial:      net.DialTimeout,
+	}
+}
+
+// Session is one open shell.
+type Session struct {
+	client *ssh.Client
+	sess   *ssh.Session
+	stdin  io.WriteCloser
+	once   sync.Once
+	done   chan struct{}
+}
+
+// Connect opens a shell. out receives terminal output; closed is called once
+// when the session ends (with the reason, or nil on a normal exit).
+func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Session, error) {
+	if t.Port == 0 {
+		t.Port = 22
+	}
+	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
+	auths, cleanup := authMethods(cfg, t)
+	defer cleanup()
+
+	var hostErr *Error
+	cc := &ssh.ClientConfig{
+		User:            t.User,
+		Auth:            auths,
+		HostKeyCallback: hostKeyCallback(cfg, t.TrustKey, &hostErr),
+		Timeout:         15 * time.Second,
+	}
+	conn, err := cfg.Dial("tcp", addr, 15*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("%s nicht erreichbar: %w", addr, err)
+	}
+	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cc)
+	if err != nil {
+		conn.Close()
+		if hostErr != nil {
+			return nil, hostErr
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			msg := "Anmeldung fehlgeschlagen"
+			if t.Password != "" {
+				msg = "Benutzer oder Passwort falsch"
+			}
+			return nil, &Error{Code: CodeAuth, Message: msg}
+		}
+		return nil, err
+	}
+	client := ssh.NewClient(c, chans, reqs)
+
+	sess, err := client.NewSession()
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 115200, ssh.TTY_OP_OSPEED: 115200}
+	if t.Cols == 0 {
+		t.Cols, t.Rows = 120, 32
+	}
+	if err := sess.RequestPty("xterm-256color", t.Rows, t.Cols, modes); err != nil {
+		client.Close()
+		return nil, err
+	}
+	stdin, _ := sess.StdinPipe()
+	stdout, _ := sess.StdoutPipe()
+	stderr, _ := sess.StderrPipe()
+	if err := sess.Shell(); err != nil {
+		client.Close()
+		return nil, err
+	}
+
+	s := &Session{client: client, sess: sess, stdin: stdin, done: make(chan struct{})}
+	pump := func(r io.Reader) {
+		buf := make([]byte, 32*1024)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				out(append([]byte(nil), buf[:n]...))
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	go pump(stdout)
+	go pump(stderr)
+	go func() { // keepalive
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-s.done:
+				return
+			case <-t.C:
+				if _, _, err := client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		err := sess.Wait()
+		s.Close()
+		var exit *ssh.ExitError
+		if err != nil && !errors.As(err, &exit) && !errors.Is(err, io.EOF) {
+			closed(err)
+		} else {
+			closed(nil)
+		}
+	}()
+	return s, nil
+}
+
+func (s *Session) Write(p []byte) error {
+	_, err := s.stdin.Write(p)
+	return err
+}
+
+func (s *Session) Resize(cols, rows int) error {
+	if cols <= 0 || rows <= 0 {
+		return nil
+	}
+	return s.sess.WindowChange(rows, cols)
+}
+
+func (s *Session) Close() {
+	s.once.Do(func() {
+		close(s.done)
+		s.sess.Close()
+		s.client.Close()
+	})
+}
+
+// ── Authentication ────────────────────────────────────────────────
+
+func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func()) {
+	var methods []ssh.AuthMethod
+	cleanup := func() {}
+
+	// Keys: agent first, then unencrypted key files.
+	var signers []ssh.Signer
+	if cfg.AgentPipe != "" {
+		if f, err := os.OpenFile(cfg.AgentPipe, os.O_RDWR, 0); err == nil {
+			if ss, err := agent.NewClient(f).Signers(); err == nil {
+				signers = append(signers, ss...)
+			}
+			cleanup = func() { f.Close() }
+		}
+	}
+	for _, kf := range cfg.KeyFiles {
+		b, err := os.ReadFile(kf)
+		if err != nil {
+			continue
+		}
+		if s, err := ssh.ParsePrivateKey(b); err == nil {
+			signers = append(signers, s)
+		}
+	}
+	if len(signers) > 0 {
+		methods = append(methods, ssh.PublicKeys(signers...))
+	}
+	if t.Password != "" {
+		pw := t.Password
+		methods = append(methods,
+			ssh.Password(pw),
+			ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+				ans := make([]string, len(qs))
+				for i := range qs {
+					ans[i] = pw
+				}
+				return ans, nil
+			}))
+	}
+	return methods, cleanup
+}
+
+// ── Host keys ─────────────────────────────────────────────────────
+
+// hostKeyCallback trusts keys in known_hosts files and a fingerprint the
+// user accepted (which is then remembered). Unknown keys and changed keys
+// are reported through errOut.
+func hostKeyCallback(cfg Config, trust string, errOut **Error) ssh.HostKeyCallback {
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		fp := ssh.FingerprintSHA256(key)
+		var files []string
+		for _, f := range append([]string{cfg.KnownHostsFile}, cfg.ReadKnownHosts...) {
+			if _, err := os.Stat(f); err == nil {
+				files = append(files, f)
+			}
+		}
+		if len(files) > 0 {
+			cb, err := knownhosts.New(files...)
+			if err == nil {
+				err = cb(hostname, remote, key)
+				if err == nil {
+					return nil
+				}
+				var ke *knownhosts.KeyError
+				if errors.As(err, &ke) && len(ke.Want) > 0 {
+					*errOut = &Error{Code: CodeHostChanged, Fingerprint: fp,
+						Message: "Der Host-Schlüssel hat sich geändert (" + fp + "). Möglicher Angriff oder neu installierter Server — Verbindung abgebrochen."}
+					return *errOut
+				}
+			}
+		}
+		if trust != "" && subtle.ConstantTimeCompare([]byte(trust), []byte(fp)) == 1 {
+			return remember(cfg.KnownHostsFile, hostname, remote, key)
+		}
+		*errOut = &Error{Code: CodeHostUnknown, Fingerprint: fp,
+			Message: "Unbekannter Host-Schlüssel " + key.Type() + " " + fp}
+		return *errOut
+	}
+}
+
+func remember(file, hostname string, remote net.Addr, key ssh.PublicKey) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	addrs := []string{knownhosts.Normalize(hostname)}
+	if remote != nil {
+		if r := knownhosts.Normalize(remote.String()); r != addrs[0] {
+			addrs = append(addrs, r)
+		}
+	}
+	line := knownhosts.Line(addrs, key)
+	_, err = f.Write(append(bytes.TrimSpace([]byte(line)), '\n'))
+	return err
+}

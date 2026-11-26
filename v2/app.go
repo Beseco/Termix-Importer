@@ -20,7 +20,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.1.0"
+const Version = "2.2.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -31,14 +31,17 @@ type App struct {
 	hosts     map[int]termix.Host // last loaded hosts incl. raw API objects
 	plans     map[string]engine.Plan
 	credUsers map[int]string // credential id → username, for connecting
+	sess      *sessions
 	cancel    context.CancelFunc
 }
 
 func NewApp(st *store.Store) *App {
-	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}}
+	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}, sess: newSessions()}
 }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+
+func (a *App) shutdown(context.Context) { a.sess.closeAll() }
 
 func (a *App) progress(msg string, done, total int) {
 	runtime.EventsEmit(a.ctx, "progress", map[string]any{"message": msg, "done": done, "total": total})
@@ -251,7 +254,7 @@ func (a *App) ConnectHost(id int) (string, error) {
 		return "", err
 	}
 	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
-	err = connect.Session(h, a.credentialUsers(h), opt)
+	err = connect.Session(h, a.credentialUsers(h)[h.CredentialID], opt)
 	if errors.Is(err, connect.ErrUnsupported) {
 		return "web", a.OpenInTermix(id)
 	}

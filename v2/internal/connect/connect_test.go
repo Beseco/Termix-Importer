@@ -16,7 +16,7 @@ func TestSSHArgs(t *testing.T) {
 }
 
 func TestRDPFile(t *testing.T) {
-	f := RDPFile(Target{Address: "10.0.0.5", Port: 3390, User: "admin", Domain: "LRA", IgnoreTLS: true}, true)
+	f := RDPFile(Target{Address: "10.0.0.5", Port: 3390, User: "admin", Domain: "LRA", IgnoreTLS: true}, RDPOptions{Fullscreen: true})
 	for _, want := range []string{"full address:s:10.0.0.5:3390\r\n", `username:s:LRA\admin`, "screen mode id:i:2", "authentication level:i:0"} {
 		if !strings.Contains(f, want) {
 			t.Fatalf("missing %q in\n%s", want, f)
@@ -25,8 +25,8 @@ func TestRDPFile(t *testing.T) {
 	if strings.Contains(strings.ToLower(f), "password") {
 		t.Fatal("rdp file must not contain a password")
 	}
-	g := RDPFile(Target{Address: "dc01", Port: 3389, User: "admin@lra.de", Domain: "LRA"}, false)
-	if !strings.Contains(g, "full address:s:dc01\r\n") || !strings.Contains(g, "username:s:admin@lra.de") || !strings.Contains(g, "screen mode id:i:1") {
+	g := RDPFile(Target{Address: "dc01", Port: 3389, User: "admin@lra.de", Domain: "LRA"}, RDPOptions{Width: 1280, Height: 720})
+	if !strings.Contains(g, "full address:s:dc01\r\n") || !strings.Contains(g, "username:s:admin@lra.de") || !strings.Contains(g, "screen mode id:i:1") || !strings.Contains(g, "desktopwidth:i:1280") {
 		t.Fatalf("upn/port/window handling:\n%s", g)
 	}
 }

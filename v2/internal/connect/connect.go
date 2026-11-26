@@ -43,9 +43,20 @@ func SSHArgs(t Target) []string {
 	return append(args, dest)
 }
 
+// RDPOptions control the session window.
+type RDPOptions struct {
+	Fullscreen    bool
+	Width, Height int // initial desktop size (0 = 1600x900)
+}
+
 // RDPFile returns the content of an .rdp file for mstsc. It never contains
 // a password — mstsc asks for it (and can remember it in Windows).
-func RDPFile(t Target, fullscreen bool) string {
+func RDPFile(t Target, o RDPOptions) string {
+	fullscreen := o.Fullscreen
+	w, h := o.Width, o.Height
+	if w < 200 || h < 200 {
+		w, h = 1600, 900
+	}
 	addr := t.Address
 	if t.Port > 0 && t.Port != 3389 {
 		addr = fmt.Sprintf("%s:%d", t.Address, t.Port)
@@ -66,8 +77,8 @@ func RDPFile(t Target, fullscreen bool) string {
 		"full address:s:" + addr,
 		fmt.Sprintf("screen mode id:i:%d", mode),
 		"use multimon:i:0",
-		"desktopwidth:i:1600",
-		"desktopheight:i:900",
+		fmt.Sprintf("desktopwidth:i:%d", w),
+		fmt.Sprintf("desktopheight:i:%d", h),
 		"session bpp:i:32",
 		"smart sizing:i:1",
 		"dynamic resolution:i:1",
@@ -86,21 +97,27 @@ func RDPFile(t Target, fullscreen bool) string {
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// OpenRDP writes an .rdp file to the temp folder and starts mstsc with it.
-func OpenRDP(t Target, opt Options) error {
-	if t.Address == "" {
-		return errors.New("Host hat keine Adresse")
-	}
+// WriteRDPFile stores an .rdp file in the temp folder and returns its path.
+func WriteRDPFile(t Target, o RDPOptions) (string, error) {
 	dir := filepath.Join(os.TempDir(), "TermixExplorer")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	name := unsafeName.ReplaceAllString(t.Name, "_")
 	if name == "" {
 		name = "host"
 	}
 	path := filepath.Join(dir, name+".rdp")
-	if err := os.WriteFile(path, []byte(RDPFile(t, opt.RDPFullscreen)), 0o600); err != nil {
+	return path, os.WriteFile(path, []byte(RDPFile(t, o)), 0o600)
+}
+
+// OpenRDP starts mstsc in its own window.
+func OpenRDP(t Target, opt Options) error {
+	if t.Address == "" {
+		return errors.New("Host hat keine Adresse")
+	}
+	path, err := WriteRDPFile(t, RDPOptions{Fullscreen: opt.RDPFullscreen})
+	if err != nil {
 		return err
 	}
 	return start(exec.Command("mstsc.exe", path), false)
@@ -165,30 +182,36 @@ func OpenSSH(t Target, opt Options) error {
 	return start(exec.Command(exe, args...), newConsole)
 }
 
-// Session opens the right client for the host's connection type. creds maps
-// Termix credential ids to their usernames (for hosts using a credential).
-func Session(h termix.Host, credUsers map[int]string, opt Options) error {
+// TargetFor derives address, port and user of a host. credUser is the
+// username of the host's Termix credential ("" if none).
+func TargetFor(h termix.Host, credUser string) Target {
 	user := h.Username
-	if h.AuthType == "credential" && credUsers[h.CredentialID] != "" {
-		user = credUsers[h.CredentialID]
+	if h.AuthType == "credential" && credUser != "" {
+		user = credUser
 	}
+	t := Target{Name: h.Name, Address: h.IP, Port: h.Port, User: user}
+	if h.ConnectionType == termix.RDP {
+		if h.RDPUser != "" {
+			t.User = h.RDPUser
+		}
+		t.Domain, t.IgnoreTLS = h.RDPDomain, h.RDPIgnoreCert
+		if t.Port == 0 {
+			t.Port = h.RDPPort
+		}
+	} else if t.Port == 0 {
+		t.Port = h.SSHPort
+	}
+	return t
+}
+
+// Session opens the right external client for the host's connection type.
+func Session(h termix.Host, credUser string, opt Options) error {
+	t := TargetFor(h, credUser)
 	switch h.ConnectionType {
 	case termix.RDP:
-		rdpUser := h.RDPUser
-		if rdpUser == "" {
-			rdpUser = user
-		}
-		port := h.Port
-		if port == 0 {
-			port = h.RDPPort
-		}
-		return OpenRDP(Target{Name: h.Name, Address: h.IP, Port: port, User: rdpUser, Domain: h.RDPDomain, IgnoreTLS: h.RDPIgnoreCert}, opt)
+		return OpenRDP(t, opt)
 	case termix.SSH, "":
-		port := h.Port
-		if port == 0 {
-			port = h.SSHPort
-		}
-		return OpenSSH(Target{Name: h.Name, Address: h.IP, Port: port, User: user}, opt)
+		return OpenSSH(t, opt)
 	}
 	return ErrUnsupported
 }

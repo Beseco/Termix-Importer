@@ -1,4 +1,4 @@
-import {MouseEvent, useCallback, useEffect, useMemo, useState} from 'react'
+import {MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
     Badge,
     Body1,
@@ -18,6 +18,7 @@ import {
     MenuItem,
     MenuList,
     MenuPopover,
+    mergeClasses,
     MessageBar,
     MessageBarBody,
     MessageBarTitle,
@@ -38,44 +39,93 @@ import {
     ArrowClockwise20Regular,
     ArrowExportUp20Regular,
     Delete20Regular,
+    Desktop16Regular,
     Desktop20Regular,
+    Dismiss12Regular,
     Edit20Regular,
     FolderArrowRight20Regular,
+    FolderProhibited20Regular,
     Globe20Regular,
+    Grid20Regular,
     Key20Regular,
     Open20Regular,
     PlugConnected20Regular,
     WindowConsole20Regular,
+    WindowNew20Regular,
 } from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, Host, parentFolder} from '../api'
-import {Card, Page} from '../components/layout'
-import FolderTree, {ALL, NONE} from '../components/FolderTree'
+import {App, CONNECTION_LABEL, errMsg, Host, parentFolder, Settings} from '../api'
+import NavTree from '../components/NavTree'
 import HostEditor from '../components/HostEditor'
+import SshTerminal from '../components/SshTerminal'
+import RdpView from '../components/RdpView'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 
 const useStyles = makeStyles({
-    split: {display: 'flex', gap: '12px', flexGrow: 1, minHeight: 0},
-    side: {width: '270px', flexShrink: 0, overflowY: 'auto', paddingTop: '4px'},
-    main: {flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column'},
-    bar: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '8px 8px 8px 12px',
-        borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
-        flexWrap: 'wrap',
+    page: {display: 'flex', height: '100%', minHeight: 0},
+    nav: {
+        flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0,
+        borderRight: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1,
     },
-    search: {width: '260px'},
-    grid: {flexGrow: 1, overflow: 'auto'},
+    navHead: {display: 'flex', alignItems: 'center', gap: '4px', padding: '8px 8px 6px 8px'},
+    navScroll: {flexGrow: 1, overflow: 'auto', minHeight: 0},
+    navFoot: {padding: '4px 12px 6px 12px', color: tokens.colorNeutralForeground3, borderTop: `1px solid ${tokens.colorNeutralStroke2}`},
+    splitter: {
+        width: '5px', marginLeft: '-3px', cursor: 'col-resize', flexShrink: 0, zIndex: 1,
+        ':hover': {backgroundColor: tokens.colorBrandStroke2},
+    },
+    work: {flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0},
+    tabs: {
+        display: 'flex', alignItems: 'stretch', gap: '2px', padding: '6px 8px 0 8px', overflowX: 'auto', flexShrink: 0,
+        borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground2,
+    },
+    tab: {
+        display: 'flex', alignItems: 'center', gap: '6px', padding: '0 6px 0 10px', height: '32px', maxWidth: '220px',
+        borderRadius: `${tokens.borderRadiusMedium} ${tokens.borderRadiusMedium} 0 0`, cursor: 'default',
+        color: tokens.colorNeutralForeground2, whiteSpace: 'nowrap', flexShrink: 0,
+        ':hover': {backgroundColor: tokens.colorSubtleBackgroundHover},
+    },
+    tabActive: {
+        backgroundColor: tokens.colorNeutralBackground1, color: tokens.colorNeutralForeground1,
+        boxShadow: `0 -2px 0 ${tokens.colorCompoundBrandStroke} inset`,
+        ':hover': {backgroundColor: tokens.colorNeutralBackground1},
+    },
+    tabLabel: {overflow: 'hidden', textOverflow: 'ellipsis'},
+    tabClose: {
+        display: 'grid', placeItems: 'center', width: '20px', height: '20px', borderRadius: tokens.borderRadiusSmall,
+        ':hover': {backgroundColor: tokens.colorSubtleBackgroundPressed},
+    },
+    dot: {width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0},
+    pane: {flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column'},
+    hidden: {display: 'none'},
+    bar: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap'},
+    search: {width: '240px'},
+    grid: {flexGrow: 1, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
     dim: {color: tokens.colorNeutralForeground3},
     empty: {padding: '48px', textAlign: 'center', color: tokens.colorNeutralForeground3},
-    tags: {display: 'flex', gap: '4px', flexWrap: 'nowrap', overflow: 'hidden', '& > *': {flexShrink: 0}},
-    status: {padding: '6px 12px', borderTop: `1px solid ${tokens.colorNeutralStroke2}`, color: tokens.colorNeutralForeground3},
+    tagList: {display: 'flex', gap: '4px', flexWrap: 'nowrap', overflow: 'hidden', '& > *': {flexShrink: 0}},
+    status: {padding: '5px 12px', borderTop: `1px solid ${tokens.colorNeutralStroke2}`, color: tokens.colorNeutralForeground3},
+    error: {margin: '8px 12px 0 12px'},
 })
 
 const typeIcon = (t: string) =>
     t === 'rdp' ? <Desktop20Regular/> : t === 'vnc' ? <Globe20Regular/> : <WindowConsole20Regular/>
+
+const STATE_COLOR: Record<string, string> = {
+    connecting: tokens.colorPaletteYellowForeground2,
+    waiting: tokens.colorPaletteYellowForeground2,
+    connected: tokens.colorPaletteGreenForeground1,
+    closed: tokens.colorNeutralForeground4,
+    error: tokens.colorPaletteRedForeground1,
+}
+
+interface Session {
+    sid: string
+    host: Host
+    kind: 'ssh' | 'rdp'
+    state: string
+    selfTest?: boolean
+}
 
 function matches(h: Host, q: string): boolean {
     if (!q) return true
@@ -83,7 +133,9 @@ function matches(h: Host, q: string): boolean {
     return q.toLowerCase().split(/\s+/).every(w => hay.includes(w))
 }
 
-export default function HostsPage() {
+let sidCounter = 0
+
+export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null }) {
     const s = useStyles()
     const notify = useNotify()
     const [hosts, setHosts] = useState<Host[]>([])
@@ -91,7 +143,21 @@ export default function HostsPage() {
     const [server, setServer] = useState('')
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
-    const [folder, setFolder] = useState(ALL)
+
+    const [navWidth, setNavWidth] = useState(() => {
+        try {
+            return Number(localStorage.getItem('termix-explorer.nav.width')) || 320
+        } catch {
+            return 320
+        }
+    })
+    const [treeFilter, setTreeFilter] = useState('')
+    const [selHost, setSelHost] = useState<number | null>(null)
+    const [selFolder, setSelFolder] = useState<string | null>(null)
+
+    const [sessions, setSessions] = useState<Session[]>([])
+    const [activeTab, setActiveTab] = useState('overview')
+
     const [query, setQuery] = useState('')
     const [typeFilter, setTypeFilter] = useState('all')
     const [selected, setSelected] = useState<Set<TableRowId>>(new Set())
@@ -100,7 +166,8 @@ export default function HostsPage() {
     const [deleting, setDeleting] = useState<number[] | null>(null)
     const [renaming, setRenaming] = useState<string | null>(null)
     const [dissolving, setDissolving] = useState<string | null>(null)
-    const [menu, setMenu] = useState<PositioningVirtualElement | null>(null)
+    const [hostMenu, setHostMenu] = useState<{ target: PositioningVirtualElement; ids: number[] } | null>(null)
+    const [folderMenu, setFolderMenu] = useState<{ target: PositioningVirtualElement; path: string } | null>(null)
 
     const load = useCallback(async () => {
         setLoading(true)
@@ -120,24 +187,87 @@ export default function HostsPage() {
 
     useEffect(() => {
         load()
-    }, [load])
+    }, [load, p.reloadToken])
 
+    // Self-test of the window embedding (TERMIX_EXPLORER_PAGE=hosts/embedtest).
+    useEffect(() => {
+        App.StartPage().then(sp => {
+            if (sp !== 'hosts/embedtest') return
+            const fake = {id: -1, name: 'Einbettungstest', ip: 'localhost', port: 0, connectionType: 'rdp'} as Host
+            setSessions([{sid: 'selftest', host: fake, kind: 'rdp', state: 'connecting', selfTest: true}])
+            setActiveTab('selftest')
+        })
+    }, [])
+
+    // TERMIX_EXPLORER_PAGE=hosts/open:<id> opens a session right after loading (for tests/shortcuts).
+    const autoOpened = useRef(false)
+    useEffect(() => {
+        if (autoOpened.current || !hosts.length) return
+        App.StartPage().then(sp => {
+            const m = /^hosts\/open:(\d+)$/.exec(sp)
+            const h = m && hosts.find(x => x.id === Number(m[1]))
+            if (h && !autoOpened.current) {
+                autoOpened.current = true
+                openSession(h)
+            }
+        })
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hosts])
+
+    const byId = useMemo(() => new Map(hosts.map(h => [h.id, h])), [hosts])
     const counts = useMemo(() => {
         const m = new Map<string, number>()
         for (const h of hosts) if (h.folder) m.set(h.folder, (m.get(h.folder) ?? 0) + 1)
         return m
     }, [hosts])
+    const allFolders = useMemo(() => [...new Set([...folders, ...counts.keys()])].sort(), [folders, counts])
+    const openHosts = useMemo(() => new Set(sessions.filter(x => x.state !== 'closed').map(x => x.host.id)), [sessions])
 
     const visible = useMemo(() => hosts.filter(h => {
-        if (folder === NONE && h.folder) return false
-        if (folder !== ALL && folder !== NONE && h.folder !== folder && !h.folder.startsWith(folder + '\\')) return false
+        if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + '\\')) return false
         if (typeFilter !== 'all' && h.connectionType !== typeFilter) return false
         return matches(h, query)
-    }), [hosts, folder, query, typeFilter])
-
-    const byId = useMemo(() => new Map(hosts.map(h => [h.id, h])), [hosts])
+    }), [hosts, selFolder, query, typeFilter])
     const selectedIds = [...selected].map(Number).filter(id => byId.has(id))
-    const allFolders = useMemo(() => [...new Set([...folders, ...counts.keys()])].sort(), [folders, counts])
+    const one = selectedIds.length === 1 ? byId.get(selectedIds[0]) ?? null : null
+
+    // ── Sessions ────────────────────────────────────────────────────
+
+    const external = !!p.settings?.externalSessions
+
+    const openSession = async (h: Host | null, forceExternal = false) => {
+        if (!h) return
+        const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : 'web'
+        if (kind === 'web' || external || forceExternal) {
+            try {
+                const how = await App.ConnectHost(h.id)
+                notify('info', `Verbinde mit ${h.name}`, how === 'web' ? 'Termix-Webterminal' : 'in eigenem Fenster')
+            } catch (e) {
+                notify('error', `Verbindung zu ${h.name} nicht möglich`, errMsg(e))
+            }
+            return
+        }
+        const sid = `s${Date.now()}-${++sidCounter}`
+        setSessions(list => [...list, {sid, host: h, kind, state: 'connecting'}])
+        setActiveTab(sid)
+    }
+
+    const closeSession = (sid: string) => {
+        setSessions(list => {
+            const i = list.findIndex(x => x.sid === sid)
+            const next = list.filter(x => x.sid !== sid)
+            if (activeTab === sid) setActiveTab(next[Math.max(0, i - 1)]?.sid ?? 'overview')
+            return next
+        })
+    }
+
+    const setSessionState = useCallback((sid: string, state: string) =>
+        setSessions(list => list.map(x => (x.sid === sid ? {...x, state} : x))), [])
+
+    // Native RDP windows sit above the web page — hide them while an overlay needs the space.
+    const overlayOpen = !!(editing || moving || deleting || renaming || dissolving || hostMenu || folderMenu)
+
+    // ── Host actions ────────────────────────────────────────────────
 
     const move = async (ids: number[], target: string) => {
         try {
@@ -146,17 +276,6 @@ export default function HostsPage() {
             await load()
         } catch (e) {
             notify('error', 'Verschieben fehlgeschlagen', errMsg(e))
-        }
-    }
-
-    const connect = async (h: Host | null) => {
-        if (!h) return
-        try {
-            const how = await App.ConnectHost(h.id)
-            const label = how === 'rdp' ? 'Remote Desktop' : how === 'web' ? 'Termix-Webterminal' : 'SSH'
-            notify('info', `Verbinde mit ${h.name}`, `${label} · ${h.ip}`)
-        } catch (e) {
-            notify('error', `Verbindung zu ${h.name} nicht möglich`, errMsg(e))
         }
     }
 
@@ -181,24 +300,53 @@ export default function HostsPage() {
         }
     }
 
+    const virtual = (e: MouseEvent): PositioningVirtualElement => {
+        e.preventDefault()
+        const {clientX: x, clientY: y} = e
+        return {getBoundingClientRect: () => DOMRect.fromRect({x, y, width: 0, height: 0})}
+    }
+
+    const menuHost = hostMenu?.ids.length === 1 ? byId.get(hostMenu.ids[0]) ?? null : null
+
+    // ── Splitter ────────────────────────────────────────────────────
+
+    const dragging = useRef(false)
+    const startDrag = (e: React.MouseEvent) => {
+        dragging.current = true
+        const x0 = e.clientX, w0 = navWidth
+        const onMove = (ev: globalThis.MouseEvent) => {
+            if (dragging.current) setNavWidth(Math.min(640, Math.max(200, w0 + ev.clientX - x0)))
+        }
+        const onUp = () => {
+            dragging.current = false
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+    }
+    useEffect(() => {
+        try {
+            localStorage.setItem('termix-explorer.nav.width', String(navWidth))
+        } catch { /* storage unavailable */
+        }
+    }, [navWidth])
+
+    // ── Overview table ──────────────────────────────────────────────
+
     const columns: TableColumnDefinition<Host>[] = useMemo(() => [
         createTableColumn<Host>({
-            columnId: 'name',
-            compare: (a, b) => a.name.localeCompare(b.name, 'de'),
+            columnId: 'name', compare: (a, b) => a.name.localeCompare(b.name, 'de', {numeric: true}),
             renderHeaderCell: () => 'Name',
-            renderCell: h => (
-                <TableCellLayout media={typeIcon(h.connectionType)} truncate>{h.name}</TableCellLayout>
-            ),
+            renderCell: h => <TableCellLayout media={typeIcon(h.connectionType)} truncate>{h.name}</TableCellLayout>,
         }),
         createTableColumn<Host>({
-            columnId: 'ip',
-            compare: (a, b) => a.ip.localeCompare(b.ip, 'de', {numeric: true}),
+            columnId: 'ip', compare: (a, b) => a.ip.localeCompare(b.ip, 'de', {numeric: true}),
             renderHeaderCell: () => 'Adresse',
             renderCell: h => <TableCellLayout truncate>{h.ip}<span className={s.dim}>:{h.port}</span></TableCellLayout>,
         }),
         createTableColumn<Host>({
-            columnId: 'type',
-            compare: (a, b) => a.connectionType.localeCompare(b.connectionType),
+            columnId: 'type', compare: (a, b) => a.connectionType.localeCompare(b.connectionType),
             renderHeaderCell: () => 'Typ',
             renderCell: h => (
                 <Badge appearance="tint" color={h.connectionType === 'rdp' ? 'brand' : 'informative'}>
@@ -207,8 +355,7 @@ export default function HostsPage() {
             ),
         }),
         createTableColumn<Host>({
-            columnId: 'user',
-            compare: (a, b) => a.username.localeCompare(b.username),
+            columnId: 'user', compare: (a, b) => a.username.localeCompare(b.username),
             renderHeaderCell: () => 'Anmeldung',
             renderCell: h => (
                 <TableCellLayout truncate media={h.authType === 'credential' ? <Key20Regular/> : undefined}>
@@ -217,16 +364,14 @@ export default function HostsPage() {
             ),
         }),
         createTableColumn<Host>({
-            columnId: 'folder',
-            compare: (a, b) => a.folder.localeCompare(b.folder, 'de'),
+            columnId: 'folder', compare: (a, b) => a.folder.localeCompare(b.folder, 'de', {numeric: true}),
             renderHeaderCell: () => 'Ordner',
             renderCell: h => <TableCellLayout truncate>{h.folder || <span className={s.dim}>—</span>}</TableCellLayout>,
         }),
         createTableColumn<Host>({
-            columnId: 'tags',
-            renderHeaderCell: () => 'Tags',
+            columnId: 'tags', renderHeaderCell: () => 'Tags',
             renderCell: h => (
-                <div className={s.tags}>
+                <div className={s.tagList}>
                     {(h.tags ?? []).slice(0, 4).map(t => <Badge key={t} appearance="outline" size="small">{t}</Badge>)}
                 </div>
             ),
@@ -234,64 +379,94 @@ export default function HostsPage() {
     ], [s])
 
     const columnSizing = {
-        name: {idealWidth: 260, minWidth: 140},
-        ip: {idealWidth: 170, minWidth: 110},
-        type: {idealWidth: 80, minWidth: 70},
-        user: {idealWidth: 150, minWidth: 90},
-        folder: {idealWidth: 240, minWidth: 100},
-        tags: {idealWidth: 220, minWidth: 80},
+        name: {idealWidth: 240, minWidth: 140}, ip: {idealWidth: 160, minWidth: 110}, type: {idealWidth: 70, minWidth: 64},
+        user: {idealWidth: 140, minWidth: 90}, folder: {idealWidth: 240, minWidth: 100}, tags: {idealWidth: 200, minWidth: 80},
     }
-
-    const onRowContext = (e: MouseEvent, h: Host) => {
-        e.preventDefault()
-        if (!selected.has(h.id)) setSelected(new Set([h.id]))
-        const {clientX: x, clientY: y} = e
-        setMenu({getBoundingClientRect: () => DOMRect.fromRect({x, y, width: 0, height: 0})})
-    }
-
-    const onDragStart = (e: React.DragEvent, h: Host) => {
-        const ids = selected.has(h.id) ? selectedIds : [h.id]
-        e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify(ids))
-        e.dataTransfer.effectAllowed = 'move'
-    }
-
-    const one = selectedIds.length === 1 ? byId.get(selectedIds[0]) ?? null : null
 
     return (
-        <Page
-            title="Hosts"
-            subtitle={server ? <>Verbunden mit {server}</> : 'Termix-Hosts verwalten'}
-            actions={<>
-                <Button icon={<Open20Regular/>} onClick={() => App.OpenTermix()}>Termix öffnen</Button>
-                <Button appearance="primary" icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>}
-                        onClick={load} disabled={loading}>Aktualisieren</Button>
-            </>}
-        >
-            {error && (
-                <MessageBar intent="error">
-                    <MessageBarBody>
-                        <MessageBarTitle>Hosts konnten nicht geladen werden</MessageBarTitle>
-                        {error}
-                    </MessageBarBody>
-                </MessageBar>
-            )}
-            <div className={s.split}>
-                <Card className={s.side}>
-                    <FolderTree
-                        folders={folders}
-                        counts={counts}
-                        total={hosts.length}
-                        unfiled={hosts.filter(h => !h.folder).length}
-                        selected={folder}
-                        onSelect={setFolder}
+        <div className={s.page}>
+            {/* ── Navigation ─────────────────────────────────────── */}
+            <aside className={s.nav} style={{width: navWidth}}>
+                <div className={s.navHead}>
+                    <SearchBox size="small" style={{flexGrow: 1, minWidth: 0}} placeholder="Hosts suchen"
+                               value={treeFilter} onChange={(_, d) => setTreeFilter(d.value)}/>
+                    <Tooltip content="Aktualisieren" relationship="label">
+                        <Button size="small" appearance="subtle" onClick={load} disabled={loading}
+                                icon={loading ? <Spinner size="extra-tiny"/> : <ArrowClockwise20Regular/>}/>
+                    </Tooltip>
+                    <Tooltip content="Termix im Browser öffnen" relationship="label">
+                        <Button size="small" appearance="subtle" icon={<Open20Regular/>} onClick={() => App.OpenTermix()}/>
+                    </Tooltip>
+                </div>
+                <div className={s.navScroll}>
+                    <NavTree
+                        hosts={hosts}
+                        folders={allFolders}
+                        filter={treeFilter}
+                        selectedHost={selHost}
+                        selectedFolder={selFolder}
+                        openHosts={openHosts}
+                        onSelectHost={h => {
+                            setSelHost(h.id)
+                            setSelFolder(null)
+                            setSelected(new Set([h.id]))
+                        }}
+                        onSelectFolder={f => {
+                            setSelFolder(f)
+                            setSelHost(null)
+                            setActiveTab('overview')
+                        }}
+                        onOpenHost={h => openSession(h)}
+                        onHostMenu={(e, h) => setHostMenu({target: virtual(e), ids: [h.id]})}
+                        onFolderMenu={(e, f) => setFolderMenu({target: virtual(e), path: f})}
                         onDropHosts={(f, ids) => move(ids, f)}
-                        onRename={setRenaming}
-                        onDissolve={setDissolving}
                     />
-                </Card>
-                <Card className={s.main}>
+                </div>
+                <Caption1 className={s.navFoot}>
+                    {hosts.length} Hosts{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}
+                </Caption1>
+            </aside>
+            <div className={s.splitter} onMouseDown={startDrag}/>
+
+            {/* ── Workspace ──────────────────────────────────────── */}
+            <section className={s.work}>
+                <div className={s.tabs} role="tablist">
+                    <div role="tab" aria-selected={activeTab === 'overview'}
+                         className={mergeClasses(s.tab, activeTab === 'overview' && s.tabActive)}
+                         onClick={() => setActiveTab('overview')}>
+                        <Grid20Regular/>
+                        <span className={s.tabLabel}>{selFolder ? selFolder.split('\\').pop() : 'Übersicht'}</span>
+                    </div>
+                    {sessions.map(x => (
+                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={`${x.host.name} — ${x.host.ip}`}
+                             className={mergeClasses(s.tab, activeTab === x.sid && s.tabActive)}
+                             onClick={() => setActiveTab(x.sid)}
+                             onMouseDown={e => {
+                                 if (e.button === 1) {
+                                     e.preventDefault()
+                                     closeSession(x.sid)
+                                 }
+                             }}>
+                            <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
+                            {x.kind === 'rdp' ? <Desktop16Regular/> : <WindowConsole20Regular style={{fontSize: 16}}/>}
+                            <span className={s.tabLabel}>{x.host.name}</span>
+                            <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
+                                e.stopPropagation()
+                                closeSession(x.sid)
+                            }}><Dismiss12Regular/></span>
+                        </div>
+                    ))}
+                </div>
+
+                {/* Overview */}
+                <div className={mergeClasses(s.pane, activeTab !== 'overview' && s.hidden)}>
+                    {error && (
+                        <MessageBar intent="error" className={s.error}>
+                            <MessageBarBody><MessageBarTitle>Hosts konnten nicht geladen werden</MessageBarTitle>{error}</MessageBarBody>
+                        </MessageBar>
+                    )}
                     <div className={s.bar}>
-                        <SearchBox className={s.search} placeholder="Suchen (Name, IP, Tag …)" value={query}
+                        <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
                                    onChange={(_, d) => setQuery(d.value)}/>
                         <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
                                   selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
@@ -300,18 +475,17 @@ export default function HostsPage() {
                         </Dropdown>
                         <ToolbarDivider/>
                         <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
-                                onClick={() => connect(one)}>Verbinden</Button>
+                                onClick={() => openSession(one)}>Verbinden</Button>
                         <Toolbar size="small">
+                            <Tooltip content="In eigenem Fenster verbinden" relationship="label">
+                                <ToolbarButton icon={<WindowNew20Regular/>} disabled={!one} onClick={() => openSession(one, true)}/>
+                            </Tooltip>
                             <Tooltip content="Bearbeiten (F2)" relationship="label">
                                 <ToolbarButton icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}/>
                             </Tooltip>
-                            <Tooltip content="In Ordner verschieben (oder auf einen Ordner ziehen)" relationship="label">
+                            <Tooltip content="In Ordner verschieben (oder im Baum auf einen Ordner ziehen)" relationship="label">
                                 <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length}
                                                onClick={() => setMoving(selectedIds)}/>
-                            </Tooltip>
-                            <Tooltip content="Im Termix-Webterminal öffnen" relationship="label">
-                                <ToolbarButton icon={<Open20Regular/>} disabled={!one}
-                                               onClick={() => one && App.OpenInTermix(one.id)}/>
                             </Tooltip>
                             <Tooltip content="Exportieren (Auswahl oder alle sichtbaren)" relationship="label">
                                 <ToolbarButton icon={<ArrowExportUp20Regular/>} onClick={exportHosts}/>
@@ -328,18 +502,10 @@ export default function HostsPage() {
                                 <Body1>{hosts.length ? 'Keine Hosts für diesen Filter.' : 'Noch keine Hosts geladen.'}</Body1>
                             </div>
                         ) : (
-                            <DataGrid
-                                items={visible}
-                                columns={columns}
-                                sortable
-                                resizableColumns
-                                columnSizingOptions={columnSizing}
-                                selectionMode="multiselect"
-                                selectedItems={selected}
-                                onSelectionChange={(_, d) => setSelected(d.selectedItems)}
-                                getRowId={(h: Host) => h.id}
-                                size="small"
-                            >
+                            <DataGrid items={visible} columns={columns} sortable resizableColumns columnSizingOptions={columnSizing}
+                                      selectionMode="multiselect" selectedItems={selected}
+                                      onSelectionChange={(_, d) => setSelected(d.selectedItems)}
+                                      getRowId={(h: Host) => h.id} size="small">
                                 <DataGridHeader style={{position: 'sticky', top: 0, zIndex: 1, background: tokens.colorNeutralBackground1}}>
                                     <DataGridRow selectionCell={{checkboxIndicator: {'aria-label': 'Alle auswählen'}}}>
                                         {({renderHeaderCell}) => <DataGridHeaderCell>{renderHeaderCell()}</DataGridHeaderCell>}
@@ -351,13 +517,21 @@ export default function HostsPage() {
                                             key={rowId}
                                             selectionCell={{checkboxIndicator: {'aria-label': 'Auswählen'}}}
                                             draggable
-                                            onDragStart={(e: React.DragEvent) => onDragStart(e, item)}
-                                            onDoubleClick={() => connect(item)}
+                                            onDragStart={(e: React.DragEvent) => {
+                                                const ids = selected.has(item.id) ? selectedIds : [item.id]
+                                                e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify(ids))
+                                                e.dataTransfer.effectAllowed = 'move'
+                                            }}
+                                            onDoubleClick={() => openSession(item)}
                                             onKeyDown={(e: React.KeyboardEvent) => {
-                                                if (e.key === 'Enter') connect(item)
+                                                if (e.key === 'Enter') openSession(item)
                                                 if (e.key === 'F2') setEditing(item)
                                             }}
-                                            onContextMenu={(e: MouseEvent) => onRowContext(e, item)}
+                                            onContextMenu={(e: MouseEvent) => {
+                                                const ids = selected.has(item.id) ? selectedIds : [item.id]
+                                                if (!selected.has(item.id)) setSelected(new Set([item.id]))
+                                                setHostMenu({target: virtual(e), ids})
+                                            }}
                                         >
                                             {({renderCell}) => <DataGridCell>{renderCell(item)}</DataGridCell>}
                                         </DataGridRow>
@@ -367,29 +541,53 @@ export default function HostsPage() {
                         )}
                     </div>
                     <Caption1 className={s.status}>
-                        {visible.length} von {hosts.length} Hosts
+                        {visible.length} von {hosts.length} Hosts{selFolder ? ` in ${selFolder}` : ''}
                         {selectedIds.length > 0 && ` · ${selectedIds.length} ausgewählt`}
                     </Caption1>
-                </Card>
-            </div>
+                </div>
 
-            <Menu open={!!menu} onOpenChange={(_, d) => !d.open && setMenu(null)} positioning={{target: menu ?? undefined}}>
+                {/* Sessions stay mounted while hidden so connections survive tab and page switches. */}
+                {sessions.map(x => (
+                    <div key={x.sid} className={mergeClasses(s.pane, activeTab !== x.sid && s.hidden)}>
+                        {x.kind === 'ssh'
+                            ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                           onState={st => setSessionState(x.sid, st)}/>
+                            : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest}
+                                       visible={p.active && activeTab === x.sid && !overlayOpen}
+                                       onState={st => setSessionState(x.sid, st)}/>}
+                    </div>
+                ))}
+            </section>
+
+            {/* ── Menus & dialogs ────────────────────────────────── */}
+            <Menu open={!!hostMenu} onOpenChange={(_, d) => !d.open && setHostMenu(null)}
+                  positioning={{target: hostMenu?.target}}>
                 <MenuPopover>
                     <MenuList>
-                        <MenuItem icon={<PlugConnected20Regular/>} disabled={!one} onClick={() => connect(one)}>
-                            <b>Verbinden</b> ({one ? (one.connectionType === 'rdp' ? 'Remote Desktop' : one.connectionType === 'ssh' ? 'SSH' : 'Web') : ''})
+                        <MenuItem icon={<PlugConnected20Regular/>} disabled={!menuHost} onClick={() => openSession(menuHost)}>
+                            <b>Verbinden</b>
                         </MenuItem>
-                        <MenuItem icon={<Open20Regular/>} disabled={!one} onClick={() => one && App.OpenInTermix(one.id)}>
+                        <MenuItem icon={<WindowNew20Regular/>} disabled={!menuHost || menuHost.connectionType === 'vnc'}
+                                  onClick={() => openSession(menuHost, true)}>In eigenem Fenster verbinden</MenuItem>
+                        <MenuItem icon={<Open20Regular/>} disabled={!menuHost} onClick={() => menuHost && App.OpenInTermix(menuHost.id)}>
                             Im Termix-Webterminal öffnen
                         </MenuItem>
                         <MenuDivider/>
-                        <MenuItem icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}>Bearbeiten…</MenuItem>
-                        <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(selectedIds)}>
-                            Verschieben…
-                        </MenuItem>
+                        <MenuItem icon={<Edit20Regular/>} disabled={!menuHost} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
+                        <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
                         <MenuDivider/>
-                        <MenuItem icon={<Delete20Regular/>} onClick={() => setDeleting(selectedIds)}>
-                            Löschen…
+                        <MenuItem icon={<Delete20Regular/>} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
+                    </MenuList>
+                </MenuPopover>
+            </Menu>
+
+            <Menu open={!!folderMenu} onOpenChange={(_, d) => !d.open && setFolderMenu(null)}
+                  positioning={{target: folderMenu?.target}}>
+                <MenuPopover>
+                    <MenuList>
+                        <MenuItem icon={<Edit20Regular/>} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
+                        <MenuItem icon={<FolderProhibited20Regular/>} onClick={() => setDissolving(folderMenu?.path ?? null)}>
+                            Ordner auflösen…
                         </MenuItem>
                     </MenuList>
                 </MenuPopover>
@@ -397,66 +595,43 @@ export default function HostsPage() {
 
             <HostEditor host={editing} folders={allFolders} onClose={() => setEditing(null)} onSaved={load}/>
 
-            <PromptDialog
-                open={!!moving}
-                title={`${moving?.length ?? 0} Host(s) verschieben`}
-                label="Zielordner"
-                hint="Leer lassen, um die Hosts aus ihrem Ordner zu nehmen. Neue Ordner werden automatisch angelegt."
-                initial={folder !== ALL && folder !== NONE ? folder : ''}
-                folders={allFolders}
-                confirmLabel="Verschieben"
-                onConfirm={v => move(moving ?? [], v)}
-                onClose={() => setMoving(null)}
-            />
+            <PromptDialog open={!!moving} title={`${moving?.length ?? 0} Host(s) verschieben`} label="Zielordner"
+                          hint="Leer lassen, um die Hosts aus ihrem Ordner zu nehmen. Neue Ordner werden automatisch angelegt."
+                          initial={selFolder ?? ''} folders={allFolders} confirmLabel="Verschieben"
+                          onConfirm={v => move(moving ?? [], v)} onClose={() => setMoving(null)}/>
 
-            <ConfirmDialog
-                open={!!deleting}
-                title="Hosts löschen?"
-                confirmLabel="Endgültig löschen"
-                danger
-                onConfirm={() => remove(deleting ?? [])}
-                onClose={() => setDeleting(null)}
-            >
+            <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
+                           onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>
                 {deleting?.length === 1
                     ? <>„{byId.get(deleting[0])?.name}“ wird aus Termix gelöscht.</>
                     : <>{deleting?.length} Hosts werden aus Termix gelöscht.</>}
                 {' '}Das lässt sich nicht rückgängig machen.
             </ConfirmDialog>
 
-            <PromptDialog
-                open={!!renaming}
-                title="Ordner umbenennen"
-                label="Neuer Name"
-                hint="Unterordner werden mit umbenannt."
-                initial={renaming ?? ''}
-                confirmLabel="Umbenennen"
-                onConfirm={async v => {
-                    try {
-                        await App.RenameFolder(renaming ?? '', v)
-                        notify('success', 'Ordner umbenannt', `${renaming} → ${v}`)
-                        if (folder === renaming) setFolder(v)
-                        await load()
-                    } catch (e) {
-                        notify('error', 'Umbenennen fehlgeschlagen', errMsg(e))
-                    }
-                }}
-                onClose={() => setRenaming(null)}
-            />
+            <PromptDialog open={!!renaming} title="Ordner umbenennen" label="Neuer Name" hint="Unterordner werden mit umbenannt."
+                          initial={renaming ?? ''} confirmLabel="Umbenennen"
+                          onConfirm={async v => {
+                              try {
+                                  await App.RenameFolder(renaming ?? '', v)
+                                  notify('success', 'Ordner umbenannt', `${renaming} → ${v}`)
+                                  if (selFolder === renaming) setSelFolder(v)
+                                  await load()
+                              } catch (e) {
+                                  notify('error', 'Umbenennen fehlgeschlagen', errMsg(e))
+                              }
+                          }}
+                          onClose={() => setRenaming(null)}/>
 
-            <ConfirmDialog
-                open={!!dissolving}
-                title="Ordner auflösen?"
-                confirmLabel="Auflösen"
-                onConfirm={() => {
-                    const ids = hosts.filter(h => h.folder === dissolving).map(h => h.id)
-                    return ids.length ? move(ids, parentFolder(dissolving ?? '')) : load()
-                }}
-                onClose={() => setDissolving(null)}
-            >
+            <ConfirmDialog open={!!dissolving} title="Ordner auflösen?" confirmLabel="Auflösen"
+                           onConfirm={() => {
+                               const ids = hosts.filter(h => h.folder === dissolving).map(h => h.id)
+                               return ids.length ? move(ids, parentFolder(dissolving ?? '')) : load()
+                           }}
+                           onClose={() => setDissolving(null)}>
                 Die {hosts.filter(h => h.folder === dissolving).length} Host(s) direkt in „{dissolving}“ werden
                 {parentFolder(dissolving ?? '') ? ` nach „${parentFolder(dissolving ?? '')}“` : ' aus dem Ordner'} verschoben.
                 Unterordner bleiben erhalten.
             </ConfirmDialog>
-        </Page>
+        </div>
     )
 }

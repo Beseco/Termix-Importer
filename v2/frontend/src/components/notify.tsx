@@ -20,7 +20,7 @@ export function NotifyProvider({children}: { children: ReactNode }) {
     return (
         <Ctx.Provider value={notify}>
             {children}
-            <Toaster toasterId={toasterId} position="bottom-end"/>
+            <Toaster toasterId={toasterId} position="bottom-start"/>
         </Ctx.Provider>
     )
 }

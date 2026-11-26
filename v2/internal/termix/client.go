@@ -236,6 +236,26 @@ func (c *Client) ListCredentials() ([]Credential, error) {
 	return out, nil
 }
 
+// CredentialSecret is GET /credentials/:id — Termix returns the password
+// to the credential's owner (private keys are never returned).
+type CredentialSecret struct {
+	Credential
+	Password string `json:"-"`
+	HasKey   bool   `json:"-"`
+}
+
+func (c *Client) CredentialSecret(id int) (CredentialSecret, error) {
+	var m map[string]any
+	if err := c.do("GET", fmt.Sprintf("/credentials/%d", id), nil, &m); err != nil {
+		return CredentialSecret{}, err
+	}
+	return CredentialSecret{
+		Credential: Credential{ID: asInt(m["id"]), Name: asString(m["name"]), Username: asString(m["username"])},
+		Password:   asString(m["password"]),
+		HasKey:     asBool(m["hasKey"]),
+	}, nil
+}
+
 type Role struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`

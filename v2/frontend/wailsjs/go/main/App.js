@@ -22,6 +22,10 @@ export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
 
+export function EmbedSelfTest(arg1) {
+  return window['go']['main']['App']['EmbedSelfTest'](arg1);
+}
+
 export function ExportHosts(arg1) {
   return window['go']['main']['App']['ExportHosts'](arg1);
 }
@@ -70,12 +74,44 @@ export function PreviewSync(arg1) {
   return window['go']['main']['App']['PreviewSync'](arg1);
 }
 
+export function RDPBounds(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['RDPBounds'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function RDPClose(arg1) {
+  return window['go']['main']['App']['RDPClose'](arg1);
+}
+
+export function RDPFocus(arg1) {
+  return window['go']['main']['App']['RDPFocus'](arg1);
+}
+
+export function RDPOpen(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RDPOpen'](arg1, arg2, arg3, arg4);
+}
+
 export function RenameFolder(arg1, arg2) {
   return window['go']['main']['App']['RenameFolder'](arg1, arg2);
 }
 
 export function RunSync(arg1, arg2, arg3) {
   return window['go']['main']['App']['RunSync'](arg1, arg2, arg3);
+}
+
+export function SSHClose(arg1) {
+  return window['go']['main']['App']['SSHClose'](arg1);
+}
+
+export function SSHOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['SSHOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+}
+
+export function SSHResize(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SSHResize'](arg1, arg2, arg3);
+}
+
+export function SSHWrite(arg1, arg2) {
+  return window['go']['main']['App']['SSHWrite'](arg1, arg2);
 }
 
 export function SaveHost(arg1) {
@@ -88,6 +124,10 @@ export function SaveProfile(arg1) {
 
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
+}
+
+export function SessionKind(arg1) {
+  return window['go']['main']['App']['SessionKind'](arg1);
 }
 
 export function SourceTypes() {

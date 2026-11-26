@@ -15,6 +15,8 @@ export function DeleteHosts(arg1:Array<number>):Promise<number>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
+export function EmbedSelfTest(arg1:string):Promise<void>;
+
 export function ExportHosts(arg1:Array<number>):Promise<string>;
 
 export function GetHistory():Promise<Array<store.RunRecord>>;
@@ -39,15 +41,33 @@ export function PickFile(arg1:string,arg2:string):Promise<string>;
 
 export function PreviewSync(arg1:string):Promise<engine.Plan>;
 
+export function RDPBounds(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:boolean):Promise<void>;
+
+export function RDPClose(arg1:string):Promise<void>;
+
+export function RDPFocus(arg1:string):Promise<void>;
+
+export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number):Promise<void>;
+
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
 
 export function RunSync(arg1:string,arg2:boolean,arg3:Array<string>):Promise<store.RunRecord>;
+
+export function SSHClose(arg1:string):Promise<void>;
+
+export function SSHOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.SSHResult>;
+
+export function SSHResize(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function SSHWrite(arg1:string,arg2:string):Promise<void>;
 
 export function SaveHost(arg1:termix.Host):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
 
 export function SaveSettings(arg1:store.Settings):Promise<void>;
+
+export function SessionKind(arg1:number):Promise<string>;
 
 export function SourceTypes():Promise<Array<main.SourceType>>;
 
