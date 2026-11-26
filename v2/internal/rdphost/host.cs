@@ -1,0 +1,219 @@
+// TermixRdpHost — hosts the Windows Remote Desktop ActiveX control for
+// Termix Explorer. Unlike mstsc it can be given the password directly
+// (ClearTextPassword), which also works with Credential Guard, where saved
+// Windows credentials are refused.
+//
+// Usage: TermixRdpHost.exe server=<host> [port=3389] [user=] [domain=]
+//        [width=] [height=] [scale=100] [title=] [window=1] [selftest=1]
+// The password is read from the first line of stdin (never the command line).
+// Exit code 0 = normal disconnect; a failure reason is written to stderr.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+class RdpAx : AxHost
+{
+    public RdpAx(string clsid) : base(clsid) { }
+    public object Ocx { get { return GetOcx(); } }
+}
+
+static class Program
+{
+    // Newest first: MsTscAx.MsTscAx.13 … .9 (Windows 10/11).
+    static readonly string[] Clsids = {
+        "3F859AA3-C2D4-4FAA-B0E4-FD0C9C4E5E3A", "1DF7C823-B2D4-4B54-975A-F2AC5D7CF8B8",
+        "A0C63C30-F08D-4AB4-907C-34905D770C7D", "8B918B82-7985-4C24-89DF-C33AD2BBFBCD",
+        "A3BC03A0-041D-42E3-AD22-882B7865C9C5",
+    };
+
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
+
+    static object Get(object o, string n) { return o.GetType().InvokeMember(n, BindingFlags.GetProperty, null, o, null); }
+    static void Set(object o, string n, object v) { o.GetType().InvokeMember(n, BindingFlags.SetProperty, null, o, new object[] { v }); }
+    static object Call(object o, string n, params object[] a) { return o.GetType().InvokeMember(n, BindingFlags.InvokeMethod, null, o, a); }
+    static bool TrySet(object o, string n, object v) { try { Set(o, n, v); return true; } catch { return false; } }
+
+    static Dictionary<string, string> Parse(string[] args)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in args)
+        {
+            int i = a.IndexOf('=');
+            if (i > 0) d[a.Substring(0, i)] = a.Substring(i + 1);
+        }
+        return d;
+    }
+
+    static int Int(Dictionary<string, string> d, string k, int def)
+    {
+        string v; int n;
+        return d.TryGetValue(k, out v) && int.TryParse(v, out n) ? n : def;
+    }
+
+    static string Str(Dictionary<string, string> d, string k)
+    {
+        string v;
+        return d.TryGetValue(k, out v) ? v : "";
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } // per-monitor v2
+        // UTF-8 on the pipes (a GUI exe has no console code page to rely on).
+        var utf8 = new System.Text.UTF8Encoding(false);
+        Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
+        Console.SetError(new System.IO.StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true });
+        var o = Parse(args);
+        string password = "";
+        try { password = Console.In.ReadLine() ?? ""; } catch { }
+
+        Application.EnableVisualStyles();
+        bool window = Str(o, "window") == "1";
+        int width = Int(o, "width", 1280), height = Int(o, "height", 800), scale = Int(o, "scale", 100);
+        var form = new Form
+        {
+            Text = Str(o, "title") != "" ? Str(o, "title") : Str(o, "server"),
+            FormBorderStyle = window ? FormBorderStyle.Sizable : FormBorderStyle.None,
+            ShowInTaskbar = window,
+            StartPosition = window ? FormStartPosition.CenterScreen : FormStartPosition.Manual,
+            Size = new Size(Math.Max(width, 200), Math.Max(height, 200)),
+            BackColor = Color.Black,
+        };
+        if (!window) form.Location = new Point(-32000, -32000); // moved into the tab by the explorer
+
+        // The control needs a live container window before it can be created.
+        var unused = form.Handle;
+        RdpAx ax = null;
+        object ocx = null;
+        string lastError = "";
+        foreach (var id in Clsids)
+        {
+            RdpAx a = null;
+            try
+            {
+                a = new RdpAx(id) { Dock = DockStyle.Fill };
+                ((System.ComponentModel.ISupportInitialize)a).BeginInit();
+                form.Controls.Add(a);
+                ((System.ComponentModel.ISupportInitialize)a).EndInit();
+                a.CreateControl();
+                ocx = a.Ocx;
+                if (ocx != null) { ax = a; break; }
+                lastError = id + ": kein Objekt";
+            }
+            catch (Exception ex) { lastError = id + ": " + ex.Message; }
+            if (a != null) { form.Controls.Remove(a); a.Dispose(); }
+        }
+        if (ocx == null)
+        {
+            Console.Error.WriteLine("Remote-Desktop-Steuerelement nicht verfügbar (" + lastError + ")");
+            return 2;
+        }
+        if (Str(o, "selftest") == "1")
+        {
+            object adv0 = null;
+            try { adv0 = Get(ocx, "AdvancedSettings9"); } catch { }
+            Console.Out.WriteLine("control ok; ClearTextPassword settable: " + (adv0 != null && TrySet(adv0, "ClearTextPassword", "x")));
+            return 0;
+        }
+
+        try
+        {
+            Set(ocx, "Server", Str(o, "server"));
+            if (Str(o, "user") != "") Set(ocx, "UserName", Str(o, "user"));
+            if (Str(o, "domain") != "") Set(ocx, "Domain", Str(o, "domain"));
+            TrySet(ocx, "DesktopWidth", Math.Max(width, 200));
+            TrySet(ocx, "DesktopHeight", Math.Max(height, 200));
+            TrySet(ocx, "ColorDepth", 32);
+
+            object adv = null;
+            foreach (var n in new[] { "AdvancedSettings9", "AdvancedSettings8", "AdvancedSettings7", "AdvancedSettings2" })
+            {
+                try { adv = Get(ocx, n); if (adv != null) break; } catch { }
+            }
+            if (adv != null)
+            {
+                TrySet(adv, "RDPPort", Int(o, "port", 3389));
+                if (password != "") TrySet(adv, "ClearTextPassword", password);
+                TrySet(adv, "EnableCredSspSupport", true);
+                TrySet(adv, "AuthenticationLevel", 2);       // warn on certificate problems
+                TrySet(adv, "RedirectClipboard", true);
+                TrySet(adv, "EnableAutoReconnect", true);
+                TrySet(adv, "SmartSizing", false);
+                TrySet(adv, "ContainerHandledFullScreen", 1);
+                TrySet(adv, "DisplayConnectionBar", false);
+            }
+            password = null;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Konfiguration fehlgeschlagen: " + ex.Message);
+            return 3;
+        }
+
+        // The session follows the window size (debounced), once connected.
+        bool connected = false;
+        var resize = new Timer { Interval = 400 };
+        resize.Tick += (s, e) =>
+        {
+            resize.Stop();
+            if (!connected) return;
+            try
+            {
+                Call(ocx, "UpdateSessionDisplaySettings", (uint)ax.Width, (uint)ax.Height,
+                    (uint)0, (uint)0, (uint)0, (uint)scale, (uint)100);
+            }
+            catch { }
+        };
+        form.Resize += (s, e) => { resize.Stop(); resize.Start(); };
+
+        // No interop assembly for events: watch the connection state instead.
+        var poll = new Timer { Interval = 500 };
+        var started = DateTime.Now;
+        IntPtr me = form.Handle, host = IntPtr.Zero;
+        poll.Tick += (s, e) =>
+        {
+            // Embedded: end together with the explorer window (also after a crash).
+            if (!window)
+            {
+                if (!IsWindow(me)) { Application.Exit(); return; }
+                IntPtr p = GetParent(me);
+                if (p != IntPtr.Zero) host = p;
+                if (host != IntPtr.Zero && (p == IntPtr.Zero || !IsWindow(host))) { form.Close(); return; }
+            }
+            int st = 0;
+            try { st = Convert.ToInt32(Get(ocx, "Connected")); } catch { }
+            if (st == 1 && !connected) { connected = true; resize.Start(); }
+            if (st == 0 && (connected || (DateTime.Now - started).TotalSeconds > 3))
+            {
+                poll.Stop();
+                if (!connected)
+                {
+                    int ext = 0;
+                    try { ext = Convert.ToInt32(Get(ocx, "ExtendedDisconnectReason")); } catch { }
+                    Console.Error.WriteLine("Verbindung nicht möglich" + (ext != 0 ? " (Code " + ext + ")" : ""));
+                    Environment.ExitCode = 1;
+                }
+                form.Close();
+            }
+        };
+
+        form.Shown += (s, e) =>
+        {
+            // Tell the explorer which window to embed (it is owned by a hidden
+            // WinForms window and therefore not findable by enumeration).
+            if (!window) { Console.Out.WriteLine("hwnd=" + form.Handle.ToInt64()); Console.Out.Flush(); }
+            try { Call(ocx, "Connect"); }
+            catch (Exception ex) { Console.Error.WriteLine("Verbinden fehlgeschlagen: " + ex.Message); Environment.ExitCode = 4; form.Close(); return; }
+            poll.Start();
+        };
+        Application.Run(form);
+        return Environment.ExitCode;
+    }
+}

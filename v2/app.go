@@ -21,7 +21,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.3.2"
+const Version = "2.4.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -255,13 +255,13 @@ func (a *App) ConnectHost(id int) (string, error) {
 		return "", err
 	}
 	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
-	lg := a.login(h)
-	if h.ConnectionType == termix.RDP && lg.Password != "" {
-		if t := connect.TargetFor(h, lg); t.User != "" {
-			provideRDPPassword(t, lg.Password)
+	if h.ConnectionType == termix.RDP {
+		// Own window via the RDP helper: it can take the password from Termix.
+		if err := a.openRDPWindow(h); err == nil {
+			return termix.RDP, nil
 		}
 	}
-	err = connect.Session(h, lg, opt)
+	err = connect.Session(h, a.login(h), opt)
 	if errors.Is(err, connect.ErrUnsupported) {
 		return "web", a.OpenInTermix(id)
 	}

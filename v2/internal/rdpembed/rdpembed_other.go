@@ -15,7 +15,15 @@ func NewManager(parent func() uintptr) *Manager { return &Manager{Parent: parent
 
 func FindWindow(uint32, string) uintptr { return 0 }
 
-func (m *Manager) Start(string, []string, func(), func(error)) error {
+type Spec struct {
+	Exe            string
+	Args           []string
+	Stdin          string
+	Class          string
+	HandleOnStdout bool
+}
+
+func (m *Manager) Start(string, Spec, func(), func(string)) error {
 	return errors.New("eingebettetes RDP gibt es nur unter Windows")
 }
 func (m *Manager) SetBounds(string, Rect, bool)              {}

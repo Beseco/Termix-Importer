@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/danieljoos/wincred"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/rdpembed"
+	"termix-explorer/internal/rdphost"
 	"termix-explorer/internal/sshterm"
 	"termix-explorer/internal/termix"
 )
@@ -164,55 +164,56 @@ func (a *App) SSHClose(sid string) {
 
 // ── RDP ───────────────────────────────────────────────────────────
 
-// RDPOpen starts mstsc for host id and embeds it into the tab area once the
-// session window appears. width/height are the tab area in physical pixels.
-func (a *App) RDPOpen(sid string, id int, width, height int) error {
+// rdpOptions builds the helper options for a host (address by DNS name).
+func (a *App) rdpOptions(h termix.Host) (rdphost.Options, string, error) {
+	lg := a.login(h)
+	t := connect.TargetFor(h, lg)
+	if t.Address == "" {
+		return rdphost.Options{}, "", errors.New("Host hat keine Adresse")
+	}
+	return rdphost.Options{Server: t.Address, Port: t.Port, User: t.User, Domain: t.Domain, Title: h.Name}, lg.Password, nil
+}
+
+// RDPOpen starts a Remote Desktop session for host id and embeds it into the
+// tab area. width/height are the tab area in physical pixels, scale the
+// display scaling in percent. The password goes to the helper via stdin.
+func (a *App) RDPOpen(sid string, id int, width, height, scale int) error {
 	h, err := a.cached(id)
 	if err != nil {
 		return err
 	}
-	lg := a.login(h)
-	t := connect.TargetFor(h, lg)
-	if t.Address == "" {
-		return errors.New("Host hat keine Adresse")
+	o, password, err := a.rdpOptions(h)
+	if err != nil {
+		return err
 	}
-	connect.PrepareRDP(t)
-	if lg.Password != "" && t.User != "" {
-		provideRDPPassword(t, lg.Password)
+	o.Width, o.Height, o.Scale = width, height, scale
+	exe, err := rdphost.Path()
+	if err != nil {
+		return err
 	}
-	return a.sess.rdp.Start(sid, connect.RDPArgs(t, connect.RDPOptions{Width: width, Height: height}),
+	return a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
 		func() { runtime.EventsEmit(a.ctx, "rdp:attached", sid) },
-		func(err error) {
-			msg := ""
-			if err != nil && !strings.Contains(err.Error(), "exit status") {
-				msg = err.Error()
-			}
-			runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg)
-		})
+		func(msg string) { runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg) })
 }
 
-// provideRDPPassword hands the Termix credential to mstsc via a temporary
-// TERMSRV entry in the Windows credential store. An entry the user saved
-// himself is never touched; ours is removed again after a minute.
-func provideRDPPassword(t connect.Target, password string) {
-	target := "TERMSRV/" + connect.RDPServer(t)
-	if _, err := wincred.GetDomainPassword(target); err == nil {
-		return
+// openRDPWindow starts a session in its own window (also with the password).
+func (a *App) openRDPWindow(h termix.Host) error {
+	o, password, err := a.rdpOptions(h)
+	if err != nil {
+		return err
 	}
-	user := connect.RDPUser(t)
-	c := wincred.NewDomainPassword(target)
-	c.UserName = user
-	c.SetPassword(password)
-	c.Persist = wincred.PersistSession
-	if c.Write() != nil {
-		return
+	o.Window = true
+	exe, err := rdphost.Path()
+	if err != nil {
+		return err
 	}
-	go func() {
-		time.Sleep(60 * time.Second)
-		if d, err := wincred.GetDomainPassword(target); err == nil && d.UserName == user {
-			_ = d.Delete()
-		}
-	}()
+	cmd := exec.Command(exe, rdphost.Args(o)...)
+	cmd.Stdin = strings.NewReader(password + "\n")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait() //nolint:errcheck
+	return nil
 }
 
 // RDPBounds positions the embedded window (physical pixels, client area).

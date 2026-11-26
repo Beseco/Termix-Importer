@@ -6,8 +6,13 @@
 package rdpembed
 
 import (
+	"bufio"
+	"bytes"
 	"fmt"
+	"io"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -141,18 +146,44 @@ func NewManager(parent func() uintptr) *Manager {
 	return &Manager{Parent: parent, sessions: map[string]*session{}}
 }
 
-// Start launches mstsc with args and embeds its session window as soon as
-// it appears (credential prompts stay normal dialogs). attached is called
-// once embedded, ended when mstsc exits.
-func (m *Manager) Start(id string, args []string, attached func(), ended func(err error)) error {
+// Spec describes the program whose window is embedded.
+type Spec struct {
+	Exe   string
+	Args  []string
+	Stdin string // handed over on stdin (e.g. a password), never on the command line
+	Class string // window class to embed; "" = the program's main window
+	// HandleOnStdout: the program prints "hwnd=<handle>" — embed that window.
+	HandleOnStdout bool
+}
+
+// Start launches the program and embeds its window as soon as it appears
+// (credential or certificate prompts stay normal dialogs). attached is called
+// once embedded, ended when the program exits — with its error output.
+func (m *Manager) Start(id string, spec Spec, attached func(), ended func(msg string)) error {
 	parent := m.Parent()
 	if parent == 0 {
 		return fmt.Errorf("Hauptfenster nicht gefunden")
 	}
-	cmd := exec.Command("mstsc.exe", args...)
+	cmd := exec.Command(spec.Exe, spec.Args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	var stdout io.ReadCloser
+	if spec.HandleOnStdout {
+		if stdout, err = cmd.StdoutPipe(); err != nil {
+			return err
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	go func() {
+		_, _ = stdin.Write([]byte(spec.Stdin + "\n"))
+		stdin.Close()
+	}()
 	s := &session{cmd: cmd, done: make(chan struct{})}
 	m.mu.Lock()
 	m.sessions[id] = s
@@ -164,8 +195,27 @@ func (m *Manager) Start(id string, args []string, attached func(), ended func(er
 		m.mu.Lock()
 		delete(m.sessions, id)
 		m.mu.Unlock()
-		ended(err)
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" && err != nil && !strings.Contains(err.Error(), "exit status") {
+			msg = err.Error()
+		}
+		ended(msg)
 	}()
+
+	if spec.HandleOnStdout {
+		go func() {
+			sc := bufio.NewScanner(stdout)
+			for sc.Scan() {
+				if v, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "hwnd="); ok {
+					if h, err := strconv.ParseUint(v, 10, 64); err == nil && isWindow(uintptr(h)) {
+						m.attach(id, uintptr(h), parent)
+						attached()
+					}
+				}
+			}
+		}()
+		return nil
+	}
 
 	go func() {
 		pid := uint32(cmd.Process.Pid)
@@ -176,7 +226,7 @@ func (m *Manager) Start(id string, args []string, attached func(), ended func(er
 				return
 			default:
 			}
-			if h := FindWindow(pid, SessionClass); h != 0 {
+			if h := FindWindow(pid, spec.Class); h != 0 {
 				m.attach(id, h, parent)
 				attached()
 				return

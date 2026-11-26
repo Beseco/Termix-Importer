@@ -49,7 +49,8 @@ export default function RdpView(p: {
         const dpr = window.devicePixelRatio || 1
         try {
             if (p.selfTest) await App.EmbedSelfTest(p.sid)
-            else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr))
+            else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
+                Math.round(dpr * 100))
             sync()
         } catch (e) {
             setState('error')
@@ -98,8 +99,7 @@ export default function RdpView(p: {
                     <Spinner/>
                     <Body1>Remote Desktop zu {p.host.name} wird gestartet …</Body1>
                     <Caption1 className={s.dim}>
-                        Fragt Windows nach Anmeldedaten oder einem Zertifikat, erscheint dazu ein eigenes Fenster.
-                        Danach wird die Sitzung hier angezeigt.
+                        Die Anmeldung kommt aus Termix. Eine Zertifikatswarnung des Servers erscheint als eigenes Fenster.
                     </Caption1>
                 </>}
                 {state === 'attached' && <Desktop24Regular/>}

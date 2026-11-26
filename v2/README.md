@@ -22,12 +22,12 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
     `%USERPROFILE%\.ssh`, sonst Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
     Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
     zum Kopieren/Einfügen.
-  - **RDP**: `mstsc` wird direkt mit der Adresse gestartet (`/v:`) — ohne .rdp-Datei, daher ohne die Warnung
-    „Unbekannte Remoteverbindung“ der Windows-Updates vom April 2026 — und sein Sitzungsfenster rahmenlos in den
-    Tab eingehängt. Der Benutzername wird als „UsernameHint“ vorbelegt, wie `mstsc` es selbst speichert.
-    Ist der Host per IP eingetragen, wird über den DNS-Namen verbunden (nur wenn Reverse- und Forward-Lookup
-    übereinstimmen): Windows reicht gespeicherte Anmeldedaten nur an per Kerberos identifizierte Server weiter. Ein Termix-Credential mit Passwort wird kurzzeitig als `TERMSRV/<host>` übergeben — eigene,
-    in Windows gespeicherte Anmeldedaten werden nie überschrieben. Tab schließen trennt die Sitzung.
+  - **RDP** über das Remote-Desktop-Steuerelement von Windows (ActiveX, wie im Remote Desktop Manager), gehostet
+    vom kleinen Hilfsprogramm `TermixRdpHost.exe` (Quelle: `internal/rdphost/host.cs`, in der EXE enthalten). Das
+    Passwort aus Termix wird direkt übergeben (`ClearTextPassword`, per stdin — nie auf der Kommandozeile). Das
+    funktioniert auch mit **Credential Guard**, unter dem Windows gespeicherte Anmeldedaten für RDP ablehnt, und
+    ohne .rdp-Datei (keine Warnung „Unbekannte Remoteverbindung“). Die Sitzung passt sich der Tab-Größe an;
+    Hosts per IP werden über ihren DNS-Namen verbunden, wenn Reverse- und Forward-Lookup übereinstimmen.
   - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; VNC/Telnet öffnen das Termix-Webterminal.
 - Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop
 - Übersichtstabelle (gefiltert auf den gewählten Ordner) mit Suche, Typ-Filter, Sortierung, Mehrfachauswahl
@@ -92,7 +92,8 @@ Aufbau:
 | `internal/store` | Einstellungen, Profile, Zustand, Verlauf, v1-Migration |
 | `internal/secrets` | Windows-Anmeldeinformationsspeicher |
 | `internal/sshterm` | SSH-Sitzungen fürs eingebaute Terminal (Anmeldekette, Host-Schlüssel) |
-| `internal/rdpembed` | Einbetten des Remote-Desktop-Fensters (Win32) |
+| `internal/rdpembed` | Einbetten fremder Fenster in den Tab (Win32) |
+| `internal/rdphost` | RDP-Hilfsprogramm (C#, ActiveX); neu bauen mit `go generate ./internal/rdphost` |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |
