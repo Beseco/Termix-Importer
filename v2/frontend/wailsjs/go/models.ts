@@ -1,3 +1,28 @@
+export namespace applock {
+	
+	export class State {
+	    locked: boolean;
+	    reason: string;
+	    since: string;
+	    method: string;
+	    waitSecs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.locked = source["locked"];
+	        this.reason = source["reason"];
+	        this.since = source["since"];
+	        this.method = source["method"];
+	        this.waitSecs = source["waitSecs"];
+	    }
+	}
+
+}
+
 export namespace engine {
 	
 	export class Change {
@@ -351,6 +376,8 @@ export namespace store {
 	    rdpFullscreen: boolean;
 	    externalSessions: boolean;
 	    localStatusCheck: boolean;
+	    appLock: boolean;
+	    autoLockMinutes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -371,6 +398,8 @@ export namespace store {
 	        this.rdpFullscreen = source["rdpFullscreen"];
 	        this.externalSessions = source["externalSessions"];
 	        this.localStatusCheck = source["localStatusCheck"];
+	        this.appLock = source["appLock"];
+	        this.autoLockMinutes = source["autoLockMinutes"];
 	    }
 	}
 

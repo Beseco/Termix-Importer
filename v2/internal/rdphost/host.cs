@@ -6,6 +6,9 @@
 // Usage: TermixRdpHost.exe server=<host> [port=3389] [user=] [domain=]
 //        [width=] [height=] [scale=100] [title=] [window=1] [selftest=1]
 // The password is read from the first line of stdin (never the command line).
+//
+// TermixRdpHost.exe verify=check|1 [message=] — Windows Hello for the app
+// lock: prints the availability resp. the verification result.
 // Exit code 0 = normal disconnect; a failure reason is written to stderr.
 
 using System;
@@ -14,6 +17,8 @@ using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Windows.Foundation;
+using Windows.Security.Credentials.UI;
 
 class RdpAx : AxHost
 {
@@ -73,6 +78,35 @@ static class Program
         return false;
     }
 
+    static T Await<T>(IAsyncOperation<T> op)
+    {
+        while (op.Status == AsyncStatus.Started) System.Threading.Thread.Sleep(30);
+        return op.GetResults();
+    }
+
+    // Windows Hello: "check" prints the availability, otherwise the result of
+    // the verification (Verified, Canceled, …).
+    static int Verify(string mode, string message)
+    {
+        try
+        {
+            var avail = Await(UserConsentVerifier.CheckAvailabilityAsync());
+            if (mode == "check" || avail != UserConsentVerifierAvailability.Available)
+            {
+                Console.Out.WriteLine(avail.ToString());
+                return 0;
+            }
+            var res = Await(UserConsentVerifier.RequestVerificationAsync(message != "" ? message : "Termix Explorer entsperren"));
+            Console.Out.WriteLine(res.ToString());
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Out.WriteLine("Error " + Describe(ex));
+            return 1;
+        }
+    }
+
     static Dictionary<string, string> Parse(string[] args)
     {
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -105,6 +139,7 @@ static class Program
         Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
         Console.SetError(new System.IO.StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true });
         var o = Parse(args);
+        if (Str(o, "verify") != "") return Verify(Str(o, "verify"), Str(o, "message"));
         string password = "";
         try { password = Console.In.ReadLine() ?? ""; } catch { }
 

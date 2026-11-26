@@ -34,6 +34,14 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 - Bearbeiten im Seitenpanel (F2) — Passwörter, Schlüssel, Jump-Hosts und alle übrigen Termix-Einstellungen bleiben erhalten
 - Verschieben, Löschen, Ordner umbenennen/auflösen, Export als Termix-Import-JSON, „In Termix öffnen“
 
+**Sicherheit / App-Sperre**
+- Gesperrt beim Start, sobald Windows den Bildschirm sperrt, nach einstellbarer Inaktivität (Standard 15 min)
+  und per Schloss-Knopf. Der Sperrbildschirm verdeckt alles, auch eingebettete RDP-Fenster; Sitzungen laufen weiter.
+- Entsperren mit **Windows Hello** (PIN, Fingerabdruck, Gesicht), sonst mit dem **Windows-Anmeldedialog**: Windows
+  prüft das Kennwort (`LogonUser`), es muss das eigene Konto sein, das Kennwort wird sofort verworfen. Nach drei
+  Fehlversuchen steigende Wartezeit (Schutz vor Kontosperrung durch Raten).
+- Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
+
 **Sync** (Quelle → Termix)
 - Profile für vCenter/ESXi, Proxmox (QEMU + LXC, API-Token oder Passwort), RDM-Export (JSON/CSV), CSV, nmap-Scan
 - **Vorschau vor jeder Änderung**: neu / ändern / nicht mehr in Quelle / unverändert — Einträge einzeln abwählbar
@@ -94,6 +102,7 @@ Aufbau:
 | `internal/sshterm` | SSH-Sitzungen fürs eingebaute Terminal (Anmeldekette, Host-Schlüssel) |
 | `internal/rdpembed` | Einbetten fremder Fenster in den Tab (Win32) |
 | `internal/rdphost` | RDP-Hilfsprogramm (C#, ActiveX); neu bauen mit `go generate ./internal/rdphost` |
+| `internal/applock` | App-Sperre: Zustand, Windows-Sperre/Inaktivität, Windows Hello bzw. Windows-Anmeldung |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |

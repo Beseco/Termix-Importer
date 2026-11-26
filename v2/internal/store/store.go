@@ -32,6 +32,8 @@ type Settings struct {
 	RDPFullscreen    bool     `json:"rdpFullscreen"`    // external mstsc: full screen instead of a window
 	ExternalSessions bool     `json:"externalSessions"` // open SSH/RDP in external windows instead of tabs
 	LocalStatusCheck bool     `json:"localStatusCheck"` // TCP check from this PC for hosts Termix does not monitor
+	AppLock          bool     `json:"appLock"`          // lock at start, on Windows lock and when idle
+	AutoLockMinutes  int      `json:"autoLockMinutes"`  // 0 = only at start and on Windows lock
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.
@@ -150,7 +152,7 @@ func (s *Store) writeJSON(name string, v any) error {
 // ── Settings ──────────────────────────────────────────────────────
 
 func defaultSettings() Settings {
-	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", SSHTerminal: "auto", LocalStatusCheck: true, ShareRoles: []string{}}
+	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", SSHTerminal: "auto", LocalStatusCheck: true, AppLock: true, AutoLockMinutes: 15, ShareRoles: []string{}}
 }
 
 func (s *Store) Settings() (Settings, error) {

@@ -86,6 +86,9 @@ type SSHResult struct {
 // SSHOpen connects terminal session sid to host id. password/user/trustKey
 // come from the prompts in the tab; empty means "use what Termix knows".
 func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int) SSHResult {
+	if a.locked() {
+		return SSHResult{Code: "error", Message: errLocked.Error()}
+	}
 	h, err := a.cached(id)
 	if err != nil {
 		return SSHResult{Code: "error", Message: err.Error()}
@@ -178,6 +181,9 @@ func (a *App) rdpOptions(h termix.Host) (rdphost.Options, string, error) {
 // tab area. width/height are the tab area in physical pixels, scale the
 // display scaling in percent. The password goes to the helper via stdin.
 func (a *App) RDPOpen(sid string, id int, width, height, scale int) error {
+	if a.locked() {
+		return errLocked
+	}
 	h, err := a.cached(id)
 	if err != nil {
 		return err
@@ -218,6 +224,7 @@ func (a *App) openRDPWindow(h termix.Host) error {
 
 // RDPBounds positions the embedded window (physical pixels, client area).
 func (a *App) RDPBounds(sid string, x, y, w, h int, visible bool) {
+	visible = visible && !a.locked()
 	a.sess.rdp.SetBounds(sid, rdpembed.Rect{X: x, Y: y, W: w, H: h}, visible)
 }
 

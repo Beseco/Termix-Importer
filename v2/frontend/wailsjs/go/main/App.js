@@ -58,6 +58,14 @@ export function LoadHosts() {
   return window['go']['main']['App']['LoadHosts']();
 }
 
+export function LockNow() {
+  return window['go']['main']['App']['LockNow']();
+}
+
+export function LockState() {
+  return window['go']['main']['App']['LockState']();
+}
+
 export function MoveHosts(arg1, arg2) {
   return window['go']['main']['App']['MoveHosts'](arg1, arg2);
 }
@@ -144,6 +152,10 @@ export function StartPage() {
 
 export function TestConnection(arg1) {
   return window['go']['main']['App']['TestConnection'](arg1);
+}
+
+export function Unlock() {
+  return window['go']['main']['App']['Unlock']();
 }
 
 export function Version() {

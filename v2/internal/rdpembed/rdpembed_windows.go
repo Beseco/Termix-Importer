@@ -283,6 +283,22 @@ func (m *Manager) SetBounds(id string, r Rect, show bool) {
 	m.place(h, r, show)
 }
 
+// HideAll hides every embedded window (e.g. when the app locks).
+func (m *Manager) HideAll() {
+	m.mu.Lock()
+	var hs []uintptr
+	for _, s := range m.sessions {
+		s.visible = false
+		hs = append(hs, s.hwnd)
+	}
+	m.mu.Unlock()
+	for _, h := range hs {
+		if h != 0 {
+			procShowWindow.Call(h, swHide)
+		}
+	}
+}
+
 // Focus gives keyboard focus to the session.
 func (m *Manager) Focus(id string) {
 	m.mu.Lock()

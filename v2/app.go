@@ -12,6 +12,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"termix-explorer/internal/applock"
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/reach"
@@ -21,7 +22,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.4.1"
+const Version = "2.5.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -33,16 +34,27 @@ type App struct {
 	plans  map[string]engine.Plan
 	sess   *sessions
 	prober *reach.Prober
-	cancel context.CancelFunc
+
+	lock     *applock.Lock
+	lockStop chan struct{}
+	cancel   context.CancelFunc
 }
 
 func NewApp(st *store.Store) *App {
 	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
 }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.initLock()
+}
 
-func (a *App) shutdown(context.Context) { a.sess.closeAll() }
+func (a *App) shutdown(context.Context) {
+	if a.lockStop != nil {
+		close(a.lockStop)
+	}
+	a.sess.closeAll()
+}
 
 func (a *App) progress(msg string, done, total int) {
 	runtime.EventsEmit(a.ctx, "progress", map[string]any{"message": msg, "done": done, "total": total})
@@ -104,6 +116,9 @@ type HostsResult struct {
 }
 
 func (a *App) LoadHosts() (HostsResult, error) {
+	if a.locked() {
+		return HostsResult{}, errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return HostsResult{}, err
@@ -246,6 +261,9 @@ func (a *App) OpenInTermix(id int) error {
 // ConnectHost opens an SSH terminal or a Remote Desktop session to the host.
 // Hosts with other connection types open in the Termix web terminal.
 func (a *App) ConnectHost(id int) (string, error) {
+	if a.locked() {
+		return "", errLocked
+	}
 	h, err := a.cached(id)
 	if err != nil {
 		return "", err

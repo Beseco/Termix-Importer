@@ -17,6 +17,7 @@ import {
     bundleIcon,
     History24Filled,
     History24Regular,
+    LockClosed24Regular,
     Navigation20Regular,
     Server24Filled,
     Server24Regular,
@@ -27,6 +28,9 @@ import {App as Api, Settings} from './api'
 import {NotifyProvider} from './components/notify'
 import logo from './assets/logo.png'
 import ErrorBoundary from './components/ErrorBoundary'
+import LockScreen from './components/LockScreen'
+import {EventsOn} from '../wailsjs/runtime/runtime'
+import {applock} from '../wailsjs/go/models'
 import HostsPage from './pages/HostsPage'
 import SyncPage from './pages/SyncPage'
 import HistoryPage from './pages/HistoryPage'
@@ -99,6 +103,7 @@ export default function App() {
     const [version, setVersion] = useState('')
     const [settingsRev, setSettingsRev] = useState(0)
     const [settings, setSettings] = useState<Settings | null>(null)
+    const [lock, setLock] = useState<applock.State | null>(null)
     const [compact, setCompact] = useState(() => {
         try {
             return localStorage.getItem('termix-explorer.nav.compact') !== '0'
@@ -122,6 +127,18 @@ export default function App() {
         }).catch(() => undefined)
         setSettingsRev(r => r + 1)
     }, [])
+
+    // App lock: initial state + changes from the backend. After unlocking the
+    // data is loaded again (it is refused while locked).
+    useEffect(() => {
+        Api.LockState().then(setLock).catch(() => undefined)
+        return EventsOn('lock:changed', (st: applock.State) => {
+            setLock(prev => {
+                if (prev?.locked && !st.locked) reloadSettings()
+                return st
+            })
+        })
+    }, [reloadSettings])
 
     useEffect(() => {
         reloadSettings()
@@ -154,6 +171,11 @@ export default function App() {
                             <Tab value="sync" icon={<SyncIcon/>} title="Sync">{!compact && 'Sync'}</Tab>
                             <Tab value="history" icon={<HistoryIcon/>} title="Verlauf">{!compact && 'Verlauf'}</Tab>
                         </TabList>
+                        {settings?.appLock && (
+                            <Button appearance="subtle" icon={<LockClosed24Regular/>} title="Jetzt sperren"
+                                    style={{justifyContent: compact ? 'center' : 'flex-start', padding: compact ? undefined : '6px 10px'}}
+                                    onClick={() => Api.LockNow()}>{!compact && 'Sperren'}</Button>
+                        )}
                         <TabList vertical size="large" selectedValue={page}
                                  onTabSelect={(_, d) => setPage(d.value as Page)}>
                             <Tab value="settings" icon={<SettingsIcon/>} title="Einstellungen">{!compact && 'Einstellungen'}</Tab>
@@ -164,7 +186,7 @@ export default function App() {
                         {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
                         <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
                             <ErrorBoundary>
-                                <HostsPage active={page === 'hosts'} reloadToken={settingsRev} settings={settings}/>
+                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings}/>
                             </ErrorBoundary>
                         </div>
                         {page !== 'hosts' && (
@@ -178,6 +200,7 @@ export default function App() {
                         )}
                     </main>
                 </div>
+                {lock?.locked && <LockScreen state={lock}/>}
             </NotifyProvider>
         </FluentProvider>
     )

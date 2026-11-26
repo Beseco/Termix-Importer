@@ -23,7 +23,13 @@ func main() {
 	}
 	cmd := exec.Command(csc, "/nologo", "/target:winexe", "/optimize+",
 		"/out:"+filepath.Join(dir, "TermixRdpHost.exe"),
-		"/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", filepath.Join(dir, "host.cs"))
+		"/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
+		// WinRT for Windows Hello — metadata that ships with Windows itself.
+		"/r:"+filepath.Join(os.Getenv("WINDIR"), `System32\WinMetadata\Windows.Security.winmd`),
+		"/r:"+filepath.Join(os.Getenv("WINDIR"), `System32\WinMetadata\Windows.Foundation.winmd`),
+		"/r:"+filepath.Join(filepath.Dir(csc), "System.Runtime.dll"),
+		"/nowarn:1701",
+		filepath.Join(dir, "host.cs"))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		os.Exit(1)

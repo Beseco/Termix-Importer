@@ -27,6 +27,7 @@ func (m *Manager) Start(string, Spec, func(), func(string)) error {
 	return errors.New("eingebettetes RDP gibt es nur unter Windows")
 }
 func (m *Manager) SetBounds(string, Rect, bool)              {}
+func (m *Manager) HideAll()                                  {}
 func (m *Manager) Focus(string)                              {}
 func (m *Manager) Close(string)                              {}
 func (m *Manager) CloseAll()                                 {}

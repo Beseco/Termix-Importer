@@ -19,6 +19,15 @@ import {App, errMsg, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 
+const AUTOLOCK: Record<number, string> = {
+    5: '5 Minuten Inaktivität',
+    10: '10 Minuten Inaktivität',
+    15: '15 Minuten Inaktivität',
+    30: '30 Minuten Inaktivität',
+    60: '60 Minuten Inaktivität',
+    0: 'Nie (nur bei Start und Windows-Sperre)',
+}
+
 const TERMINALS: Record<string, string> = {
     auto: 'Automatisch (Windows Terminal, sonst PowerShell)',
     wt: 'Windows Terminal',
@@ -185,6 +194,21 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                                   selectedOptions={s.shareRoles}
                                   onOptionSelect={(_, d) => set({shareRoles: d.selectedOptions})}>
                             {roles.map(r => <Option key={r.id} value={r.name} text={roleLabel(r)}>{roleLabel(r)}</Option>)}
+                        </Dropdown>
+                    </Field>
+                </div>
+            </Section>
+
+            <Section title="Sicherheit"
+                     description="Die App-Sperre schützt vor Zugriff am unbeaufsichtigten PC. Entsperrt wird mit Windows Hello (falls eingerichtet) oder der Windows-Anmeldung.">
+                <Switch label="App-Sperre beim Start, bei Windows-Sperre und nach Inaktivität" checked={s.appLock}
+                        onChange={(_, d) => set({appLock: d.checked})}/>
+                <div className={f.grid}>
+                    <Field label="Automatisch sperren nach">
+                        <Dropdown disabled={!s.appLock} value={AUTOLOCK[s.autoLockMinutes] ?? `${s.autoLockMinutes} Minuten`}
+                                  selectedOptions={[String(s.autoLockMinutes)]}
+                                  onOptionSelect={(_, d) => set({autoLockMinutes: Number(d.optionValue ?? 15)})}>
+                            {Object.entries(AUTOLOCK).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                         </Dropdown>
                     </Field>
                 </div>

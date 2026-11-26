@@ -3,6 +3,7 @@
 import {store} from '../models';
 import {main} from '../models';
 import {termix} from '../models';
+import {applock} from '../models';
 import {engine} from '../models';
 
 export function CLICommand(arg1:string):Promise<string>;
@@ -32,6 +33,10 @@ export function ListProfiles():Promise<Array<store.Profile>>;
 export function ListRoles():Promise<Array<termix.Role>>;
 
 export function LoadHosts():Promise<main.HostsResult>;
+
+export function LockNow():Promise<void>;
+
+export function LockState():Promise<applock.State>;
 
 export function MoveHosts(arg1:Array<number>,arg2:string):Promise<void>;
 
@@ -76,5 +81,7 @@ export function SourceTypes():Promise<Array<main.SourceType>>;
 export function StartPage():Promise<string>;
 
 export function TestConnection(arg1:store.Settings):Promise<string>;
+
+export function Unlock():Promise<void>;
 
 export function Version():Promise<string>;
