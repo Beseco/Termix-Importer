@@ -8,6 +8,7 @@ import {
     FolderOpen16Filled,
     Globe16Regular,
     PlugConnected20Regular,
+    Star16Filled,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
 import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
@@ -24,7 +25,7 @@ interface FolderNode {
 
 type Row =
     | { kind: 'folder'; node: FolderNode; depth: number; open: boolean }
-    | { kind: 'host'; host: Host; depth: number; open: boolean }
+    | { kind: 'host'; host: Host; depth: number; open: boolean; fav?: boolean }
     | { kind: 'web'; host: Host; ep: termix.WebEndpoint; depth: number }
 
 const natural = (a: string, b: string) => a.localeCompare(b, 'de', {numeric: true, sensitivity: 'base'})
@@ -60,6 +61,7 @@ function matches(h: Host, words: string[]): boolean {
 }
 
 const STORAGE_KEY = 'termix-explorer.tree.collapsed'
+const FAV = '\u0000favorites'
 
 function loadCollapsed(): Set<string> {
     try {
@@ -94,6 +96,7 @@ const useStyles = makeStyles({
     sshIcon: {color: tokens.colorPaletteBlueForeground2, flexShrink: 0, display: 'grid'},
     rdpIcon: {color: tokens.colorPaletteTealForeground2, flexShrink: 0, display: 'grid'},
     webIcon: {color: tokens.colorPaletteBerryForeground2, flexShrink: 0, display: 'grid'},
+    favIcon: {color: tokens.colorPaletteMarigoldForeground1, flexShrink: 0, display: 'grid'},
     label: {overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1},
     folderLabel: {fontWeight: tokens.fontWeightSemibold},
     count: {color: tokens.colorNeutralForeground3},
@@ -113,6 +116,7 @@ export interface NavTreeProps {
     selectedFolder: string | null
     openHosts: Set<number>
     status: Map<number, HostState>
+    favorites: number[]
     onSelectHost: (h: Host) => void
     onSelectFolder: (path: string) => void
     onOpenHost: (h: Host) => void
@@ -174,10 +178,19 @@ export default function NavTree(p: NavTreeProps) {
             return any
         }
         const out: Row[] = []
+        // Favourites as a virtual folder on top (not while searching).
+        const favHosts = searching ? [] : p.favorites
+            .map(id => p.hosts.find(h => h.id === id)).filter((h): h is Host => !!h)
+            .sort((a, b) => natural(a.name, b.name))
+        if (favHosts.length) {
+            const open = !collapsed.has(FAV)
+            out.push({kind: 'folder', node: {kind: 'folder', path: FAV, name: 'Favoriten', folders: [], hosts: favHosts, total: favHosts.length}, depth: 0, open})
+            if (open) for (const h of favHosts) out.push({kind: 'host', host: h, depth: 1, open: false, fav: true})
+        }
         flatten(root, 0, out)
         return out
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [root, collapsed, expanded, p.filter])
+    }, [root, collapsed, expanded, p.filter, p.favorites, p.hosts])
 
     const toggle = (path: string, force?: boolean) => setCollapsed(c => {
         const n = new Set(c)
@@ -265,6 +278,17 @@ export default function NavTree(p: NavTreeProps) {
         <div ref={ref} className={s.tree} tabIndex={0} onKeyDown={onKey} role="tree">
             {rows.map(r => {
                 const pad = {paddingLeft: 4 + r.depth * 16}
+                if (r.kind === 'folder' && r.node.path === FAV) {
+                    return (
+                        <div key="fav" role="treeitem" aria-expanded={r.open} className={s.row} style={pad}
+                             onClick={() => toggle(FAV)}>
+                            <span className={s.chevron}>{r.open ? <ChevronDown12Regular/> : <ChevronRight12Regular/>}</span>
+                            <span className={s.favIcon}><Star16Filled/></span>
+                            <span className={mergeClasses(s.label, s.folderLabel)}>Favoriten</span>
+                            <Caption1 className={s.count}>{r.node.total}</Caption1>
+                        </div>
+                    )
+                }
                 if (r.kind === 'folder') {
                     const sel = p.selectedFolder === r.node.path
                     return (
@@ -309,7 +333,7 @@ export default function NavTree(p: NavTreeProps) {
                     : h.connectionType === 'ssh' ? <span className={s.sshIcon}><WindowConsole20Regular style={{fontSize: 16}}/></span>
                         : <span className={s.sshIcon}><Globe16Regular/></span>
                 return (
-                    <div key={'h:' + h.id} role="treeitem" data-selected={sel}
+                    <div key={(r.fav ? 'fh:' : 'h:') + h.id} role="treeitem" data-selected={sel}
                          className={mergeClasses(s.row, sel && s.selected)} style={pad}
                          title={`${h.name} — ${h.ip}:${h.port}\n${STATUS_LABEL[st?.state ?? 'unknown']}${st?.detail ? ` (${st.detail})` : ''}`}
                          draggable

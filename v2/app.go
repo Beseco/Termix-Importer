@@ -22,7 +22,7 @@ import (
 )
 
 // Version of the application.
-const Version = "2.6.0"
+const Version = "2.7.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {

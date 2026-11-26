@@ -50,6 +50,9 @@ import {
     Key20Regular,
     Open20Regular,
     PlugConnected20Regular,
+    Search20Regular,
+    Star20Filled,
+    Star20Regular,
     WindowConsole20Regular,
     WindowNew20Regular,
 } from '@fluentui/react-icons'
@@ -59,6 +62,8 @@ import HostEditor from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
 import RdpView from '../components/RdpView'
 import WebView from '../components/WebView'
+import QuickOpen from '../components/QuickOpen'
+import {addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 
@@ -160,6 +165,24 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
     const [sessions, setSessions] = useState<Session[]>([])
     const [status, setStatus] = useState<Map<number, HostState>>(new Map())
+    const [quick, setQuick] = useState(false)
+    const [favorites, setFavorites] = useState<number[]>(getFavorites)
+    useEffect(() => onRecentsChange(() => setFavorites(getFavorites())), [])
+
+    // Ctrl+K (outside the terminal) and Ctrl+Shift+K (everywhere) open the quick search.
+    useEffect(() => {
+        if (!p.active) return
+        const onKey = (e: KeyboardEvent) => {
+            if (!e.ctrlKey || (e.key !== 'k' && e.key !== 'K')) return
+            const inTerminal = (document.activeElement as HTMLElement | null)?.closest?.('.xterm')
+            if (inTerminal && !e.shiftKey) return
+            e.preventDefault()
+            e.stopPropagation() // the terminal must not see it (Ctrl+K = kill line)
+            setQuick(true)
+        }
+        window.addEventListener('keydown', onKey, true)
+        return () => window.removeEventListener('keydown', onKey, true)
+    }, [p.active])
     const [activeTab, setActiveTab] = useState('overview')
 
     const [query, setQuery] = useState('')
@@ -220,6 +243,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         if (autoOpened.current || !hosts.length) return
         App.StartPage().then(sp => {
+            if (sp === 'hosts/quick' && !autoOpened.current) {
+                autoOpened.current = true
+                setQuick(true)
+                return
+            }
             const m = /^hosts\/(open|web):(\d+)$/.exec(sp)
             const h = m && hosts.find(x => x.id === Number(m[2]))
             if (h && !autoOpened.current) {
@@ -254,6 +282,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
     const openSession = async (h: Host | null, forceExternal = false) => {
         if (!h) return
+        addRecent(h.id)
         const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : 'web'
         if (kind === 'web' || external || forceExternal) {
             try {
@@ -270,6 +299,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     }
 
     const openWeb = async (h: Host, ep: termix.WebEndpoint) => {
+        addRecent(h.id, ep.id)
         try {
             const r = await App.OpenWeb(h.id, ep.id)
             if (r.mode === 'tab') {
@@ -297,7 +327,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         setSessions(list => list.map(x => (x.sid === sid ? {...x, state} : x))), [])
 
     // Native RDP windows sit above the web page — hide them while an overlay needs the space.
-    const overlayOpen = !!(editing || moving || deleting || renaming || dissolving || hostMenu || folderMenu)
+    const overlayOpen = !!(editing || moving || deleting || renaming || dissolving || hostMenu || folderMenu || quick)
 
     // ── Host actions ────────────────────────────────────────────────
 
@@ -440,6 +470,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <div className={s.navHead}>
                     <SearchBox size="small" style={{flexGrow: 1, minWidth: 0}} placeholder="Hosts suchen"
                                value={treeFilter} onChange={(_, d) => setTreeFilter(d.value)}/>
+                    <Tooltip content="Schnellsuche (Strg+K)" relationship="label">
+                        <Button size="small" appearance="subtle" icon={<Search20Regular/>} onClick={() => setQuick(true)}/>
+                    </Tooltip>
                     <Tooltip content="Aktualisieren" relationship="label">
                         <Button size="small" appearance="subtle" onClick={load} disabled={loading}
                                 icon={loading ? <Spinner size="extra-tiny"/> : <ArrowClockwise20Regular/>}/>
@@ -457,6 +490,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         selectedFolder={selFolder}
                         openHosts={openHosts}
                         status={status}
+                        favorites={favorites}
                         onSelectHost={h => {
                             setSelHost(h.id)
                             setSelFolder(null)
@@ -632,6 +666,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </MenuItem>
                         ))}
                         <MenuDivider/>
+                        <MenuItem icon={menuHost && favorites.includes(menuHost.id) ? <Star20Filled/> : <Star20Regular/>}
+                                  disabled={!menuHost} onClick={() => menuHost && toggleFavorite(menuHost.id)}>
+                            {menuHost && favorites.includes(menuHost.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
+                        </MenuItem>
                         <MenuItem icon={<Edit20Regular/>} disabled={!menuHost} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
                         <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
                         <MenuDivider/>
@@ -651,6 +689,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     </MenuList>
                 </MenuPopover>
             </Menu>
+
+            {quick && (
+                <QuickOpen hosts={hosts} status={status} onClose={() => setQuick(false)}
+                           onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
+            )}
 
             <HostEditor host={editing} folders={allFolders} onClose={() => setEditing(null)} onSaved={load}/>
 

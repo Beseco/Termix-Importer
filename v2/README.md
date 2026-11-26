@@ -8,6 +8,9 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 ## Funktionen
 
 **Hosts & Sitzungen** (Aufbau wie im Remote Desktop Manager)
+- **Schnellsuche Strg+K** (im SSH-Terminal Strg+Umschalt+K): Host oder Web-Oberfläche tippen, Enter verbindet,
+  Alt+Enter im eigenen Fenster. Ohne Suchbegriff: Favoriten und zuletzt verwendete Verbindungen.
+- **Favoriten** (Stern im Kontextmenü oder in der Schnellsuche) als eigener Ordner oben im Baum — pro PC gespeichert.
 - **Erreichbarkeit**: Punkt vor jedem Host — grün erreichbar, rot offline, grau unbekannt. Quelle ist die
   Statusprüfung von Termix; Hosts ohne Termix-Prüfung werden (abschaltbar) per TCP-Verbindung zum Port von
   diesem PC geprüft. Aktualisierung alle 30 s, auch als Spalte in der Übersicht.

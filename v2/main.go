@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -27,6 +28,12 @@ func main() {
 	}
 
 	app := NewApp(st)
+	// Test mode (own data directory): own browser storage too, so favourites
+	// and recents of tests never mix with the real profile.
+	webviewData := ""
+	if os.Getenv("TERMIX_EXPLORER_HOME") != "" {
+		webviewData = filepath.Join(st.Dir, "webview")
+	}
 	err = wails.Run(&options.App{
 		Title:     "Termix Explorer",
 		Width:     1360,
@@ -43,7 +50,8 @@ func main() {
 		// No Mica/translucency: a translucent window has no redirection surface,
 		// and the embedded Remote Desktop window (classic Win32) would not be drawn.
 		Windows: &windows.Options{
-			Theme: windows.SystemDefault,
+			Theme:               windows.SystemDefault,
+			WebviewUserDataPath: webviewData,
 		},
 	})
 	if err != nil {
