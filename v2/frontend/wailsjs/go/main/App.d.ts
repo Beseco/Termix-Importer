@@ -24,6 +24,24 @@ export function EmbedSelfTest(arg1:string):Promise<void>;
 
 export function ExportHosts(arg1:Array<number>):Promise<string>;
 
+export function FilesClose(arg1:string):Promise<void>;
+
+export function FilesDownload(arg1:string,arg2:Array<string>):Promise<string>;
+
+export function FilesList(arg1:string,arg2:string):Promise<main.FileListing>;
+
+export function FilesMkdir(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function FilesOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string):Promise<main.SSHResult>;
+
+export function FilesRemove(arg1:string,arg2:Array<string>):Promise<void>;
+
+export function FilesRename(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function FilesUpload(arg1:string,arg2:string,arg3:boolean):Promise<number>;
+
+export function FilesUploadPaths(arg1:string,arg2:string,arg3:Array<string>):Promise<number>;
+
 export function GetHistory():Promise<Array<store.RunRecord>>;
 
 export function GetSettings():Promise<store.Settings>;

@@ -94,9 +94,22 @@ type Session struct {
 	done   chan struct{}
 }
 
-// Connect opens a shell. out receives terminal output; closed is called once
-// when the session ends (with the reason, or nil on a normal exit).
-func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Session, error) {
+// Conn is an authenticated SSH connection (through jump hosts if any).
+type Conn struct {
+	Client *ssh.Client
+	hops   []*ssh.Client
+}
+
+// Close closes the connection and its jump hosts.
+func (c *Conn) Close() {
+	c.Client.Close()
+	for i := len(c.hops) - 1; i >= 0; i-- {
+		c.hops[i].Close()
+	}
+}
+
+// Dial connects and authenticates — used by the terminal and file transfer.
+func Dial(cfg Config, t Target) (*Conn, error) {
 	if t.Port == 0 {
 		t.Port = 22
 	}
@@ -153,6 +166,22 @@ func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Sessi
 		return nil, err
 	}
 
+	return &Conn{Client: client, hops: hops}, nil
+}
+
+// Connect opens a shell. out receives terminal output; closed is called once
+// when the session ends (with the reason, or nil on a normal exit).
+func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Session, error) {
+	conn, err := Dial(cfg, t)
+	if err != nil {
+		return nil, err
+	}
+	client, hops := conn.Client, conn.hops
+	closeHops := func() {
+		for i := len(hops) - 1; i >= 0; i-- {
+			hops[i].Close()
+		}
+	}
 	sess, err := client.NewSession()
 	if err != nil {
 		client.Close()

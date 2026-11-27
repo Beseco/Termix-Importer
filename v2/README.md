@@ -11,6 +11,12 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 - **Schnellsuche Strg+K** (im SSH-Terminal Strg+Umschalt+K): Host oder Web-Oberfläche tippen, Enter verbindet,
   Alt+Enter im eigenen Fenster. Ohne Suchbegriff: Favoriten und zuletzt verwendete Verbindungen.
 - **Favoriten** (Stern im Kontextmenü oder in der Schnellsuche) als eigener Ordner oben im Baum — pro PC gespeichert.
+- **Dateien (SFTP)** für SSH-Hosts (Kontextmenü): Ordner durchsuchen, Hoch- und Herunterladen mit Fortschritt
+  (Dateien und ganze Ordner, auch per Drag & Drop aus dem Windows-Explorer), Ordner anlegen, umbenennen, löschen.
+  Gleiche Anmeldung, Sprunghosts und Host-Schlüssel-Prüfung wie das Terminal; Übertragungen laufen über
+  `.part`-Dateien, abgebrochene Übertragungen hinterlassen keine halben Dateien.
+- **Filter nach Erreichbarkeit** (Trichter im Baumkopf bzw. „Alle Zustände“ in der Übersicht): nur erreichbare,
+  nur nicht erreichbare oder nur unbekannte Hosts.
 - **Erreichbarkeit**: Punkt vor jedem Host — grün erreichbar, rot offline, grau unbekannt. Quelle ist die
   Statusprüfung von Termix; Hosts ohne Termix-Prüfung werden (abschaltbar) per TCP-Verbindung zum Port von
   diesem PC geprüft. Aktualisierung alle 30 s, auch als Spalte in der Übersicht.
@@ -123,6 +129,7 @@ Aufbau:
 | `internal/applock` | App-Sperre: Zustand, Windows-Sperre/Inaktivität, Windows Hello bzw. Windows-Anmeldung |
 | `internal/web` | Einbett-Prüfung von Web-Seiten, Edge-App-Fenster |
 | `internal/update` | Update-Prüfung (GitHub-Releases), Selbstaktualisierung, Installationsort |
+| `internal/filexfer` | Dateiübertragung (SFTP): Auflisten, Up-/Download, Ordner, Löschen |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |

@@ -16,6 +16,8 @@ import {
     Menu,
     MenuDivider,
     MenuItem,
+    MenuItemRadio,
+    MenuTrigger,
     MenuList,
     MenuPopover,
     mergeClasses,
@@ -50,6 +52,10 @@ import {
     Key20Regular,
     Open20Regular,
     PlugConnected20Regular,
+    Filter20Filled,
+    Filter20Regular,
+    FolderOpen16Regular,
+    FolderOpen20Regular,
     Search20Regular,
     Star20Filled,
     Star20Regular,
@@ -62,6 +68,7 @@ import HostEditor from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
 import RdpView from '../components/RdpView'
 import WebView from '../components/WebView'
+import FileBrowser from '../components/FileBrowser'
 import QuickOpen from '../components/QuickOpen'
 import {addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
@@ -128,7 +135,7 @@ const STATE_COLOR: Record<string, string> = {
 interface Session {
     sid: string
     host: Host
-    kind: 'ssh' | 'rdp' | 'web'
+    kind: 'ssh' | 'rdp' | 'web' | 'files'
     state: string
     selfTest?: boolean
     url?: string
@@ -248,11 +255,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 setQuick(true)
                 return
             }
-            const m = /^hosts\/(open|web):(\d+)$/.exec(sp)
+            const m = /^hosts\/(open|web|files):(\d+)$/.exec(sp)
             const h = m && hosts.find(x => x.id === Number(m[2]))
             if (h && !autoOpened.current) {
                 autoOpened.current = true
-                if (m[1] === 'web' && h.webEndpoints?.length) openWeb(h, h.webEndpoints[0])
+                if (m[1] === 'files') openFiles(h)
+                else if (m[1] === 'web' && h.webEndpoints?.length) openWeb(h, h.webEndpoints[0])
                 else openSession(h)
             }
         })
@@ -268,11 +276,29 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const allFolders = useMemo(() => [...new Set([...folders, ...counts.keys()])].sort(), [folders, counts])
     const openHosts = useMemo(() => new Set(sessions.filter(x => x.state !== 'closed').map(x => x.host.id)), [sessions])
 
-    const visible = useMemo(() => hosts.filter(h => {
+    // Reachability filter for tree and overview (remembered per PC).
+    const [statusFilter, setStatusFilterState] = useState<string>(() => {
+        try {
+            return localStorage.getItem('termix-explorer.statusFilter') || 'all'
+        } catch {
+            return 'all'
+        }
+    })
+    const setStatusFilter = (v: string) => {
+        setStatusFilterState(v)
+        try {
+            localStorage.setItem('termix-explorer.statusFilter', v)
+        } catch { /* not remembered */
+        }
+    }
+    const shownHosts = useMemo(() => statusFilter === 'all' ? hosts
+        : hosts.filter(h => (status.get(h.id)?.state ?? 'unknown') === statusFilter), [hosts, status, statusFilter])
+
+    const visible = useMemo(() => shownHosts.filter(h => {
         if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + '\\')) return false
         if (typeFilter !== 'all' && h.connectionType !== typeFilter) return false
         return matches(h, query)
-    }), [hosts, selFolder, query, typeFilter])
+    }), [shownHosts, selFolder, query, typeFilter])
     const selectedIds = [...selected].map(Number).filter(id => byId.has(id))
     const one = selectedIds.length === 1 ? byId.get(selectedIds[0]) ?? null : null
 
@@ -295,6 +321,13 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         }
         const sid = `s${Date.now()}-${++sidCounter}`
         setSessions(list => [...list, {sid, host: h, kind, state: 'connecting'}])
+        setActiveTab(sid)
+    }
+
+    const openFiles = (h: Host | null) => {
+        if (!h) return
+        const sid = `f${Date.now()}-${++sidCounter}`
+        setSessions(list => [...list, {sid, host: h, kind: 'files', state: 'connecting', title: `${h.name} · Dateien`}])
         setActiveTab(sid)
     }
 
@@ -470,6 +503,25 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <div className={s.navHead}>
                     <SearchBox size="small" style={{flexGrow: 1, minWidth: 0}} placeholder="Hosts suchen"
                                value={treeFilter} onChange={(_, d) => setTreeFilter(d.value)}/>
+                    <Menu checkedValues={{st: [statusFilter]}} onCheckedValueChange={(_, d) => setStatusFilter(d.checkedItems[0] ?? 'all')}>
+                        <MenuTrigger disableButtonEnhancement>
+                            <Tooltip content={statusFilter === 'all' ? 'Nach Erreichbarkeit filtern' : `Filter: ${STATUS_LABEL[statusFilter]}`}
+                                     relationship="label">
+                                <Button size="small" appearance={statusFilter === 'all' ? 'subtle' : 'primary'}
+                                        icon={statusFilter === 'all' ? <Filter20Regular/> : <Filter20Filled/>}/>
+                            </Tooltip>
+                        </MenuTrigger>
+                        <MenuPopover>
+                            <MenuList>
+                                <MenuItemRadio name="st" value="all">Alle Hosts</MenuItemRadio>
+                                {(['online', 'offline', 'unknown'] as const).map(v => (
+                                    <MenuItemRadio key={v} name="st" value={v} icon={
+                                        <span style={{display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: STATUS_COLOR[v]}}/>
+                                    }>Nur {STATUS_LABEL[v].toLowerCase()}</MenuItemRadio>
+                                ))}
+                            </MenuList>
+                        </MenuPopover>
+                    </Menu>
                     <Tooltip content="Schnellsuche (Strg+K)" relationship="label">
                         <Button size="small" appearance="subtle" icon={<Search20Regular/>} onClick={() => setQuick(true)}/>
                     </Tooltip>
@@ -483,8 +535,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 </div>
                 <div className={s.navScroll}>
                     <NavTree
-                        hosts={hosts}
-                        folders={allFolders}
+                        hosts={shownHosts}
+                        folders={statusFilter === 'all' ? allFolders : []}
                         filter={treeFilter}
                         selectedHost={selHost}
                         selectedFolder={selFolder}
@@ -534,7 +586,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                            {x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
                                 : <WindowConsole20Regular style={{fontSize: 16}}/>}
                             <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
@@ -555,6 +607,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     <div className={s.bar}>
                         <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
                                    onChange={(_, d) => setQuery(d.value)}/>
+                        <Dropdown style={{minWidth: 150}} value={statusFilter === 'all' ? 'Alle Zustände' : STATUS_LABEL[statusFilter]}
+                                  selectedOptions={[statusFilter]} onOptionSelect={(_, d) => setStatusFilter(d.optionValue ?? 'all')}>
+                            <Option value="all">Alle Zustände</Option>
+                            {(['online', 'offline', 'unknown'] as const).map(v => <Option key={v} value={v}>{STATUS_LABEL[v]}</Option>)}
+                        </Dropdown>
                         <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
                                   selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
                             <Option value="all">Alle Typen</Option>
@@ -637,6 +694,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 {sessions.map(x => (
                     <div key={x.sid} className={mergeClasses(s.pane, activeTab !== x.sid && s.hidden)}>
                         {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
+                            : x.kind === 'files'
+                            ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                           onState={st => setSessionState(x.sid, st)}/>
                             : x.kind === 'ssh'
                             ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
                                            onState={st => setSessionState(x.sid, st)}/>
@@ -657,6 +717,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         </MenuItem>
                         <MenuItem icon={<WindowNew20Regular/>} disabled={!menuHost || menuHost.connectionType === 'vnc'}
                                   onClick={() => openSession(menuHost, true)}>In eigenem Fenster verbinden</MenuItem>
+                        {menuHost && (menuHost.connectionType === 'ssh' || menuHost.enableSsh) && (
+                            <MenuItem icon={<FolderOpen20Regular/>} onClick={() => openFiles(menuHost)}>Dateien (SFTP)</MenuItem>
+                        )}
                         <MenuItem icon={<Open20Regular/>} disabled={!menuHost} onClick={() => menuHost && App.OpenInTermix(menuHost.id)}>
                             Im Termix-Webterminal öffnen
                         </MenuItem>

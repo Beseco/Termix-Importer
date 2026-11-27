@@ -38,6 +38,42 @@ export function ExportHosts(arg1) {
   return window['go']['main']['App']['ExportHosts'](arg1);
 }
 
+export function FilesClose(arg1) {
+  return window['go']['main']['App']['FilesClose'](arg1);
+}
+
+export function FilesDownload(arg1, arg2) {
+  return window['go']['main']['App']['FilesDownload'](arg1, arg2);
+}
+
+export function FilesList(arg1, arg2) {
+  return window['go']['main']['App']['FilesList'](arg1, arg2);
+}
+
+export function FilesMkdir(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FilesMkdir'](arg1, arg2, arg3);
+}
+
+export function FilesOpen(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['FilesOpen'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function FilesRemove(arg1, arg2) {
+  return window['go']['main']['App']['FilesRemove'](arg1, arg2);
+}
+
+export function FilesRename(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FilesRename'](arg1, arg2, arg3);
+}
+
+export function FilesUpload(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FilesUpload'](arg1, arg2, arg3);
+}
+
+export function FilesUploadPaths(arg1, arg2, arg3) {
+  return window['go']['main']['App']['FilesUploadPaths'](arg1, arg2, arg3);
+}
+
 export function GetHistory() {
   return window['go']['main']['App']['GetHistory']();
 }

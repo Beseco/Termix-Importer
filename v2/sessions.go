@@ -34,6 +34,7 @@ func newSessions() *sessions {
 }
 
 func (s *sessions) closeAll() {
+	closeAllFiles()
 	s.mu.Lock()
 	for id, t := range s.ssh {
 		t.Close()
@@ -107,16 +108,9 @@ func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
 	return hops, nil
 }
 
-// SSHOpen connects terminal session sid to host id. password/user/trustKey
-// come from the prompts in the tab; empty means "use what Termix knows".
-func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int) SSHResult {
-	if a.locked() {
-		return SSHResult{Code: "error", Message: errLocked.Error()}
-	}
-	h, err := a.cached(id)
-	if err != nil {
-		return SSHResult{Code: "error", Message: err.Error()}
-	}
+// sshTarget builds the SSH target of a host: Termix login (or what the user
+// typed in the tab), jump hosts and the trusted fingerprint.
+func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
 	lg := a.login(h)
 	t := connect.TargetFor(h, lg)
 	key, keyPass := lg.Key, lg.KeyPassword
@@ -131,19 +125,44 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	res := SSHResult{User: t.User, Address: t.Address}
 	if t.User == "" {
 		res.Code, res.Message = sshterm.CodeAuth, "Benutzername fehlt"
-		return res
+		return sshterm.Target{}, res, false
 	}
 	jumps, err := a.jumpChain(h)
 	if err != nil {
 		res.Code, res.Message = "error", err.Error()
+		return sshterm.Target{}, res, false
+	}
+	return sshterm.Target{Jumps: jumps, Address: t.Address, Port: t.Port, User: t.User,
+		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey}, res, true
+}
+
+func sshFailure(res SSHResult, err error) SSHResult {
+	var se *sshterm.Error
+	if errors.As(err, &se) {
+		res.Code, res.Message, res.Fingerprint = se.Code, se.Message, se.Fingerprint
+	} else {
+		res.Code, res.Message = "error", err.Error()
+	}
+	return res
+}
+
+// SSHOpen connects terminal session sid to host id. password/user/trustKey
+// come from the prompts in the tab; empty means "use what Termix knows".
+func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int) SSHResult {
+	if a.locked() {
+		return SSHResult{Code: "error", Message: errLocked.Error()}
+	}
+	h, err := a.cached(id)
+	if err != nil {
+		return SSHResult{Code: "error", Message: err.Error()}
+	}
+	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
+	if !ok {
 		return res
 	}
+	tgt.Cols, tgt.Rows = cols, rows
 	cfg := sshterm.DefaultConfig(a.store.Dir)
-	sess, err := sshterm.Connect(cfg, sshterm.Target{
-		Jumps:   jumps,
-		Address: t.Address, Port: t.Port, User: t.User, Password: password, Key: key, KeyPass: keyPass,
-		TrustKey: trustKey, Cols: cols, Rows: rows,
-	}, func(b []byte) {
+	sess, err := sshterm.Connect(cfg, tgt, func(b []byte) {
 		runtime.EventsEmit(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
 	}, func(err error) {
 		a.sess.mu.Lock()
@@ -156,13 +175,7 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 		runtime.EventsEmit(a.ctx, "ssh:closed", sid, msg)
 	})
 	if err != nil {
-		var se *sshterm.Error
-		if errors.As(err, &se) {
-			res.Code, res.Message, res.Fingerprint = se.Code, se.Message, se.Fingerprint
-		} else {
-			res.Code, res.Message = "error", err.Error()
-		}
-		return res
+		return sshFailure(res, err)
 	}
 	a.sess.mu.Lock()
 	a.sess.ssh[sid] = sess
