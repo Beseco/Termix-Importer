@@ -70,7 +70,7 @@ import RdpView from '../components/RdpView'
 import WebView from '../components/WebView'
 import FileBrowser from '../components/FileBrowser'
 import QuickOpen from '../components/QuickOpen'
-import {addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
+import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 
@@ -543,6 +543,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         openHosts={openHosts}
                         status={status}
                         favorites={favorites}
+                        onToggleFavorite={id => toggleFavorite(id)}
+                        onAddFavorites={ids => {
+                            addFavorites(ids)
+                            notify('success', ids.length === 1 ? `${byId.get(ids[0])?.name ?? 'Host'} ist jetzt Favorit` : `${ids.length} Hosts zu Favoriten hinzugefügt`)
+                        }}
                         onSelectHost={h => {
                             setSelHost(h.id)
                             setSelFolder(null)
@@ -621,6 +626,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
                                 onClick={() => openSession(one)}>Verbinden</Button>
                         <Toolbar size="small">
+                            <Tooltip content={selectedIds.length && selectedIds.every(id => favorites.includes(id))
+                                ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'} relationship="label">
+                                <ToolbarButton disabled={!selectedIds.length}
+                                               icon={selectedIds.length && selectedIds.every(id => favorites.includes(id))
+                                                   ? <Star20Filled style={{color: tokens.colorPaletteMarigoldForeground1}}/> : <Star20Regular/>}
+                                               onClick={() => {
+                                                   const allFav = selectedIds.every(id => favorites.includes(id))
+                                                   if (allFav) selectedIds.forEach(id => toggleFavorite(id))
+                                                   else addFavorites(selectedIds)
+                                               }}/>
+                            </Tooltip>
                             <Tooltip content="In eigenem Fenster verbinden" relationship="label">
                                 <ToolbarButton icon={<WindowNew20Regular/>} disabled={!one} onClick={() => openSession(one, true)}/>
                             </Tooltip>

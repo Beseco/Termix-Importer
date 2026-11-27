@@ -36,6 +36,11 @@ export function toggleFavorite(hostId: number): boolean {
     return on
 }
 
+export function addFavorites(ids: number[]) {
+    const favs = getFavorites()
+    write(FAV_KEY, [...favs, ...ids.filter(id => !favs.includes(id))])
+}
+
 export const getRecent = (): Recent[] => read<Recent[]>(RECENT_KEY, [])
 
 export function addRecent(hostId: number, endpointId?: string) {

@@ -9,6 +9,7 @@ import {
     Globe16Regular,
     PlugConnected20Regular,
     Star16Filled,
+    Star16Regular,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
 import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
@@ -74,6 +75,8 @@ function loadCollapsed(): Set<string> {
 const useStyles = makeStyles({
     tree: {outline: 'none', padding: '4px 4px 12px 4px', fontSize: tokens.fontSizeBase300},
     row: {
+        '& .fav-star': {visibility: 'hidden'},
+        ':hover .fav-star': {visibility: 'visible'},
         display: 'flex',
         alignItems: 'center',
         gap: '6px',
@@ -97,6 +100,13 @@ const useStyles = makeStyles({
     rdpIcon: {color: tokens.colorPaletteTealForeground2, flexShrink: 0, display: 'grid'},
     webIcon: {color: tokens.colorPaletteBerryForeground2, flexShrink: 0, display: 'grid'},
     favIcon: {color: tokens.colorPaletteMarigoldForeground1, flexShrink: 0, display: 'grid'},
+    star: {
+        flexShrink: 0, display: 'grid', placeItems: 'center', width: '20px', height: '20px', borderRadius: tokens.borderRadiusSmall,
+        color: tokens.colorNeutralForeground3, cursor: 'pointer',
+        ':hover': {backgroundColor: tokens.colorSubtleBackgroundPressed, color: tokens.colorPaletteMarigoldForeground1},
+    },
+    starOn: {color: tokens.colorPaletteMarigoldForeground1, visibility: 'visible !important' as 'visible'},
+    favHint: {padding: '0 8px 6px 46px', color: tokens.colorNeutralForeground3, display: 'block'},
     label: {overflow: 'hidden', textOverflow: 'ellipsis', flexGrow: 1},
     folderLabel: {fontWeight: tokens.fontWeightSemibold},
     count: {color: tokens.colorNeutralForeground3},
@@ -117,6 +127,8 @@ export interface NavTreeProps {
     openHosts: Set<number>
     status: Map<number, HostState>
     favorites: number[]
+    onToggleFavorite: (id: number) => void
+    onAddFavorites: (ids: number[]) => void
     onSelectHost: (h: Host) => void
     onSelectFolder: (path: string) => void
     onOpenHost: (h: Host) => void
@@ -130,6 +142,7 @@ export default function NavTree(p: NavTreeProps) {
     const s = useStyles()
     const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
     const [dropTarget, setDropTarget] = useState<string | null>(null)
+    const favSet = useMemo(() => new Set(p.favorites), [p.favorites])
     const [expanded, setExpanded] = useState<Set<number>>(new Set())
     const toggleHost = (id: number, force?: boolean) => setExpanded(e => {
         const n = new Set(e)
@@ -182,7 +195,7 @@ export default function NavTree(p: NavTreeProps) {
         const favHosts = searching ? [] : p.favorites
             .map(id => p.hosts.find(h => h.id === id)).filter((h): h is Host => !!h)
             .sort((a, b) => natural(a.name, b.name))
-        if (favHosts.length) {
+        if (!searching) {
             const open = !collapsed.has(FAV)
             out.push({kind: 'folder', node: {kind: 'folder', path: FAV, name: 'Favoriten', folders: [], hosts: favHosts, total: favHosts.length}, depth: 0, open})
             if (open) for (const h of favHosts) out.push({kind: 'host', host: h, depth: 1, open: false, fav: true})
@@ -280,12 +293,33 @@ export default function NavTree(p: NavTreeProps) {
                 const pad = {paddingLeft: 4 + r.depth * 16}
                 if (r.kind === 'folder' && r.node.path === FAV) {
                     return (
-                        <div key="fav" role="treeitem" aria-expanded={r.open} className={s.row} style={pad}
-                             onClick={() => toggle(FAV)}>
-                            <span className={s.chevron}>{r.open ? <ChevronDown12Regular/> : <ChevronRight12Regular/>}</span>
-                            <span className={s.favIcon}><Star16Filled/></span>
-                            <span className={mergeClasses(s.label, s.folderLabel)}>Favoriten</span>
-                            <Caption1 className={s.count}>{r.node.total}</Caption1>
+                        <div key="fav">
+                            <div role="treeitem" aria-expanded={r.open}
+                                 className={mergeClasses(s.row, dropTarget === FAV && s.drop)} style={pad}
+                                 title="Hosts hierher ziehen oder per Stern hinzufügen"
+                                 onClick={() => toggle(FAV)}
+                                 onDragOver={e => {
+                                     if (e.dataTransfer.types.includes('application/x-termix-hosts')) {
+                                         e.preventDefault()
+                                         e.dataTransfer.dropEffect = 'copy'
+                                         setDropTarget(FAV)
+                                     }
+                                 }}
+                                 onDragLeave={() => setDropTarget(t => (t === FAV ? null : t))}
+                                 onDrop={e => {
+                                     e.preventDefault()
+                                     setDropTarget(null)
+                                     const ids = JSON.parse(e.dataTransfer.getData('application/x-termix-hosts') || '[]') as number[]
+                                     if (ids.length) p.onAddFavorites(ids)
+                                 }}>
+                                <span className={s.chevron}>{r.open ? <ChevronDown12Regular/> : <ChevronRight12Regular/>}</span>
+                                <span className={s.favIcon}><Star16Filled/></span>
+                                <span className={mergeClasses(s.label, s.folderLabel)}>Favoriten</span>
+                                <Caption1 className={s.count}>{r.node.total}</Caption1>
+                            </div>
+                            {r.open && r.node.total === 0 && (
+                                <Caption1 className={s.favHint}>Stern neben einem Host anklicken oder Hosts hierher ziehen</Caption1>
+                            )}
                         </div>
                     )
                 }
@@ -358,6 +392,16 @@ export default function NavTree(p: NavTreeProps) {
                         <span className={s.label}>{h.name}</span>
                         {p.openHosts.has(h.id) &&
                             <span className={s.open} title="Sitzung offen"><PlugConnected20Regular style={{fontSize: 14}}/></span>}
+                        <span className={mergeClasses('fav-star', s.star, favSet.has(h.id) && s.starOn)}
+                              title={favSet.has(h.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'}
+                              role="button"
+                              onClick={e => {
+                                  e.stopPropagation()
+                                  p.onToggleFavorite(h.id)
+                              }}
+                              onDoubleClick={e => e.stopPropagation()}>
+                            {favSet.has(h.id) ? <Star16Filled/> : <Star16Regular/>}
+                        </span>
                     </div>
                 )
             })}

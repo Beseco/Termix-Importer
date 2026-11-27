@@ -10,7 +10,9 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 **Hosts & Sitzungen** (Aufbau wie im Remote Desktop Manager)
 - **Schnellsuche Strg+K** (im SSH-Terminal Strg+Umschalt+K): Host oder Web-Oberfläche tippen, Enter verbindet,
   Alt+Enter im eigenen Fenster. Ohne Suchbegriff: Favoriten und zuletzt verwendete Verbindungen.
-- **Favoriten** (Stern im Kontextmenü oder in der Schnellsuche) als eigener Ordner oben im Baum — pro PC gespeichert.
+- **Favoriten**: Stern neben dem Host im Baum (erscheint beim Überfahren), Stern-Knopf in der Übersicht (auch für
+  mehrere Hosts), Kontextmenü, Schnellsuche oder Hosts auf „Favoriten“ ziehen. Ordner „Favoriten“ steht immer
+  ganz oben im Baum — pro PC gespeichert.
 - **Dateien (SFTP)** für SSH-Hosts (Kontextmenü): Ordner durchsuchen, Hoch- und Herunterladen mit Fortschritt
   (Dateien und ganze Ordner, auch per Drag & Drop aus dem Windows-Explorer), Ordner anlegen, umbenennen, löschen.
   Gleiche Anmeldung, Sprunghosts und Host-Schlüssel-Prüfung wie das Terminal; Übertragungen laufen über
