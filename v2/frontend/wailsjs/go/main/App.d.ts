@@ -114,4 +114,6 @@ export function TestConnection(arg1:store.Settings):Promise<string>;
 
 export function Unlock():Promise<void>;
 
+export function UnlockWithPassword():Promise<void>;
+
 export function Version():Promise<string>;

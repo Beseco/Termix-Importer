@@ -218,6 +218,10 @@ export function Unlock() {
   return window['go']['main']['App']['Unlock']();
 }
 
+export function UnlockWithPassword() {
+  return window['go']['main']['App']['UnlockWithPassword']();
+}
+
 export function Version() {
   return window['go']['main']['App']['Version']();
 }

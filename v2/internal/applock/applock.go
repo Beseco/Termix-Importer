@@ -21,6 +21,10 @@ const (
 // ErrCancelled: the user closed the dialog.
 var ErrCancelled = errors.New("abgebrochen")
 
+// ErrUnavailable: the method cannot be used right now (e.g. Windows Hello in
+// a remote desktop session). Not counted as a failed attempt.
+var ErrUnavailable = errors.New("Anmeldeverfahren hier nicht verfügbar")
+
 // State is shown by the lock screen.
 type State struct {
 	Locked   bool   `json:"locked"`
@@ -96,7 +100,10 @@ func (l *Lock) Engage(reason string) {
 
 // Unlock asks the verifier. After 3 failed attempts further tries are
 // blocked for 30 s (60 s, 120 s …) to protect the Windows account from lockout.
-func (l *Lock) Unlock(message string) error {
+func (l *Lock) Unlock(message string) error { return l.UnlockWith(l.Verifier, message) }
+
+// UnlockWith is Unlock with a specific verifier (e.g. password instead of Hello).
+func (l *Lock) UnlockWith(v Verifier, message string) error {
 	l.mu.Lock()
 	if !l.locked {
 		l.mu.Unlock()
@@ -117,14 +124,14 @@ func (l *Lock) Unlock(message string) error {
 	if l.Parent != nil {
 		parent = l.Parent()
 	}
-	err := l.Verifier.Verify(parent, message)
+	err := v.Verify(parent, message)
 
 	l.mu.Lock()
 	l.busy = false
 	switch {
 	case err == nil:
 		l.locked, l.failures, l.blockTil = false, 0, time.Time{}
-	case errors.Is(err, ErrCancelled):
+	case errors.Is(err, ErrCancelled), errors.Is(err, ErrUnavailable):
 	default:
 		l.failures++
 		if l.failures >= 3 {

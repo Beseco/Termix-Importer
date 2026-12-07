@@ -20,6 +20,7 @@ var (
 	procWTSFreeMemory              = wtsapi32.NewProc("WTSFreeMemory")
 	user32                         = windows.NewLazySystemDLL("user32.dll")
 	procGetLastInputInfo           = user32.NewProc("GetLastInputInfo")
+	procGetSystemMetrics           = user32.NewProc("GetSystemMetrics")
 	kernel32                       = windows.NewLazySystemDLL("kernel32.dll")
 	procGetTickCount               = kernel32.NewProc("GetTickCount")
 	credui                         = windows.NewLazySystemDLL("credui.dll")
@@ -50,6 +51,14 @@ func SessionLocked() bool {
 	// WTS_SESSIONSTATE_LOCK = 0 (Windows 8 and later).
 	flags := *(*int32)(unsafe.Add(unsafe.Pointer(buf), 16))
 	return flags == 0
+}
+
+// RemoteSession reports whether the explorer runs in a remote desktop
+// session, where Windows Hello (fingerprint, camera, PIN device) is missing.
+func RemoteSession() bool {
+	const smRemoteSession = 0x1000
+	r, _, _ := procGetSystemMetrics.Call(smRemoteSession)
+	return r != 0
 }
 
 // IdleTime is the time since the last keyboard or mouse input (system-wide).
@@ -189,6 +198,8 @@ func (h HelloVerifier) Verify(_ uintptr, message string) error {
 		return ErrCancelled
 	case err != nil && res == "":
 		return fmt.Errorf("Windows Hello: %v", err)
+	case res == "DeviceNotPresent", res == "NotConfiguredForUser", res == "DisabledByPolicy", res == "DeviceBusy":
+		return fmt.Errorf("Windows Hello: %s: %w", res, ErrUnavailable)
 	}
 	return fmt.Errorf("Windows Hello: %s", res)
 }

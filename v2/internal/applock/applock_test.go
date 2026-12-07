@@ -2,6 +2,7 @@ package applock
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -45,6 +46,21 @@ func TestUnlockAndThrottle(t *testing.T) {
 	}
 	if len(changes) == 0 || changes[len(changes)-1].Locked {
 		t.Fatal("OnChange must report the unlock")
+	}
+}
+
+func TestUnavailableDoesNotCount(t *testing.T) {
+	unavail := fmt.Errorf("Hello: DeviceNotPresent: %w", ErrUnavailable)
+	l := &Lock{Verifier: &fakeVerifier{results: []error{unavail, unavail, unavail, unavail}}}
+	l.Engage(ReasonSession)
+	for range 4 {
+		l.Unlock("x")
+	}
+	if l.State().WaitSecs != 0 {
+		t.Fatal("an unavailable method must not count as a failed attempt")
+	}
+	if err := l.UnlockWith(&fakeVerifier{results: []error{nil}}, "x"); err != nil || l.Locked() {
+		t.Fatalf("UnlockWith must use the given verifier: %v", err)
 	}
 }
 

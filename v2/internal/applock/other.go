@@ -9,6 +9,7 @@ import (
 
 func SessionLocked() bool        { return false }
 func IdleTime() time.Duration    { return 0 }
+func RemoteSession() bool        { return false }
 func HelloAvailable(string) bool { return false }
 
 type PasswordVerifier struct{}

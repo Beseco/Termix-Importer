@@ -57,6 +57,8 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 - Entsperren mit **Windows Hello** (PIN, Fingerabdruck, Gesicht), sonst mit dem **Windows-Anmeldedialog**: Windows
   prüft das Kennwort (`LogonUser`), es muss das eigene Konto sein, das Kennwort wird sofort verworfen. Nach drei
   Fehlversuchen steigende Wartezeit (Schutz vor Kontosperrung durch Raten).
+- In einer **Remotedesktop-Sitzung** (Homeoffice) oder wenn Windows Hello kein Gerät findet, fragt die App
+  automatisch das Windows-Kennwort ab; „Stattdessen mit Windows-Kennwort entsperren“ geht jederzeit.
 - Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
 
 **Verteilung und Updates**

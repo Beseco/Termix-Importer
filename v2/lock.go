@@ -16,7 +16,8 @@ import (
 var errLocked = errors.New("Termix Explorer ist gesperrt")
 
 // autoVerifier uses Windows Hello when it is set up, otherwise the Windows
-// sign-in dialog. Availability is checked once.
+// sign-in dialog. Availability is checked once. In a remote desktop session,
+// or when Hello reports its device missing, it uses the sign-in dialog.
 type autoVerifier struct {
 	once  sync.Once
 	inner applock.Verifier
@@ -32,9 +33,22 @@ func (v *autoVerifier) pick() applock.Verifier {
 	return v.inner
 }
 
-func (v *autoVerifier) Method() string { return v.pick().Method() }
+func (v *autoVerifier) Method() string {
+	if applock.RemoteSession() {
+		return applock.PasswordVerifier{}.Method()
+	}
+	return v.pick().Method()
+}
+
 func (v *autoVerifier) Verify(parent uintptr, msg string) error {
-	return v.pick().Verify(parent, msg)
+	if applock.RemoteSession() {
+		return applock.PasswordVerifier{}.Verify(parent, msg)
+	}
+	err := v.pick().Verify(parent, msg)
+	if errors.Is(err, applock.ErrUnavailable) {
+		return applock.PasswordVerifier{}.Verify(parent, msg)
+	}
+	return err
 }
 
 // lockDisabledForTests: only in the isolated test mode (own data directory
@@ -87,6 +101,16 @@ func (a *App) LockState() applock.State { return a.lock.State() }
 // Unlock shows Windows Hello or the Windows sign-in dialog.
 func (a *App) Unlock() error {
 	err := a.lock.Unlock("Bestätigen Sie Ihre Identität, um Termix Explorer zu entsperren.")
+	if errors.Is(err, applock.ErrCancelled) {
+		return nil
+	}
+	return err
+}
+
+// UnlockWithPassword uses the Windows sign-in dialog even when Windows Hello
+// is set up (e.g. no fingerprint reader at hand).
+func (a *App) UnlockWithPassword() error {
+	err := a.lock.UnlockWith(applock.PasswordVerifier{}, "Bestätigen Sie Ihre Identität, um Termix Explorer zu entsperren.")
 	if errors.Is(err, applock.ErrCancelled) {
 		return nil
 	}

@@ -43,11 +43,11 @@ export default function LockScreen(p: { state: applock.State }) {
         return () => window.clearTimeout(t)
     }, [wait])
 
-    const unlock = useCallback(async () => {
+    const unlock = useCallback(async (password = false) => {
         setBusy(true)
         setError('')
         try {
-            await App.Unlock()
+            await (password ? App.UnlockWithPassword() : App.Unlock())
         } catch (e) {
             setError(errMsg(e))
         } finally {
@@ -89,12 +89,18 @@ export default function LockScreen(p: { state: applock.State }) {
                 )}
                 <Button appearance="primary" size="large" className={s.full} disabled={busy || wait > 0}
                         icon={busy ? <Spinner size="tiny"/> : hello ? <Fingerprint24Regular/> : <Person24Regular/>}
-                        onClick={unlock}>
+                        onClick={() => unlock()}>
                     {wait > 0 ? `Bitte ${wait} s warten`
                         : hello ? 'Mit Windows Hello entsperren' : 'Mit Windows-Anmeldung entsperren'}
                 </Button>
+                {hello && (
+                    <Button appearance="subtle" size="small" disabled={busy || wait > 0}
+                            onClick={() => unlock(true)}>
+                        Stattdessen mit Windows-Kennwort entsperren
+                    </Button>
+                )}
                 <Caption1 className={s.dim}>
-                    {hello ? 'PIN, Fingerabdruck oder Gesichtserkennung wie bei der Windows-Anmeldung.'
+                    {hello ? 'PIN, Fingerabdruck oder Gesichtserkennung wie bei der Windows-Anmeldung. In einer Remotedesktop-Sitzung wird das Windows-Kennwort abgefragt.'
                         : 'Ihr Windows-Kennwort wird von Windows geprüft und nicht gespeichert.'}
                     {' '}Offene Sitzungen laufen im Hintergrund weiter.
                 </Caption1>
