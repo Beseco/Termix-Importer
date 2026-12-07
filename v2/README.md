@@ -33,7 +33,7 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
   - **SSH** im eingebauten Terminal (xterm.js). Ohne Anmeldedaten in Termix: ssh-agent bzw. Schlüssel aus
     `%USERPROFILE%\.ssh`, sonst Passwortabfrage im Tab. Unbekannte Host-Schlüssel werden mit Fingerabdruck bestätigt (`known_hosts` im
     Datenordner, `~/.ssh/known_hosts` wird mitgelesen), geänderte abgewiesen. Strg+Umschalt+C/V bzw. Rechtsklick
-    zum Kopieren/Einfügen.
+    zum Kopieren/Einfügen. Tab und Umschalt+Tab gehen an die Shell (Autovervollständigung), nicht an die Fokus-Navigation der App.
   - **RDP** über das Remote-Desktop-Steuerelement von Windows (ActiveX, wie im Remote Desktop Manager), gehostet
     vom kleinen Hilfsprogramm `TermixRdpHost.exe` (Quelle: `internal/rdphost/host.cs`, in der EXE enthalten). Das
     Passwort aus Termix wird direkt übergeben (`ClearTextPassword`, per stdin — nie auf der Kommandozeile). Das

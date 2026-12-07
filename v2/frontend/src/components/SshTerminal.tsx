@@ -17,6 +17,7 @@ import {
     Subtitle2,
     tokens,
 } from '@fluentui/react-components'
+import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, LockClosed20Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
 import {App, EventsOn, Host} from '../api'
 import {BrowserOpenURL, ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
@@ -58,6 +59,8 @@ function decode(b64: string): Uint8Array {
 }
 
 export default function SshTerminal(p: { sid: string; host: Host; active: boolean; onState: (s: string) => void }) {
+    // Tab / Shift+Tab belong to the shell (completion), not to Fluent's focus navigation.
+    const keepTab = useTabsterAttributes({focusable: {ignoreKeydown: {Tab: true}}})
     const s = useStyles()
     const el = useRef<HTMLDivElement>(null)
     const term = useRef<Terminal | null>(null)
@@ -191,7 +194,7 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
 
     return (
         <div className={s.wrap}>
-            <div ref={el} className={s.term}/>
+            <div ref={el} className={s.term} {...keepTab}/>
             {phase.k === 'closed' && (
                 <div className={s.bar}>
                     <Caption1>Verbindung beendet{phase.message ? `: ${phase.message}` : ''}</Caption1>
