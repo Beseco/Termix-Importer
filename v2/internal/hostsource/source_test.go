@@ -1,0 +1,138 @@
+package hostsource
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"termix-explorer/internal/termix"
+)
+
+type fakeRemote struct {
+	reachErr, listErr error
+	hosts             []termix.Host
+	calls             int
+}
+
+func (f *fakeRemote) Reachable(time.Duration) error { f.calls++; return f.reachErr }
+func (f *fakeRemote) ListHosts() ([]termix.Host, error) {
+	f.calls++
+	return f.hosts, f.listErr
+}
+func (f *fakeRemote) ListFolders() ([]string, error) { f.calls++; return []string{"Tier0"}, nil }
+func (f *fakeRemote) BaseURL() string                { return "http://termix.lan" }
+
+var now = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+
+func cfg(dir string, r Remote) Config {
+	return Config{Source: "termix", CacheDir: dir, Remote: r, Now: func() time.Time { return now }}
+}
+
+func online() *fakeRemote {
+	return &fakeRemote{hosts: []termix.Host{{ID: 1, Name: "jump01", IP: "10.0.0.1", Port: 22}}}
+}
+
+func TestOnlineWritesCache(t *testing.T) {
+	dir := t.TempDir()
+	res, err := Load(cfg(dir, online()))
+	if err != nil || res.Mode != ModeTermix || len(res.Hosts) != 1 || res.Server != "http://termix.lan" {
+		t.Fatalf("online load: %+v, %v", res, err)
+	}
+	c, err := ReadCache(dir)
+	if err != nil || len(c.Hosts) != 1 || !c.SavedAt.Equal(now) {
+		t.Fatalf("cache not written: %+v, %v", c, err)
+	}
+}
+
+func TestUnreachableUsesCache(t *testing.T) {
+	dir := t.TempDir()
+	Load(cfg(dir, online()))
+	down := &fakeRemote{reachErr: errors.New("dial tcp: timeout")}
+	res, err := Load(cfg(dir, down))
+	if err != nil || res.Mode != ModeCache || len(res.Hosts) != 1 {
+		t.Fatalf("want cache mode: %+v, %v", res, err)
+	}
+	if !strings.HasPrefix(res.Notice, "Termix nicht erreichbar") {
+		t.Fatalf("notice: %q", res.Notice)
+	}
+	if down.calls != 1 {
+		t.Fatalf("must not call the API after the reachability check failed (%d calls)", down.calls)
+	}
+}
+
+func TestAPIErrorUsesCacheWithReason(t *testing.T) {
+	dir := t.TempDir()
+	Load(cfg(dir, online()))
+	res, err := Load(cfg(dir, &fakeRemote{listErr: errors.New("401 Unauthorized")}))
+	if err != nil || res.Mode != ModeCache || !strings.Contains(res.Notice, "401") {
+		t.Fatalf("want cache mode with reason: %+v, %v", res, err)
+	}
+}
+
+func TestUnreachableNoCache(t *testing.T) {
+	_, err := Load(cfg(t.TempDir(), &fakeRemote{reachErr: errors.New("dial tcp: timeout")}))
+	if err == nil || !strings.Contains(err.Error(), "keine Offline-Kopie") || !strings.Contains(err.Error(), "dial tcp") {
+		t.Fatalf("want error naming both causes: %v", err)
+	}
+}
+
+func TestNotConfiguredUsesCache(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Load(cfg(dir, nil)); err == nil || !strings.Contains(err.Error(), "Bitte zuerst Termix-Server und API-Key in den Einstellungen hinterlegen") {
+		t.Fatalf("not configured, no cache: %v", err)
+	}
+	Load(cfg(dir, online()))
+	res, err := Load(cfg(dir, nil))
+	if err != nil || res.Mode != ModeCache {
+		t.Fatalf("not configured with cache: %+v, %v", res, err)
+	}
+}
+
+func TestFileMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hosts.json")
+	WriteFile(path, sample())
+	never := &fakeRemote{reachErr: errors.New("must not be called")}
+	c := cfg(dir, never)
+	c.Source, c.File = "file", path
+	res, err := Load(c)
+	if err != nil || res.Mode != ModeFile || len(res.Hosts) != 2 {
+		t.Fatalf("file mode: %+v, %v", res, err)
+	}
+	if never.calls != 0 {
+		t.Fatal("file mode must never contact Termix")
+	}
+	if _, err := os.Stat(filepath.Join(dir, CacheFile)); err == nil {
+		t.Fatal("file mode must not write the offline copy")
+	}
+	c.File = ""
+	if _, err := Load(c); err == nil || !strings.Contains(err.Error(), "Keine Hostdatei ausgewählt") {
+		t.Fatalf("empty path: %v", err)
+	}
+	broken := filepath.Join(dir, "kaputt.json")
+	os.WriteFile(broken, []byte("{"), 0o600)
+	c.File = broken
+	if _, err := Load(c); err == nil || !strings.Contains(err.Error(), broken) {
+		t.Fatalf("broken file must name the path: %v", err)
+	}
+}
+
+func TestBackOnline(t *testing.T) {
+	dir := t.TempDir()
+	Load(cfg(dir, online()))
+	if res, _ := Load(cfg(dir, &fakeRemote{reachErr: errors.New("down")})); res.Mode != ModeCache {
+		t.Fatalf("want cache first, got %q", res.Mode)
+	}
+	back := online()
+	back.hosts = append(back.hosts, termix.Host{ID: 2, Name: "neu", IP: "10.0.0.9", Port: 22})
+	res, err := Load(cfg(dir, back))
+	if err != nil || res.Mode != ModeTermix || len(res.Hosts) != 2 {
+		t.Fatalf("back online: %+v, %v", res, err)
+	}
+	if c, _ := ReadCache(dir); len(c.Hosts) != 2 {
+		t.Fatalf("cache must be rewritten when back online: %d hosts", len(c.Hosts))
+	}
+}

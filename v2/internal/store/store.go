@@ -35,6 +35,8 @@ type Settings struct {
 	AppLock          bool     `json:"appLock"`          // lock at start, on Windows lock and when idle
 	AutoLockMinutes  int      `json:"autoLockMinutes"`  // 0 = only at start and on Windows lock
 	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions on GitHub at start
+	HostSource       string   `json:"hostSource"`       // termix | file (host file, Termix is not used)
+	HostFile         string   `json:"hostFile"`         // path of the host file for HostSource "file"
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.
@@ -153,7 +155,7 @@ func (s *Store) writeJSON(name string, v any) error {
 // ── Settings ──────────────────────────────────────────────────────
 
 func defaultSettings() Settings {
-	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", SSHTerminal: "auto", LocalStatusCheck: true, AppLock: true, AutoLockMinutes: 15, UpdateCheck: true, ShareRoles: []string{}}
+	return Settings{VerifySSL: false, SSHUser: "root", RDPUser: "Administrator", Theme: "system", SSHTerminal: "auto", LocalStatusCheck: true, AppLock: true, AutoLockMinutes: 15, UpdateCheck: true, HostSource: "termix", ShareRoles: []string{}}
 }
 
 func (s *Store) Settings() (Settings, error) {
@@ -170,6 +172,9 @@ func (s *Store) Settings() (Settings, error) {
 	st.APIKey = key
 	if st.ShareRoles == nil {
 		st.ShareRoles = []string{}
+	}
+	if st.HostSource == "" {
+		st.HostSource = "termix"
 	}
 	return st, nil
 }

@@ -93,3 +93,15 @@ func TestMigrateV1(t *testing.T) {
 		t.Fatalf("profiles duplicated: %d", len(ps))
 	}
 }
+
+func TestDefaultHostSourceIsTermix(t *testing.T) {
+	s, _ := newStore(t)
+	st, err := s.Settings()
+	if err != nil || st.HostSource != "termix" {
+		t.Fatalf("default host source: %q, %v", st.HostSource, err)
+	}
+	os.WriteFile(filepath.Join(s.Dir, "settings.json"), []byte(`{"hostSource":""}`), 0o600)
+	if st, _ := s.Settings(); st.HostSource != "termix" {
+		t.Fatalf("empty host source must read as termix: %q", st.HostSource)
+	}
+}
