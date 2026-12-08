@@ -29,7 +29,8 @@ jobs:
       - name: Version im Tag und im Code müssen übereinstimmen
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
+          # pre-release suffix (v2.10.0-beta.1) is not part of the code version
+          $tag = ("${{ github.ref_name }}".TrimStart('v') -split '-')[0]
           $code = (Select-String -Path app.go -Pattern 'const Version = "(.+)"').Matches[0].Groups[1].Value
           if ($tag -ne $code) { throw "Tag $tag passt nicht zu Version $code in app.go" }
 
