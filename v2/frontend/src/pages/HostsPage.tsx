@@ -23,6 +23,7 @@ import {
     mergeClasses,
     MessageBar,
     MessageBarBody,
+    MessageBarActions,
     MessageBarTitle,
     Option,
     PositioningVirtualElement,
@@ -57,6 +58,8 @@ import {
     FolderOpen16Regular,
     FolderOpen20Regular,
     Search20Regular,
+    DocumentArrowDown20Regular,
+    PlugDisconnected20Regular,
     Star20Filled,
     Star20Regular,
     WindowConsole20Regular,
@@ -398,6 +401,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         }
     }
 
+    const exportOffline = async () => {
+        const ids = selectedIds.length ? selectedIds : []
+        try {
+            const path = await App.ExportOffline(ids)
+            if (path) notify('success', `Offline-Hostliste gespeichert (${ids.length || hosts.length} Hosts)`, path)
+        } catch (e) {
+            notify('error', 'Export fehlgeschlagen', errMsg(e))
+        }
+    }
+    const NEEDS_TERMIX = 'Nur mit Termix-Verbindung'
+    const offlineSince = source.savedAt
+        ? new Date(source.savedAt).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'})
+        : ''
+
     const virtual = (e: MouseEvent): PositioningVirtualElement => {
         e.preventDefault()
         const {clientX: x, clientY: y} = e
@@ -533,7 +550,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 icon={loading ? <Spinner size="extra-tiny"/> : <ArrowClockwise20Regular/>}/>
                     </Tooltip>
                     <Tooltip content="Termix im Browser öffnen" relationship="label">
-                        <Button size="small" appearance="subtle" icon={<Open20Regular/>} onClick={() => App.OpenTermix()}/>
+                        <Button size="small" appearance="subtle" icon={<Open20Regular/>} disabled={offline} onClick={() => App.OpenTermix()}/>
                     </Tooltip>
                 </div>
                 <div className={s.navScroll}>
@@ -565,11 +582,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         onOpenWeb={openWeb}
                         onHostMenu={(e, h) => setHostMenu({target: virtual(e), ids: [h.id]})}
                         onFolderMenu={(e, f) => setFolderMenu({target: virtual(e), path: f})}
-                        onDropHosts={(f, ids) => move(ids, f)}
+                        onDropHosts={(f, ids) => offline ? notify('info', NEEDS_TERMIX, 'Verschieben ist offline nicht möglich.') : move(ids, f)}
                     />
                 </div>
                 <Caption1 className={s.navFoot}>
-                    {hosts.length} Hosts{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}
+                    {hosts.length} Hosts{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
@@ -607,6 +624,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
                 {/* Overview */}
                 <div className={mergeClasses(s.pane, activeTab !== 'overview' && s.hidden)}>
+                    {source.mode === 'cache' && (
+                        <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>
+                            <MessageBarBody>
+                                <MessageBarTitle>Offline{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
+                                {source.notice} Kennwörter werden beim Verbinden abgefragt; Bearbeiten ist erst wieder mit Termix möglich.
+                            </MessageBarBody>
+                            <MessageBarActions>
+                                <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
+                            </MessageBarActions>
+                        </MessageBar>
+                    )}
                     {error && (
                         <MessageBar intent="error" className={s.error}>
                             <MessageBarBody><MessageBarTitle>Hosts konnten nicht geladen werden</MessageBarTitle>{error}</MessageBarBody>
@@ -644,17 +672,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <ToolbarButton icon={<WindowNew20Regular/>} disabled={!one} onClick={() => openSession(one, true)}/>
                             </Tooltip>
                             <Tooltip content="Bearbeiten (F2)" relationship="label">
-                                <ToolbarButton icon={<Edit20Regular/>} disabled={!one} onClick={() => setEditing(one)}/>
+                                <ToolbarButton icon={<Edit20Regular/>} disabled={!one || offline} onClick={() => setEditing(one)}/>
                             </Tooltip>
                             <Tooltip content="In Ordner verschieben (oder im Baum auf einen Ordner ziehen)" relationship="label">
-                                <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length}
+                                <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length || offline}
                                                onClick={() => setMoving(selectedIds)}/>
                             </Tooltip>
                             <Tooltip content="Exportieren (Auswahl oder alle sichtbaren)" relationship="label">
                                 <ToolbarButton icon={<ArrowExportUp20Regular/>} onClick={exportHosts}/>
                             </Tooltip>
+                            <Tooltip content="Als Offline-Hostliste exportieren (Auswahl oder alle) — für Jump-Hosts ohne Termix" relationship="label">
+                                <ToolbarButton icon={<DocumentArrowDown20Regular/>} disabled={!hosts.length} onClick={exportOffline}/>
+                            </Tooltip>
                             <Tooltip content="Löschen" relationship="label">
-                                <ToolbarButton icon={<Delete20Regular/>} disabled={!selectedIds.length}
+                                <ToolbarButton icon={<Delete20Regular/>} disabled={!selectedIds.length || offline}
                                                onClick={() => setDeleting(selectedIds)}/>
                             </Tooltip>
                         </Toolbar>
@@ -688,7 +719,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                             onDoubleClick={() => openSession(item)}
                                             onKeyDown={(e: React.KeyboardEvent) => {
                                                 if (e.key === 'Enter') openSession(item)
-                                                if (e.key === 'F2') setEditing(item)
+                                                if (e.key === 'F2' && !offline) setEditing(item)
                                             }}
                                             onContextMenu={(e: MouseEvent) => {
                                                 const ids = selected.has(item.id) ? selectedIds : [item.id]
@@ -739,7 +770,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         {menuHost && (menuHost.connectionType === 'ssh' || menuHost.enableSsh) && (
                             <MenuItem icon={<FolderOpen20Regular/>} onClick={() => openFiles(menuHost)}>Dateien (SFTP)</MenuItem>
                         )}
-                        <MenuItem icon={<Open20Regular/>} disabled={!menuHost} onClick={() => menuHost && App.OpenInTermix(menuHost.id)}>
+                        <MenuItem icon={<Open20Regular/>} disabled={!menuHost || offline} onClick={() => menuHost && App.OpenInTermix(menuHost.id)}>
                             Im Termix-Webterminal öffnen
                         </MenuItem>
                         {(menuHost?.webEndpoints ?? []).map(ep => (
@@ -752,10 +783,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                   disabled={!menuHost} onClick={() => menuHost && toggleFavorite(menuHost.id)}>
                             {menuHost && favorites.includes(menuHost.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
                         </MenuItem>
-                        <MenuItem icon={<Edit20Regular/>} disabled={!menuHost} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
-                        <MenuItem icon={<FolderArrowRight20Regular/>} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
+                        <MenuItem icon={<Edit20Regular/>} disabled={!menuHost || offline} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
+                        <MenuItem icon={<FolderArrowRight20Regular/>} disabled={offline} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
                         <MenuDivider/>
-                        <MenuItem icon={<Delete20Regular/>} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
+                        <MenuItem icon={<Delete20Regular/>} disabled={offline} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
                     </MenuList>
                 </MenuPopover>
             </Menu>
@@ -764,8 +795,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                   positioning={{target: folderMenu?.target}}>
                 <MenuPopover>
                     <MenuList>
-                        <MenuItem icon={<Edit20Regular/>} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
-                        <MenuItem icon={<FolderProhibited20Regular/>} onClick={() => setDissolving(folderMenu?.path ?? null)}>
+                        <MenuItem icon={<Edit20Regular/>} disabled={offline} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
+                        <MenuItem icon={<FolderProhibited20Regular/>} disabled={offline} onClick={() => setDissolving(folderMenu?.path ?? null)}>
                             Ordner auflösen…
                         </MenuItem>
                     </MenuList>

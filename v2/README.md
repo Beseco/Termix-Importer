@@ -61,6 +61,21 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
   automatisch das Windows-Kennwort ab; „Stattdessen mit Windows-Kennwort entsperren“ geht jederzeit.
 - Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
 
+**Offline-Betrieb**
+- **Termix nicht erreichbar** (z. B. Ausfall des Rechenzentrums): Nach jedem erfolgreichen Laden speichert der
+  Explorer die Hostliste in `%APPDATA%\TermixExplorer\hosts-cache.bin` — ohne Kennwörter, per DPAPI nur für
+  den eigenen Windows-Benutzer lesbar. Antwortet der Server nicht innerhalb von 3 s, erscheint diese Liste mit
+  „Offline – Stand von …“; „Erneut verbinden“ wechselt zurück, sobald Termix wieder da ist.
+- **Lokale Hostdatei (ohne Termix)**, z. B. für Tier-Jump-Hosts ohne Verbindung zum Termix-Server:
+  In der Hostübersicht „Als Offline-Hostliste exportieren“ (Auswahl oder alle), die Datei auf den Jump-Host
+  kopieren (auch UNC-Pfad möglich) und dort unter Einstellungen → Hostquelle „Lokale Hostdatei“ wählen.
+  Im Dateimodus spricht der Explorer Termix nie an. Minimalbeispiel für eine Datei von Hand:
+  `{"version":1,"hosts":[{"name":"srv01","ip":"10.0.0.1","port":22,"connectionType":"ssh","username":"admin","folder":"Tier0"}]}`
+- Ohne Termix werden Kennwörter beim Verbinden abgefragt (SSH im Terminal-Tab, RDP im RDP-Tab; RDP im eigenen
+  Fenster öffnet `mstsc`, das selbst fragt). SSH-Schlüssel und ssh-agent funktionieren wie sonst.
+- Grenzen offline: kein Bearbeiten/Verschieben/Löschen, kein Sync, keine Web-Oberflächen über den Termix-Tunnel,
+  kein Termix-Webterminal; Sprunghosts nur mit SSH-Schlüssel (deren Kennwörter liegen in Termix).
+
 **Verteilung und Updates**
 - „Installieren“ (Einstellungen) kopiert den Explorer nach `%LOCALAPPDATA%\Programs\TermixExplorer` und legt einen
   Startmenü-Eintrag an — ohne Adminrechte.

@@ -124,14 +124,33 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
             </>}
         >
+            <Section title="Hostquelle"
+                     description="Für Jump-Hosts ohne Verbindung zum Termix-Server: Hosts aus einer Datei laden. Die Datei erzeugst du in der Hostübersicht mit „Als Offline-Hostliste exportieren“. Kennwörter werden beim Verbinden abgefragt.">
+                <RadioGroup value={s.hostSource || 'termix'} onChange={(_, d) => set({hostSource: d.value})}>
+                    <Radio value="termix" label="Termix-Server (bei Ausfall die zuletzt geladene Liste offline)"/>
+                    <Radio value="file" label="Lokale Hostdatei (ohne Termix)"/>
+                </RadioGroup>
+                {s.hostSource === 'file' && (
+                    <div className={f.row}>
+                        <Field label="Hostdatei" required style={{flexGrow: 1}}>
+                            <Input value={s.hostFile} placeholder="D:\Admin\termix-hostliste.json"
+                                   onChange={(_, d) => set({hostFile: d.value})}/>
+                        </Field>
+                        <Button style={{alignSelf: 'flex-end'}} onClick={async () => {
+                            const path = await App.PickFile('Hostdatei wählen', '*.json')
+                            if (path) set({hostFile: path})
+                        }}>Durchsuchen …</Button>
+                    </div>
+                )}
+            </Section>
             <Section title="Termix-Server"
                      description="Den API-Key erzeugst du in Termix unter Profil → API-Keys. Er wird im Windows-Anmeldeinformationsspeicher abgelegt.">
                 <div className={f.grid}>
-                    <Field label="Server-URL" required>
+                    <Field label="Server-URL" required={s.hostSource !== 'file'}>
                         <Input value={s.termixUrl} placeholder="http://termix.example.lan:8080"
                                onChange={(_, d) => set({termixUrl: d.value})}/>
                     </Field>
-                    <Field label="API-Key" required>
+                    <Field label="API-Key" required={s.hostSource !== 'file'}>
                         <Input type="password" value={s.apiKey} placeholder="tmx_…"
                                onChange={(_, d) => set({apiKey: d.value})}/>
                     </Field>
