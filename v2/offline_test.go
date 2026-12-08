@@ -121,3 +121,20 @@ func TestOfflineRDPAsksForPassword(t *testing.T) {
 		t.Fatalf("typed login must be used: %+v %q %v", o, pw, err)
 	}
 }
+
+func TestFileModeWithBrokenFileNeverUsesTermix(t *testing.T) {
+	a, srv := offlineApp(t)
+	defer srv.Close()
+	if r, err := a.LoadHosts(); err != nil || r.Mode != hostsource.ModeTermix {
+		t.Fatalf("precondition online: %+v %v", r, err)
+	}
+	s, _ := a.store.Settings()
+	s.HostSource, s.HostFile = "file", filepath.Join(t.TempDir(), "fehlt.json")
+	a.store.SaveSettings(s)
+	if _, err := a.LoadHosts(); err == nil {
+		t.Fatal("missing host file must be an error")
+	}
+	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+		t.Fatalf("file mode must never use Termix, even after a failed load: %v", err)
+	}
+}

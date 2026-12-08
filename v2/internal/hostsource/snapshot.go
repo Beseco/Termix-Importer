@@ -46,9 +46,27 @@ func ReadFile(path string) (Snapshot, error) {
 	return s, nil
 }
 
-// WriteFile writes a host file (indented JSON).
+// WriteFile writes a host file (indented JSON, plain text). Free-text fields
+// that may hold secrets are left out: notes and login fields other than the
+// domain.
 func WriteFile(path string, s Snapshot) error {
 	s.Version = formatVersion
+	hosts := make([]termix.Host, len(s.Hosts))
+	for i, h := range s.Hosts {
+		h.Notes = ""
+		pa := make(map[string]termix.ProtocolLogin, len(h.ProtocolAuth))
+		for proto, l := range h.ProtocolAuth {
+			if d, ok := l.Fields["domain"]; ok {
+				l.Fields = map[string]string{"domain": d}
+			} else {
+				l.Fields = map[string]string{}
+			}
+			pa[proto] = l
+		}
+		h.ProtocolAuth = pa
+		hosts[i] = h
+	}
+	s.Hosts = hosts
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err

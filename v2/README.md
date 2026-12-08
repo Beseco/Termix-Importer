@@ -67,7 +67,7 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
   den eigenen Windows-Benutzer lesbar. Antwortet der Server nicht innerhalb von 3 s, erscheint diese Liste mit
   „Offline – Stand von …“; „Erneut verbinden“ wechselt zurück, sobald Termix wieder da ist.
 - **Lokale Hostdatei (ohne Termix)**, z. B. für Tier-Jump-Hosts ohne Verbindung zum Termix-Server:
-  In der Hostübersicht „Als Offline-Hostliste exportieren“ (Auswahl oder alle), die Datei auf den Jump-Host
+  In der Hostübersicht „Als Offline-Hostliste exportieren“ (Auswahl oder alle; ohne Kennwörter und ohne Notizen, da diese Datei unverschlüsselt ist), die Datei auf den Jump-Host
   kopieren (auch UNC-Pfad möglich) und dort unter Einstellungen → Hostquelle „Lokale Hostdatei“ wählen.
   Im Dateimodus spricht der Explorer Termix nie an. Minimalbeispiel für eine Datei von Hand:
   `{"version":1,"hosts":[{"name":"srv01","ip":"10.0.0.1","port":22,"connectionType":"ssh","username":"admin","folder":"Tier0"}]}`

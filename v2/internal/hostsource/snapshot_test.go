@@ -122,3 +122,24 @@ func TestCacheMissingOrForeign(t *testing.T) {
 		t.Fatalf("foreign/garbage cache: want ErrNoCache, got %v", err)
 	}
 }
+
+func TestFileHasNoFreeTextSecrets(t *testing.T) {
+	s := sample()
+	s.Hosts[0].Notes = "root pw: Geheim123"
+	s.Hosts[0].ProtocolAuth = map[string]termix.ProtocolLogin{"rdp": {Username: "adm", Fields: map[string]string{"domain": "KREIS", "token": "s3cr3t"}}}
+	path := filepath.Join(t.TempDir(), "hosts.json")
+	if err := WriteFile(path, s); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if bytes.Contains(raw, []byte("Geheim123")) || bytes.Contains(raw, []byte("s3cr3t")) {
+		t.Fatalf("host file must not carry notes or unknown login fields:\n%s", raw)
+	}
+	got, _ := ReadFile(path)
+	if got.Hosts[0].ProtocolAuth["rdp"].Fields["domain"] != "KREIS" || got.Hosts[0].ProtocolAuth["rdp"].Username != "adm" {
+		t.Fatalf("domain and user must stay: %+v", got.Hosts[0].ProtocolAuth)
+	}
+	if s.Hosts[0].Notes == "" {
+		t.Fatal("WriteFile must not modify the caller's hosts")
+	}
+}

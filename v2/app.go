@@ -68,8 +68,12 @@ func (a *App) progress(msg string, done, total int) {
 // errNoTermix: the host list is the offline copy or a host file, so Termix is not used.
 var errNoTermix = errors.New("Im Offline- bzw. Dateimodus nicht verfügbar — Termix wird nicht verwendet")
 
-// offline reports whether the hosts come from the offline copy or a host file.
+// offline reports whether Termix must not be used: the hosts come from the
+// offline copy or a host file, or file mode is set (even if loading failed).
 func (a *App) offline() bool {
+	if s, err := a.store.Settings(); err == nil && s.HostSource == hostsource.ModeFile {
+		return true
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.mode != hostsource.ModeTermix
