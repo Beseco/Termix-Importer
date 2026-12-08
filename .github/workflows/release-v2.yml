@@ -52,5 +52,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Tags with a hyphen (v2.10.0-beta.1) become pre-releases: the in-app
+          # updater ignores those, so test builds never reach the team.
+          $extra = @()
+          if ("${{ github.ref_name }}" -like "*-*") { $extra += "--prerelease" }
           gh release create "${{ github.ref_name }}" build/bin/TermixExplorer.exe build/bin/TermixExplorer.exe.sha256 `
-            --title "Termix Explorer ${{ github.ref_name }}" --generate-notes
+            --title "Termix Explorer ${{ github.ref_name }}" --generate-notes @extra
