@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -127,8 +128,12 @@ func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
 		if j.ConnectionType != termix.SSH && j.SSHPort > 0 {
 			port = j.SSHPort
 		}
-		hops = append(hops, sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
-			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword})
+		hop := sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
+			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
+		if a.offline() { // no Termix passwords: only keys / ssh-agent work for hops
+			hop.AuthHint = "Anmeldung offline nur mit SSH-Schlüssel möglich"
+		}
+		hops = append(hops, hop)
 	}
 	return hops, nil
 }
@@ -236,19 +241,32 @@ func (a *App) SSHClose(sid string) {
 // ── RDP ───────────────────────────────────────────────────────────
 
 // rdpOptions builds the helper options for a host (address by DNS name).
-func (a *App) rdpOptions(h termix.Host) (rdphost.Options, string, error) {
+// user/password typed in the tab win over the Termix login. Without Termix
+// and without a typed password it answers "auth-required:<user>" so the tab
+// asks for it.
+func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options, string, error) {
 	lg := a.login(h)
+	if user != "" {
+		lg.User = user
+	}
+	if password != "" {
+		lg.Password = password
+	}
 	t := connect.TargetFor(h, lg)
 	if t.Address == "" {
 		return rdphost.Options{}, "", errors.New("Host hat keine Adresse")
+	}
+	if lg.Password == "" && a.offline() {
+		return rdphost.Options{}, "", fmt.Errorf("auth-required:%s", t.User)
 	}
 	return rdphost.Options{Server: t.Address, Port: t.Port, User: t.User, Domain: t.Domain, Title: h.Name}, lg.Password, nil
 }
 
 // RDPOpen starts a Remote Desktop session for host id and embeds it into the
 // tab area. width/height are the tab area in physical pixels, scale the
-// display scaling in percent. The password goes to the helper via stdin.
-func (a *App) RDPOpen(sid string, id int, width, height, scale int) error {
+// display scaling in percent. user/password come from the prompt in the tab
+// ("" = Termix login). The password goes to the helper via stdin.
+func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, password string) error {
 	if a.locked() {
 		return errLocked
 	}
@@ -256,7 +274,7 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int) error {
 	if err != nil {
 		return err
 	}
-	o, password, err := a.rdpOptions(h)
+	o, password, err := a.rdpOptions(h, user, password)
 	if err != nil {
 		return err
 	}
@@ -271,8 +289,10 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int) error {
 }
 
 // openRDPWindow starts a session in its own window (also with the password).
+// Offline without a password it fails, so ConnectHost falls back to mstsc,
+// which asks for the login itself.
 func (a *App) openRDPWindow(h termix.Host) error {
-	o, password, err := a.rdpOptions(h)
+	o, password, err := a.rdpOptions(h, "", "")
 	if err != nil {
 		return err
 	}

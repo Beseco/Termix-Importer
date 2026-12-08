@@ -278,3 +278,19 @@ func TestJumpHost(t *testing.T) {
 		t.Fatalf("want jump host login error, got %v", err)
 	}
 }
+
+func TestJumpHostAuthHint(t *testing.T) {
+	jumpAddr, jumpKey := testServer(t)
+	targetAddr, _ := testServer(t)
+	jh, jp := split(jumpAddr)
+	th, tp := split(targetAddr)
+	tgt := Target{Address: th, Port: tp, User: "admin", Password: "geheim", TrustKey: ssh.FingerprintSHA256(jumpKey.PublicKey()),
+		Jumps: []Hop{{Name: "bastion", Address: jh, Port: jp, User: "admin", Password: "falsch",
+			AuthHint: "Anmeldung offline nur mit SSH-Schlüssel möglich"}}}
+	_, err := Connect(cfgFor(t), tgt, func([]byte) {}, func(error) {})
+	var e *Error
+	if !errors.As(err, &e) || !strings.Contains(e.Message, "Sprunghost bastion") ||
+		!strings.Contains(e.Message, "Anmeldung offline nur mit SSH-Schlüssel möglich") || strings.Contains(e.Message, "in Termix prüfen") {
+		t.Fatalf("want the hop's own hint, got %v", err)
+	}
+}

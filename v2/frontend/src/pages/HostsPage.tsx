@@ -156,6 +156,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string }>({mode: 'termix', savedAt: '', notice: ''})
+    const offline = source.mode !== 'termix'
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
 
@@ -211,6 +213,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             setHosts(r.hosts ?? [])
             setFolders(r.folders ?? [])
             setServer(r.server)
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
             setError(errMsg(e))
@@ -716,7 +719,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             : x.kind === 'ssh'
                             ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
                                            onState={st => setSessionState(x.sid, st)}/>
-                            : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest}
+                            : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
                                        visible={p.active && activeTab === x.sid && !overlayOpen}
                                        onState={st => setSessionState(x.sid, st)}/>}
                     </div>

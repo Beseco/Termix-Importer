@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import {Body1, Button, Caption1, makeStyles, Spinner, tokens} from '@fluentui/react-components'
+import {Body1, Button, Caption1, Field, Input, makeStyles, Spinner, tokens} from '@fluentui/react-components'
 import {ArrowSync20Regular, Desktop24Regular} from '@fluentui/react-icons'
 import {App, errMsg, EventsOn, Host} from '../api'
 
@@ -10,6 +10,7 @@ const useStyles = makeStyles({
     },
     box: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', textAlign: 'center', maxWidth: '420px'},
     dim: {color: tokens.colorNeutralForeground3},
+    form: {display: 'flex', flexDirection: 'column', gap: '10px', width: '300px', textAlign: 'left'},
 })
 
 /**
@@ -23,12 +24,15 @@ export default function RdpView(p: {
     host: Host
     visible: boolean
     selfTest?: boolean
+    offline?: boolean // hosts from the offline copy or a host file: the password is asked here
     onState: (s: string) => void
 }) {
     const s = useStyles()
     const el = useRef<HTMLDivElement>(null)
-    const [state, setState] = useState<'starting' | 'attached' | 'closed' | 'error'>('starting')
+    const [state, setState] = useState<'starting' | 'attached' | 'closed' | 'error' | 'auth'>('starting')
     const [message, setMessage] = useState('')
+    const [user, setUser] = useState('')
+    const [password, setPassword] = useState('')
     const visibleRef = useRef(p.visible)
     visibleRef.current = p.visible
 
@@ -41,7 +45,7 @@ export default function RdpView(p: {
             Math.round(r.width * dpr), Math.round(r.height * dpr), visibleRef.current && r.width > 0)
     }, [p.sid])
 
-    const start = useCallback(async () => {
+    const start = useCallback(async (login?: { user: string; password: string }) => {
         setState('starting')
         setMessage('')
         p.onState('connecting')
@@ -50,11 +54,18 @@ export default function RdpView(p: {
         try {
             if (p.selfTest) await App.EmbedSelfTest(p.sid)
             else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
-                Math.round(dpr * 100))
+                Math.round(dpr * 100), login?.user ?? '', login?.password ?? '')
             sync()
         } catch (e) {
+            const m = errMsg(e)
+            if (m.startsWith('auth-required:')) { // no Termix: ask for the login here
+                setUser(u => u || m.slice('auth-required:'.length))
+                setState('auth')
+                p.onState('waiting')
+                return
+            }
             setState('error')
-            setMessage(errMsg(e))
+            setMessage(m)
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,15 +110,29 @@ export default function RdpView(p: {
                     <Spinner/>
                     <Body1>Remote Desktop zu {p.host.name} wird gestartet …</Body1>
                     <Caption1 className={s.dim}>
-                        Die Anmeldung kommt aus Termix. Eine Zertifikatswarnung des Servers erscheint als eigenes Fenster.
+                        {p.offline ? 'Offline — das Kennwort wird beim Verbinden abgefragt.' : 'Die Anmeldung kommt aus Termix.'}
+                        {' '}Eine Zertifikatswarnung des Servers erscheint als eigenes Fenster.
                     </Caption1>
                 </>}
                 {state === 'attached' && <Desktop24Regular/>}
+                {state === 'auth' && <form className={s.form} onSubmit={e => {
+                    e.preventDefault()
+                    const login = {user, password}
+                    setPassword('') // not kept after the attempt
+                    start(login)
+                }}>
+                    <Body1>Anmeldung an {p.host.name}</Body1>
+                    <Caption1 className={s.dim}>Offline — Termix liefert keine Zugangsdaten.</Caption1>
+                    <Field label="Benutzer"><Input value={user} onChange={(_, d) => setUser(d.value)}/></Field>
+                    <Field label="Kennwort"><Input type="password" value={password} autoFocus
+                                                   onChange={(_, d) => setPassword(d.value)}/></Field>
+                    <Button appearance="primary" type="submit" disabled={!password}>Verbinden</Button>
+                </form>}
                 {(state === 'closed' || state === 'error') && <>
                     <Desktop24Regular/>
                     <Body1>{state === 'closed' ? 'Die Remote-Desktop-Sitzung wurde beendet.' : 'Remote Desktop konnte nicht gestartet werden.'}</Body1>
                     {message && <Caption1 className={s.dim}>{message}</Caption1>}
-                    <Button appearance="primary" icon={<ArrowSync20Regular/>} onClick={start}>Neu verbinden</Button>
+                    <Button appearance="primary" icon={<ArrowSync20Regular/>} onClick={() => start()}>Neu verbinden</Button>
                 </>}
             </div>
         </div>

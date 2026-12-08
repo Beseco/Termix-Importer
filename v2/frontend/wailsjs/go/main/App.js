@@ -158,8 +158,8 @@ export function RDPFocus(arg1) {
   return window['go']['main']['App']['RDPFocus'](arg1);
 }
 
-export function RDPOpen(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['RDPOpen'](arg1, arg2, arg3, arg4, arg5);
+export function RDPOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['RDPOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
 export function RenameFolder(arg1, arg2) {

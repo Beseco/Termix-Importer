@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"termix-explorer/internal/hostsource"
@@ -85,5 +86,38 @@ func TestExportSnapshot(t *testing.T) {
 	}
 	if one := a.exportSnapshot([]int{r.Hosts[0].ID, 999}); len(one.Hosts) != 1 {
 		t.Fatalf("export selection must skip unknown ids: %+v", one)
+	}
+}
+
+func TestOfflineSSHTarget(t *testing.T) {
+	a, srv := offlineApp(t)
+	r, _ := a.LoadHosts()
+	srv.Close()
+	a.LoadHosts() // offline copy
+	jump := r.Hosts[0]
+	target := termix.Host{ID: 50, Name: "tier0-srv", IP: "10.0.0.5", Port: 22, Username: "root", ConnectionType: "ssh", JumpHostIDs: []int{jump.ID}}
+	tgt, _, ok := a.sshTarget(target, "", "", "")
+	if !ok || tgt.User != "root" || tgt.Password != "" || len(tgt.Jumps) != 1 {
+		t.Fatalf("offline target: %+v", tgt)
+	}
+	if !strings.Contains(tgt.Jumps[0].AuthHint, "nur mit SSH-Schlüssel") {
+		t.Fatalf("offline hop must carry the offline hint: %+v", tgt.Jumps[0])
+	}
+}
+
+func TestOfflineRDPAsksForPassword(t *testing.T) {
+	a, srv := offlineApp(t)
+	a.LoadHosts() // online: writes the offline copy
+	srv.Close()
+	if r, err := a.LoadHosts(); err != nil || r.Mode != hostsource.ModeCache {
+		t.Fatalf("precondition offline: %+v %v", r, err)
+	}
+	h := termix.Host{ID: 60, Name: "dc01", IP: "10.0.2.10", Port: 3389, ConnectionType: "rdp", RDPUser: "Administrator", RDPDomain: "KREIS"}
+	if _, _, err := a.rdpOptions(h, "", ""); err == nil || !strings.HasPrefix(err.Error(), "auth-required:Administrator") {
+		t.Fatalf("offline without password must ask: %v", err)
+	}
+	o, pw, err := a.rdpOptions(h, "adm-flo", "geheim")
+	if err != nil || pw != "geheim" || o.User != "adm-flo" || o.Domain != "KREIS" {
+		t.Fatalf("typed login must be used: %+v %q %v", o, pw, err)
 	}
 }

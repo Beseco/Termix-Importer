@@ -58,6 +58,7 @@ type Hop struct {
 	Password string
 	Key      string
 	KeyPass  string
+	AuthHint string // added when the hop's login fails; default: check it in Termix
 }
 
 // Config holds machine-wide settings.
@@ -146,7 +147,11 @@ func Dial(cfg Config, t Target) (*Conn, error) {
 				e.Message = "Sprunghost " + h.Name + ": " + e.Message
 				if e.Code == CodeAuth { // the prompt in the tab is for the target, not the jump host
 					e.Code = "error"
-					e.Message += " — Anmeldung des Sprunghosts in Termix prüfen"
+					hint := h.AuthHint
+					if hint == "" {
+						hint = "Anmeldung des Sprunghosts in Termix prüfen"
+					}
+					e.Message += " — " + hint
 				}
 				return nil, e
 			}

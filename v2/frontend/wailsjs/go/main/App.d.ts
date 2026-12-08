@@ -84,7 +84,7 @@ export function RDPClose(arg1:string):Promise<void>;
 
 export function RDPFocus(arg1:string):Promise<void>;
 
-export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number):Promise<void>;
+export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string):Promise<void>;
 
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
 
