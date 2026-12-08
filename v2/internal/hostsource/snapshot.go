@@ -1,0 +1,150 @@
+// Package hostsource decides where the host list comes from: Termix live,
+// the local offline copy of the last Termix list (when Termix is down), or a
+// host file (jump hosts without access to Termix). Neither the copy nor the
+// file contain secrets: termix.Host has no secret fields.
+package hostsource
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"termix-explorer/internal/termix"
+)
+
+// CacheFile is the offline copy in the data directory (DPAPI-protected).
+const CacheFile = "hosts-cache.bin"
+
+const formatVersion = 1
+
+// ErrNoCache: there is no usable offline copy (missing, or written by
+// another Windows user or PC).
+var ErrNoCache = errors.New("keine Offline-Kopie vorhanden")
+
+// Snapshot is a host list as stored in the offline copy and the host file.
+type Snapshot struct {
+	Version int           `json:"version"`
+	SavedAt time.Time     `json:"savedAt"`
+	Server  string        `json:"server"` // Termix URL it came from, "" for a hand-written file
+	Hosts   []termix.Host `json:"hosts"`
+	Folders []string      `json:"folders"`
+}
+
+// ReadFile reads a host file (plain JSON).
+func ReadFile(path string) (Snapshot, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("Hostdatei %s nicht lesbar: %w", path, err)
+	}
+	s, err := decode(b)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("Hostdatei %s: %w", path, err)
+	}
+	return s, nil
+}
+
+// WriteFile writes a host file (indented JSON).
+func WriteFile(path string, s Snapshot) error {
+	s.Version = formatVersion
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, b, 0o644)
+}
+
+// ReadCache reads the offline copy from dir.
+func ReadCache(dir string) (Snapshot, error) {
+	b, err := os.ReadFile(filepath.Join(dir, CacheFile))
+	if err != nil {
+		return Snapshot{}, ErrNoCache
+	}
+	plain, err := unprotect(b)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("%w (nicht entschlüsselbar: %v)", ErrNoCache, err)
+	}
+	s, err := decode(plain)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("%w (%v)", ErrNoCache, err)
+	}
+	return s, nil
+}
+
+// WriteCache stores the offline copy in dir, readable only by this Windows user.
+func WriteCache(dir string, s Snapshot) error {
+	s.Version = formatVersion
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	enc, err := protect(b)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, CacheFile), enc, 0o600)
+}
+
+func decode(b []byte) (Snapshot, error) {
+	var s Snapshot
+	if err := json.Unmarshal(b, &s); err != nil {
+		return Snapshot{}, fmt.Errorf("kein gültiges JSON: %v", err)
+	}
+	if s.Version == 0 {
+		s.Version = formatVersion // hand-written files may omit it
+	}
+	if s.Version != formatVersion {
+		return Snapshot{}, fmt.Errorf("nicht unterstützte Version %d", s.Version)
+	}
+	normalize(&s)
+	return s, nil
+}
+
+// normalize gives hosts without id unique ids and replaces nil slices.
+func normalize(s *Snapshot) {
+	next := 1
+	for _, h := range s.Hosts {
+		if h.ID >= next {
+			next = h.ID + 1
+		}
+	}
+	for i := range s.Hosts {
+		h := &s.Hosts[i]
+		if h.ID <= 0 {
+			h.ID = next
+			next++
+		}
+		if h.Tags == nil {
+			h.Tags = []string{}
+		}
+		if h.JumpHostIDs == nil {
+			h.JumpHostIDs = []int{}
+		}
+		if h.WebEndpoints == nil {
+			h.WebEndpoints = []termix.WebEndpoint{}
+		}
+		if h.ProtocolAuth == nil {
+			h.ProtocolAuth = map[string]termix.ProtocolLogin{}
+		}
+	}
+	if s.Hosts == nil {
+		s.Hosts = []termix.Host{}
+	}
+	if s.Folders == nil {
+		s.Folders = []string{}
+	}
+}
+
+func writeAtomic(path string, b []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
