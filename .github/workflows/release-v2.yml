@@ -35,7 +35,13 @@ jobs:
           if ($tag -ne $code) { throw "Tag $tag passt nicht zu Version $code in app.go" }
 
       - name: Tests
-        run: go test ./...
+        shell: pwsh
+        run: |
+          # main.go embeds frontend/dist, which only exists after the build:
+          # a placeholder lets the main package (and its tests) compile.
+          New-Item -ItemType Directory -Force frontend/dist | Out-Null
+          Set-Content frontend/dist/index.html ""
+          go test ./...
 
       - name: Build
         run: |
