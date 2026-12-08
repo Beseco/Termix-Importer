@@ -47,6 +47,9 @@ func (s *sessions) closeAll() {
 // login resolves how Termix itself would log in to the host (user, domain,
 // password or key — credential, inherited folder credential, shared host).
 func (a *App) login(h termix.Host) termix.Login {
+	if a.offline() {
+		return a.offlineLogin(h)
+	}
 	c, err := a.client()
 	if err != nil {
 		return termix.Login{User: h.Username}
@@ -56,6 +59,28 @@ func (a *App) login(h termix.Host) termix.Login {
 		proto = ""
 	}
 	return c.ResolveLogin(h, proto)
+}
+
+// offlineLogin is the login without Termix: only the user names known from
+// the host list (or the settings); passwords are typed in the tab.
+func (a *App) offlineLogin(h termix.Host) termix.Login {
+	l := termix.Login{User: h.Username, Source: "offline"}
+	if h.ConnectionType != termix.RDP {
+		return l
+	}
+	s, _ := a.store.Settings()
+	l.User = firstNonEmpty(h.ProtocolAuth[termix.RDP].Username, h.RDPUser, h.Username, s.RDPUser)
+	l.Domain = firstNonEmpty(h.RDPDomain, s.RDPDomain)
+	return l
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, s := range v {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // SessionKind tells the UI how a host is opened: ssh | rdp | web.

@@ -189,6 +189,9 @@ export namespace main {
 	    hosts: termix.Host[];
 	    folders: string[];
 	    server: string;
+	    mode: string;
+	    savedAt: string;
+	    notice: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HostsResult(source);
@@ -199,6 +202,9 @@ export namespace main {
 	        this.hosts = this.convertValues(source["hosts"], termix.Host);
 	        this.folders = source["folders"];
 	        this.server = source["server"];
+	        this.mode = source["mode"];
+	        this.savedAt = source["savedAt"];
+	        this.notice = source["notice"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -496,6 +502,8 @@ export namespace store {
 	    appLock: boolean;
 	    autoLockMinutes: number;
 	    updateCheck: boolean;
+	    hostSource: string;
+	    hostFile: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -519,6 +527,8 @@ export namespace store {
 	        this.appLock = source["appLock"];
 	        this.autoLockMinutes = source["autoLockMinutes"];
 	        this.updateCheck = source["updateCheck"];
+	        this.hostSource = source["hostSource"];
+	        this.hostFile = source["hostFile"];
 	    }
 	}
 

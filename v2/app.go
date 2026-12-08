@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/applock"
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
+	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
@@ -31,6 +34,7 @@ type App struct {
 
 	mu     sync.Mutex
 	hosts  map[int]termix.Host // last loaded hosts incl. raw API objects
+	mode   string              // where they came from: hostsource.ModeTermix | ModeCache | ModeFile
 	plans  map[string]engine.Plan
 	sess   *sessions
 	prober *reach.Prober
@@ -41,7 +45,7 @@ type App struct {
 }
 
 func NewApp(st *store.Store) *App {
-	return &App{store: st, hosts: map[int]termix.Host{}, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
+	return &App{store: st, hosts: map[int]termix.Host{}, mode: hostsource.ModeTermix, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -61,7 +65,20 @@ func (a *App) progress(msg string, done, total int) {
 	runtime.EventsEmit(a.ctx, "progress", map[string]any{"message": msg, "done": done, "total": total})
 }
 
+// errNoTermix: the host list is the offline copy or a host file, so Termix is not used.
+var errNoTermix = errors.New("Im Offline- bzw. Dateimodus nicht verfügbar — Termix wird nicht verwendet")
+
+// offline reports whether the hosts come from the offline copy or a host file.
+func (a *App) offline() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.mode != hostsource.ModeTermix
+}
+
 func (a *App) client() (*termix.Client, error) {
+	if a.offline() {
+		return nil, errNoTermix
+	}
 	s, err := a.store.Settings()
 	if err != nil {
 		return nil, err
@@ -114,20 +131,28 @@ type HostsResult struct {
 	Hosts   []termix.Host `json:"hosts"`
 	Folders []string      `json:"folders"`
 	Server  string        `json:"server"`
+	Mode    string        `json:"mode"`    // termix | cache | file
+	SavedAt string        `json:"savedAt"` // RFC3339: when the offline copy / file was written
+	Notice  string        `json:"notice"`  // why the offline copy is shown
 }
 
 func (a *App) LoadHosts() (HostsResult, error) {
 	if a.locked() {
 		return HostsResult{}, errLocked
 	}
-	c, err := a.client()
+	s, err := a.store.Settings()
 	if err != nil {
 		return HostsResult{}, err
 	}
-	hosts, err := c.ListHosts()
+	cfg := hostsource.Config{Source: s.HostSource, File: s.HostFile, CacheDir: a.store.Dir}
+	if s.TermixURL != "" && s.APIKey != "" {
+		cfg.Remote = clientFor(s)
+	}
+	r, err := hostsource.Load(cfg)
 	if err != nil {
 		return HostsResult{}, err
 	}
+	hosts := r.Hosts
 	folders := map[string]bool{}
 	cache := make(map[int]termix.Host, len(hosts))
 	for _, h := range hosts {
@@ -136,16 +161,22 @@ func (a *App) LoadHosts() (HostsResult, error) {
 			folders[h.Folder] = true
 		}
 	}
-	if fs, err := c.ListFolders(); err == nil {
-		for _, f := range fs {
-			folders[f] = true
-		}
+	for _, f := range r.Folders {
+		folders[f] = true
 	}
 	a.mu.Lock()
 	a.hosts = cache
+	a.mode = r.Mode
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	return HostsResult{Hosts: hosts, Folders: keys(folders), Server: c.BaseURL()}, nil
+	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice}
+	if r.Mode != hostsource.ModeTermix && !r.SavedAt.IsZero() {
+		res.SavedAt = r.SavedAt.Format(time.RFC3339)
+	}
+	if r.Mode == hostsource.ModeFile {
+		res.Server = "Datei: " + filepath.Base(s.HostFile)
+	}
+	return res, nil
 }
 
 func (a *App) cached(id int) (termix.Host, error) {
@@ -318,6 +349,51 @@ func (a *App) ExportHosts(ids []int) (string, error) {
 	}
 	b, _ := json.MarshalIndent(map[string]any{"hosts": out}, "", "  ")
 	return path, os.WriteFile(path, b, 0o644)
+}
+
+// ExportOffline saves the given hosts (none = all loaded) as a host file for
+// the offline/file mode, e.g. for jump hosts. Returns the path ("" if cancelled).
+func (a *App) ExportOffline(ids []int) (string, error) {
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Als Offline-Hostliste exportieren",
+		DefaultFilename: "termix-hostliste.json",
+		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	return path, hostsource.WriteFile(path, a.exportSnapshot(ids))
+}
+
+// exportSnapshot collects the loaded hosts (no secrets: termix.Host has none).
+func (a *App) exportSnapshot(ids []int) hostsource.Snapshot {
+	a.mu.Lock()
+	var hosts []termix.Host
+	if len(ids) == 0 {
+		for _, h := range a.hosts {
+			hosts = append(hosts, h)
+		}
+	} else {
+		for _, id := range ids {
+			if h, ok := a.hosts[id]; ok {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	mode := a.mode
+	a.mu.Unlock()
+	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
+	folders := map[string]bool{}
+	for _, h := range hosts {
+		if h.Folder != "" {
+			folders[h.Folder] = true
+		}
+	}
+	snap := hostsource.Snapshot{SavedAt: time.Now(), Hosts: hosts, Folders: keys(folders)}
+	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile {
+		snap.Server = s.TermixURL
+	}
+	return snap
 }
 
 // ── Sources & profiles ────────────────────────────────────────────

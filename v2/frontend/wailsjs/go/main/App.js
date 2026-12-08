@@ -38,6 +38,10 @@ export function ExportHosts(arg1) {
   return window['go']['main']['App']['ExportHosts'](arg1);
 }
 
+export function ExportOffline(arg1) {
+  return window['go']['main']['App']['ExportOffline'](arg1);
+}
+
 export function FilesClose(arg1) {
   return window['go']['main']['App']['FilesClose'](arg1);
 }

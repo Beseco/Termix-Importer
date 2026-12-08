@@ -14,9 +14,13 @@ type HostState struct {
 // HostStatus combines Termix' own status checks with a TCP check from this PC
 // for hosts Termix doesn't monitor (setting "localStatusCheck").
 func (a *App) HostStatus() (map[int]HostState, error) {
-	c, err := a.client()
-	if err != nil {
-		return nil, err
+	offline := a.offline()
+	var c *termix.Client
+	if !offline {
+		var err error
+		if c, err = a.client(); err != nil {
+			return nil, err
+		}
 	}
 	s, err := a.store.Settings()
 	if err != nil {
@@ -30,7 +34,10 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 	a.mu.Unlock()
 
 	out := make(map[int]HostState, len(hosts))
-	termixStatus, _ := c.Statuses() // older Termix or no checks: empty
+	termixStatus := map[int]string{}
+	if c != nil {
+		termixStatus, _ = c.Statuses() // older Termix or no checks: empty
+	}
 	var probe []reach.Target
 	for _, h := range hosts {
 		switch termixStatus[h.ID] {
@@ -40,7 +47,7 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 			out[h.ID] = HostState{reach.Offline, "Termix: offline"}
 		default:
 			out[h.ID] = HostState{reach.Unknown, "nicht geprüft"}
-			if s.LocalStatusCheck {
+			if s.LocalStatusCheck || offline { // without Termix this is the only check
 				probe = append(probe, reach.Target{ID: h.ID, Address: h.IP, Port: h.Port})
 			}
 		}
