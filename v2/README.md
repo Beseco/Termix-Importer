@@ -121,6 +121,38 @@ TermixExplorer.exe profiles                             # Profile auflisten
 ```
 Exit-Codes: 0 = ok, 1 = Fehler, 2 = Teilfehler — geeignet für die Windows-Aufgabenplanung.
 
+**Zentraler Sync (Docker)** — unabhängig von einem PC, als Container neben Termix
+1. Profil im Explorer einrichten und mit „Quelle abfragen (Vorschau)“ prüfen. Für Proxmox ein API-Token mit
+   Leserechten verwenden.
+2. In Termix einen eigenen Benutzer „sync“ mit API-Key anlegen. Neue Hosts gehören diesem Benutzer — damit das Team
+   sie sieht, im Profil **„Neue Hosts teilen mit“** die Rolle(n) eintragen (der Export warnt, wenn das fehlt).
+3. Sync-Seite → „Alle Profile für den Server exportieren…“. Die Datei (ohne Passwörter/Tokens; Ordner nur beim
+   Anlegen, verschwundene Hosts markieren) auf den Server als `termix-sync/profiles.json` neben die
+   `docker-compose.yml` von Termix kopieren und für den Container lesbar machen (`chmod 644`).
+4. Image bauen: `docker build -t termix-sync https://git.lrafs.net/beubl/Termix-Explorer.git#v2.12.0:v2`
+   (ist das Repo privat: einmal `git clone`, dann `docker build -t termix-sync Termix-Explorer/v2`).
+5. Den angezeigten Compose-Ausschnitt einfügen (Vorlage: `internal/serversync/docker-compose.example.yml`), die
+   Geheimnisse in die `.env` daneben schreiben, `docker compose up -d termix-sync`, Ergebnis mit
+   `docker logs -f termix-sync`.
+
+| Variable | Bedeutung |
+|---|---|
+| `TERMIX_URL`, `TERMIX_API_KEY` | Termix-Adresse (im Compose-Netz intern) und API-Key des Sync-Benutzers |
+| `TERMIX_VERIFY_SSL` | `false` für selbst signierte Zertifikate (Standard `true`) |
+| `SYNC_INTERVAL` | Takt, z. B. `15m` (Standard), mindestens `1m` |
+| `SYNC_ONCE=1` | nur ein Lauf (Test), Exit-Code 0 / 2 bei Fehlern |
+| `SYNC_<PROFIL>_TOKEN` / `_PASSWORD` | Geheimnis je Profil; Profilname groß, Sonderzeichen → `_` („Proxmox Süd“ → `SYNC_PROXMOX_S_D_TOKEN`) |
+
+Verhalten: sofort ein Lauf, dann im Takt; eine Logzeile je Profil („12 Geräte, 1 neu, 0 geändert, 2 markiert“).
+Der Container **löscht nie** — Hosts, die in der Quelle fehlen, bekommen den Tag `nicht-in-quelle` und verlieren
+ihn wieder, wenn sie zurückkommen. Von Hand verschobene Hosts und von Hand gesetzte Tags bleiben erhalten; ein
+Tier-Tag aus der Quelle (z. B. Proxmox-Tag `tier1`) ersetzt den bisherigen. Die Profildatei wird bei jedem Lauf neu
+gelesen — nach einem neuen Export ist kein Neustart nötig.
+
+**Proxmox-Quelle:** Abfrage über `/cluster/resources` (ein Aufruf für den ganzen Cluster). Ordner = Proxmox-Pool
+(ohne Pool „Proxmox“), Migrationen zwischen Nodes verschieben nichts. Proxmox-Tags werden übernommen. Die Kennung
+ist `Clustername + VMID` — egal, über welchen Node abgefragt wird; Sync-Stände älterer Versionen werden übernommen.
+
 ## Daten & Sicherheit
 
 | Was | Wo |
@@ -168,6 +200,7 @@ Aufbau:
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
 | `internal/termixmock` | In-Memory-Termix für Tests und `tools/mocktermix` |
+| `internal/serversync`, `cmd/termix-sync` | Zentraler Sync im Container: Exportformat, Läufe, Programm (`Dockerfile`) |
 | `app.go`, `cli.go`, `service.go` | Anbindung an die Oberfläche bzw. Kommandozeile |
 | `frontend/` | React + Fluent UI 2 |
 
