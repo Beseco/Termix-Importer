@@ -32,7 +32,9 @@ try {
     Set-Content -NoNewline -Encoding ascii $sumFile "$sum  TermixExplorer.exe`n"
     Pop-Location
 
+    # Der erste Push scheitert manchmal an der Anmeldung, der zweite klappt.
     git -C $root push $Remote main "refs/tags/$Tag"
+    if ($LASTEXITCODE) { git -C $root push $Remote main "refs/tags/$Tag" }
     if ($LASTEXITCODE) { throw "Push nach $Remote fehlgeschlagen" }
 
     $body = @{
