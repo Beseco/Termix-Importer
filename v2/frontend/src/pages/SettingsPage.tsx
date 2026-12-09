@@ -245,7 +245,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
             </Section>
 
             <Section title="Updates und Installation"
-                     description="Neue Versionen kommen als GitHub-Release. Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
+                     description="Neue Versionen kommen von git.lrafs.net (sonst GitHub). Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
                 <Switch label="Beim Start nach neuen Versionen suchen" checked={s.updateCheck}
                         onChange={(_, d) => set({updateCheck: d.checked})}/>
                 <UpdateSettings/>

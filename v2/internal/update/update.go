@@ -1,5 +1,7 @@
-// Package update checks GitHub releases for a newer Termix Explorer, replaces
-// the running EXE, and installs it per user (no admin rights).
+// Package update checks the release pages for a newer Termix Explorer,
+// replaces the running EXE, and installs it per user (no admin rights).
+// The internal Gitea comes first: the office firewall blocks EXE downloads
+// from GitHub, which stays as the fallback for machines outside.
 package update
 
 import (
@@ -18,24 +20,40 @@ import (
 	"time"
 )
 
-// Repo is the GitHub repository releases are published in.
-const Repo = "Beseco/Termix-Importer"
+// Source is a release page with a GitHub-compatible API (GitHub or Gitea).
+type Source struct {
+	Name string // shown to the user
+	API  string // API base, e.g. https://api.github.com
+	Repo string // owner/name
+}
+
+// Sources are asked in this order; on the same version the first one wins.
+var Sources = []Source{
+	{Name: "git.lrafs.net", API: "https://git.lrafs.net/api/v1", Repo: "beubl/Termix-Explorer"},
+	{Name: "GitHub", API: "https://api.github.com", Repo: "Beseco/Termix-Importer"},
+}
 
 // AssetName is the release file that contains the program.
 const AssetName = "TermixExplorer.exe"
 
 // Release is a newer version available for download.
 type Release struct {
-	Version   string `json:"version"`
-	Notes     string `json:"notes"`
-	URL       string `json:"url"`      // release page
-	Download  string `json:"download"` // EXE asset
-	SHA256    string `json:"sha256"`   // from an optional TermixExplorer.exe.sha256 asset
-	Published string `json:"published"`
+	Version   string   `json:"version"`
+	Notes     string   `json:"notes"`
+	URL       string   `json:"url"`      // release page
+	Download  string   `json:"download"` // EXE asset
+	SHA256    string   `json:"sha256"`   // from an optional TermixExplorer.exe.sha256 asset
+	Published string   `json:"published"`
+	Source    string   `json:"source"`  // where Download comes from
+	Mirrors   []Mirror `json:"mirrors"` // the same version elsewhere, tried if Download fails
 }
 
-// APIBase can be replaced in tests.
-var APIBase = "https://api.github.com"
+// Mirror is another source offering the same version.
+type Mirror struct {
+	Source   string `json:"source"`
+	Download string `json:"download"`
+	SHA256   string `json:"sha256"`
+}
 
 // Client uses the system proxy (GitHub is outside the internal network).
 var Client = &http.Client{Timeout: 60 * time.Second}
@@ -73,18 +91,43 @@ func Newer(a, b string) bool {
 }
 
 // Check returns the newest release that is newer than current and contains
-// the EXE, or nil. Pre-releases and drafts are ignored.
+// the EXE, or nil. Pre-releases and drafts are ignored. Every source is asked;
+// an unreachable one is skipped, and only if all fail is that an error.
 func Check(ctx context.Context, current string) (*Release, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/repos/%s/releases?per_page=20", APIBase, Repo), nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
+	var best *Release
+	var errs []string
+	for _, src := range Sources {
+		rel, err := checkSource(ctx, src, current)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		switch {
+		case rel == nil:
+		case best == nil || Newer(rel.Version, best.Version):
+			best = rel
+		case rel.Version == best.Version:
+			best.Mirrors = append(best.Mirrors, Mirror{Source: rel.Source, Download: rel.Download, SHA256: rel.SHA256})
+		}
+	}
+	if len(errs) == len(Sources) && len(errs) > 0 {
+		return nil, errors.New(strings.Join(errs, "; "))
+	}
+	return best, nil
+}
+
+func checkSource(ctx context.Context, src Source, current string) (*Release, error) {
+	// per_page is GitHub's, limit is Gitea's name for the page size.
+	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/repos/%s/releases?per_page=20&limit=20", src.API, src.Repo), nil)
+	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "TermixExplorer-Updater")
 	resp, err := Client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("GitHub nicht erreichbar: %w", err)
+		return nil, fmt.Errorf("%s nicht erreichbar: %w", src.Name, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("GitHub: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("%s: HTTP %d", src.Name, resp.StatusCode)
 	}
 	var list []struct {
 		Tag        string `json:"tag_name"`
@@ -99,14 +142,14 @@ func Check(ctx context.Context, current string) (*Release, error) {
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", src.Name, err)
 	}
 	var best *Release
 	for _, r := range list {
 		if r.Draft || r.Prerelease || !Newer(r.Tag, current) {
 			continue
 		}
-		rel := Release{Version: strings.TrimPrefix(r.Tag, "v"), Notes: r.Body, URL: r.HTMLURL, Published: r.Published}
+		rel := Release{Version: strings.TrimPrefix(r.Tag, "v"), Notes: r.Body, URL: r.HTMLURL, Published: r.Published, Source: src.Name}
 		var sumURL string
 		for _, a := range r.Assets {
 			switch a.Name {
@@ -147,8 +190,40 @@ func fetchSum(ctx context.Context, url string) string {
 
 // Apply downloads the release and replaces exe (the running program: Windows
 // allows renaming it). The old file stays as <exe>.old until the next start.
+// If the download fails, the mirrors are tried in order.
 func Apply(ctx context.Context, rel Release, exe string, progress func(done, total int64)) error {
-	req, _ := http.NewRequestWithContext(ctx, "GET", rel.Download, nil)
+	tries := append([]Mirror{{Source: rel.Source, Download: rel.Download, SHA256: rel.SHA256}}, rel.Mirrors...)
+	tmp := exe + ".new"
+	var first error
+	for _, m := range tries {
+		err := download(ctx, m, tmp, progress)
+		if err == nil {
+			first = nil
+			break
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	if first != nil {
+		return first
+	}
+	old := exe + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("Programmdatei nicht ersetzbar: %w", err)
+	}
+	if err := os.Rename(tmp, exe); err != nil {
+		_ = os.Rename(old, exe)
+		return err
+	}
+	return nil
+}
+
+// download writes m to tmp and checks size and checksum; on error tmp is gone.
+func download(ctx context.Context, m Mirror, tmp string, progress func(done, total int64)) error {
+	req, _ := http.NewRequestWithContext(ctx, "GET", m.Download, nil)
 	req.Header.Set("User-Agent", "TermixExplorer-Updater")
 	resp, err := Client.Do(req)
 	if err != nil {
@@ -156,9 +231,8 @@ func Apply(ctx context.Context, rel Release, exe string, progress func(done, tot
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("Download: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("Download von %s: HTTP %d", m.Source, resp.StatusCode)
 	}
-	tmp := exe + ".new"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
 		return err
@@ -194,19 +268,9 @@ func Apply(ctx context.Context, rel Release, exe string, progress func(done, tot
 		os.Remove(tmp)
 		return errors.New("Download unvollständig")
 	}
-	if rel.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != rel.SHA256 {
+	if m.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != m.SHA256 {
 		os.Remove(tmp)
 		return errors.New("Prüfsumme stimmt nicht — Update verworfen")
-	}
-	old := exe + ".old"
-	_ = os.Remove(old)
-	if err := os.Rename(exe, old); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("Programmdatei nicht ersetzbar: %w", err)
-	}
-	if err := os.Rename(tmp, exe); err != nil {
-		_ = os.Rename(old, exe)
-		return err
 	}
 	return nil
 }

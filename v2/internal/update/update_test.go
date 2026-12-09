@@ -28,29 +28,62 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+// fakeSource serves a release list at /api/repos/o/r/releases plus the files.
+type fakeSource struct {
+	srv      *httptest.Server
+	list     string // %[1]s = server URL
+	payload  []byte
+	exeCalls int
+	exeFails bool
+}
+
+func newFake(t *testing.T, list string, payload []byte) *fakeSource {
+	f := &fakeSource{list: list, payload: payload}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/repos/o/r/releases", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, f.list, f.srv.URL)
+	})
+	mux.HandleFunc("/exe", func(w http.ResponseWriter, r *http.Request) {
+		f.exeCalls++
+		if f.exeFails {
+			http.Error(w, "blocked", http.StatusForbidden)
+			return
+		}
+		w.Write(f.payload)
+	})
+	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
+		s := sha256.Sum256(f.payload)
+		fmt.Fprintf(w, "%s  TermixExplorer.exe\n", hex.EncodeToString(s[:]))
+	})
+	f.srv = httptest.NewServer(mux)
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeSource) source(name string) Source {
+	return Source{Name: name, API: f.srv.URL + "/api", Repo: "o/r"}
+}
+
+func withSources(t *testing.T, s ...Source) {
+	old := Sources
+	Sources = s
+	t.Cleanup(func() { Sources = old })
+}
+
+const release29 = `[
+ {"tag_name":"v3.0.0","prerelease":true,"assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/x"}]},
+ {"tag_name":"v2.9.0","body":"Neu","assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/exe"},
+   {"name":"TermixExplorer.exe.sha256","browser_download_url":"%[1]s/sum"}]},
+ {"tag_name":"v2.9.5","assets":[]},
+ {"tag_name":"v0.9.1","assets":[]}]`
+
 func TestCheckAndApply(t *testing.T) {
 	payload := []byte(strings.Repeat("X", 2<<20))
-	sum := sha256.Sum256(payload)
-	mux := http.NewServeMux()
-	var base string
-	mux.HandleFunc("/repos/"+Repo+"/releases", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `[
-		 {"tag_name":"v3.0.0","prerelease":true,"assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/x"}]},
-		 {"tag_name":"v2.9.0","body":"Neu","assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/exe"},
-		   {"name":"TermixExplorer.exe.sha256","browser_download_url":"%[1]s/sum"}]},
-		 {"tag_name":"v2.9.5","assets":[]},
-		 {"tag_name":"v0.9.1","assets":[]}]`, base)
-	})
-	mux.HandleFunc("/exe", func(w http.ResponseWriter, r *http.Request) { w.Write(payload) })
-	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%s  TermixExplorer.exe\n", hex.EncodeToString(sum[:]))
-	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	base, APIBase = srv.URL, srv.URL
+	src := newFake(t, release29, payload)
+	withSources(t, src.source("A"))
 
 	rel, err := Check(context.Background(), "2.8.0")
-	if err != nil || rel == nil || rel.Version != "2.9.0" || rel.SHA256 == "" {
+	if err != nil || rel == nil || rel.Version != "2.9.0" || rel.SHA256 == "" || rel.Source != "A" {
 		t.Fatalf("%+v %v", rel, err)
 	}
 	if r, _ := Check(context.Background(), "2.9.0"); r != nil {
@@ -77,5 +110,76 @@ func TestCheckAndApply(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); len(b) != len(payload) {
 		t.Fatal("failed update must leave the exe untouched")
+	}
+}
+
+func TestCheckPrefersFirstSourceOnSameVersion(t *testing.T) {
+	internal := newFake(t, release29, []byte(strings.Repeat("I", 2<<20)))
+	github := newFake(t, release29, []byte(strings.Repeat("G", 2<<20)))
+	withSources(t, internal.source("intern"), github.source("GitHub"))
+
+	rel, err := Check(context.Background(), "2.8.0")
+	if err != nil || rel == nil {
+		t.Fatalf("%+v %v", rel, err)
+	}
+	if rel.Source != "intern" || len(rel.Mirrors) != 1 || rel.Mirrors[0].Source != "GitHub" {
+		t.Fatalf("want intern first with GitHub as mirror: %+v", rel)
+	}
+}
+
+func TestCheckTakesNewestAcrossSources(t *testing.T) {
+	internal := newFake(t, release29, []byte(strings.Repeat("I", 2<<20)))
+	github := newFake(t, strings.ReplaceAll(release29, "v2.9.0", "v2.9.1"), []byte(strings.Repeat("G", 2<<20)))
+	withSources(t, internal.source("intern"), github.source("GitHub"))
+
+	rel, _ := Check(context.Background(), "2.8.0")
+	if rel == nil || rel.Version != "2.9.1" || rel.Source != "GitHub" {
+		t.Fatalf("newest version must win: %+v", rel)
+	}
+}
+
+func TestCheckSurvivesUnreachableSource(t *testing.T) {
+	github := newFake(t, release29, []byte(strings.Repeat("G", 2<<20)))
+	dead := Source{Name: "intern", API: "http://127.0.0.1:1/api", Repo: "o/r"}
+	withSources(t, dead, github.source("GitHub"))
+
+	rel, err := Check(context.Background(), "2.8.0")
+	if err != nil || rel == nil || rel.Source != "GitHub" {
+		t.Fatalf("unreachable source must be skipped: %+v %v", rel, err)
+	}
+
+	withSources(t, dead)
+	if _, err := Check(context.Background(), "2.8.0"); err == nil || !strings.Contains(err.Error(), "intern") {
+		t.Fatalf("all sources down must report an error naming them: %v", err)
+	}
+}
+
+func TestApplyFallsBackToMirror(t *testing.T) {
+	internal := newFake(t, release29, []byte(strings.Repeat("I", 2<<20)))
+	github := newFake(t, release29, []byte(strings.Repeat("G", 2<<20)))
+	internal.exeFails = true
+	withSources(t, internal.source("intern"), github.source("GitHub"))
+
+	rel, err := Check(context.Background(), "2.8.0")
+	if err != nil || rel == nil {
+		t.Fatalf("%+v %v", rel, err)
+	}
+	exe := filepath.Join(t.TempDir(), AssetName)
+	os.WriteFile(exe, []byte("alt"), 0o755)
+	if err := Apply(context.Background(), *rel, exe, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe); b[0] != 'G' {
+		t.Fatal("exe must come from the mirror")
+	}
+	if internal.exeCalls != 1 || github.exeCalls != 1 {
+		t.Fatalf("calls intern=%d github=%d", internal.exeCalls, github.exeCalls)
+	}
+}
+
+func TestDefaultSourcesInternalFirst(t *testing.T) {
+	if len(Sources) != 2 || !strings.Contains(Sources[0].API, "git.lrafs.net") || Sources[0].Repo != "beubl/Termix-Explorer" ||
+		Sources[1].API != "https://api.github.com" || Sources[1].Repo != "Beseco/Termix-Importer" {
+		t.Fatalf("%+v", Sources)
 	}
 }

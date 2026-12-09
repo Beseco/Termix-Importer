@@ -34,7 +34,7 @@ type Settings struct {
 	LocalStatusCheck bool     `json:"localStatusCheck"` // TCP check from this PC for hosts Termix does not monitor
 	AppLock          bool     `json:"appLock"`          // lock at start, on Windows lock and when idle
 	AutoLockMinutes  int      `json:"autoLockMinutes"`  // 0 = only at start and on Windows lock
-	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions on GitHub at start
+	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions at start (git.lrafs.net, GitHub)
 	HostSource       string   `json:"hostSource"`       // termix | file (host file, Termix is not used)
 	HostFile         string   `json:"hostFile"`         // path of the host file for HostSource "file"
 }

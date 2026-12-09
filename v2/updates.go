@@ -51,7 +51,7 @@ func (a *App) startupUpdate() {
 	}()
 }
 
-// CheckUpdate asks GitHub for a newer version.
+// CheckUpdate asks the release sources for a newer version.
 func (a *App) CheckUpdate() UpdateInfo {
 	info := UpdateInfo{Current: Version, Installed: update.Installed(exePath()), InstallDir: update.InstallDir()}
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)

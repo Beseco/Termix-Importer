@@ -704,6 +704,22 @@ export namespace termix {
 
 export namespace update {
 	
+	export class Mirror {
+	    source: string;
+	    download: string;
+	    sha256: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Mirror(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.download = source["download"];
+	        this.sha256 = source["sha256"];
+	    }
+	}
 	export class Release {
 	    version: string;
 	    notes: string;
@@ -711,6 +727,8 @@ export namespace update {
 	    download: string;
 	    sha256: string;
 	    published: string;
+	    source: string;
+	    mirrors: Mirror[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Release(source);
@@ -724,7 +742,27 @@ export namespace update {
 	        this.download = source["download"];
 	        this.sha256 = source["sha256"];
 	        this.published = source["published"];
+	        this.source = source["source"];
+	        this.mirrors = this.convertValues(source["mirrors"], Mirror);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

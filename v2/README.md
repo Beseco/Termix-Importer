@@ -79,11 +79,15 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 **Verteilung und Updates**
 - „Installieren“ (Einstellungen) kopiert den Explorer nach `%LOCALAPPDATA%\Programs\TermixExplorer` und legt einen
   Startmenü-Eintrag an — ohne Adminrechte.
-- Beim Start wird auf GitHub nach einer neueren Version gesucht (abschaltbar); „Jetzt aktualisieren“ lädt sie,
-  prüft die SHA-256-Summe, ersetzt die EXE und startet neu.
+- Beim Start wird nach einer neueren Version gesucht (abschaltbar): zuerst auf git.lrafs.net
+  (`beubl/Termix-Explorer`), dann auf GitHub. Gewinnt die neueste Version; bei gleicher Version die interne Quelle,
+  weil die Firewall EXE-Downloads von GitHub sperrt. „Jetzt aktualisieren“ lädt sie (bei Fehler von der anderen
+  Quelle), prüft die SHA-256-Summe, ersetzt die EXE und startet neu.
 - **Release erstellen:** Version in `app.go` (und `wails.json`) erhöhen, committen, Tag pushen:
   `git tag v2.8.0 && git push origin v2.8.0` — der Workflow `.github/workflows/release-v2.yml` testet, baut und
-  veröffentlicht `TermixExplorer.exe` samt Prüfsumme.
+  veröffentlicht `TermixExplorer.exe` samt Prüfsumme. Danach dieselbe Version auf git.lrafs.net bereitstellen
+  (GitHub-Actions erreicht den internen Server nicht): `GITEA_TOKEN` setzen (Recht `write:repository`) und
+  `pwsh tools/publish-gitea.ps1 -Tag v2.8.0` — baut den Tag, pusht ihn nach `lrafs` und lädt EXE + Prüfsumme hoch.
 
 **Sync** (Quelle → Termix)
 - Profile für vCenter/ESXi, Proxmox (QEMU + LXC, API-Token oder Passwort), RDM-Export (JSON/CSV), CSV, nmap-Scan
@@ -147,7 +151,7 @@ Aufbau:
 | `internal/rdphost` | RDP-Hilfsprogramm (C#, ActiveX); neu bauen mit `go generate ./internal/rdphost` |
 | `internal/applock` | App-Sperre: Zustand, Windows-Sperre/Inaktivität, Windows Hello bzw. Windows-Anmeldung |
 | `internal/web` | Einbett-Prüfung von Web-Seiten, Edge-App-Fenster |
-| `internal/update` | Update-Prüfung (GitHub-Releases), Selbstaktualisierung, Installationsort |
+| `internal/update` | Update-Prüfung (git.lrafs.net, dann GitHub-Releases), Selbstaktualisierung, Installationsort |
 | `internal/filexfer` | Dateiübertragung (SFTP): Auflisten, Up-/Download, Ordner, Löschen |
 | `internal/reach` | Erreichbarkeitsprüfung per TCP (parallel, zwischengespeichert) |
 | `internal/connect` | Externe Clients: Windows Terminal/OpenSSH, mstsc |
