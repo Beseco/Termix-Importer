@@ -80,7 +80,7 @@ import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} 
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 import ShareDialog from '../components/ShareDialog'
-import {hasTier, tierList} from '../lib/tiers'
+import {hasTier, tierKey, tierList} from '../lib/tiers'
 
 const useStyles = makeStyles({
     page: {display: 'flex', height: '100%', minHeight: 0},
@@ -244,9 +244,14 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     }, [load, p.reloadToken])
 
     // Reachability: right after loading and every 30 s while the page is visible.
+    // Only the newest request may set the status: after a view change an older,
+    // slower check (other tier, Termix vs. local) must not overwrite the new one.
+    const statusSeq = useRef(0)
     const refreshStatus = useCallback(() => {
-        App.HostStatus().then(r => setStatus(new Map(Object.entries(r ?? {}).map(([k, v]) => [Number(k), v]))))
-            .catch(() => undefined)
+        const seq = ++statusSeq.current
+        App.HostStatus().then(r => {
+            if (seq === statusSeq.current) setStatus(new Map(Object.entries(r ?? {}).map(([k, v]) => [Number(k), v])))
+        }).catch(() => undefined)
     }, [])
     useEffect(() => {
         if (!p.active || !hosts.length) return
@@ -314,7 +319,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const tierHosts = useMemo(() => hosts.filter(h => hasTier(h.tags, tier)), [hosts, tier])
     const tiers = useMemo(() => {
         const l = tierList(hosts.map(h => h.tags))
-        return tier && !l.some(t => t.toLowerCase() === tier.toLowerCase()) ? [...l, tier] : l
+        return tier && !l.some(t => tierKey(t) === tierKey(tier)) ? [...l, tier] : l
     }, [hosts, tier])
     const reachHosts = useMemo(() => onlyReachable
         ? tierHosts.filter(h => status.get(h.id)?.state !== 'offline') : tierHosts, [tierHosts, status, onlyReachable])
@@ -325,6 +330,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const saveView = async (t: string, only: boolean) => {
         setTierState(t)
         setOnlyReachableState(only)
+        statusSeq.current++ // drop checks still running for the old view
         setStatus(new Map()) // old results came from another view
         try {
             await App.SetHostView(t, only)

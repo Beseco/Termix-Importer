@@ -1,5 +1,6 @@
 // Package tiers maps hosts to admin tiers through Termix tags: a tag that
-// starts with "tier" (any case, e.g. "tier0", "Tier 1", "tier-2") names a tier.
+// starts with "tier" and a digit (any case, e.g. "tier0", "Tier 1", "tier-2")
+// names a tier; "tiered-storage" does not.
 package tiers
 
 import (
@@ -12,10 +13,10 @@ func Key(tag string) string {
 	return strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(strings.TrimSpace(tag)))
 }
 
-// IsTier reports whether tag names a tier.
+// IsTier reports whether tag names a tier: "tier" followed by a digit.
 func IsTier(tag string) bool {
 	k := Key(tag)
-	return len(k) > len("tier") && strings.HasPrefix(k, "tier")
+	return len(k) > len("tier") && strings.HasPrefix(k, "tier") && k[4] >= '0' && k[4] <= '9'
 }
 
 // Has reports whether tags contain tier; an empty tier means "all hosts".

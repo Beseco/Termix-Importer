@@ -62,7 +62,7 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
 - Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
 
 **Tiers, Erreichbarkeit, Freigabe**
-- **Tier:** Ein Tag, der mit „tier“ beginnt (`tier0`, `Tier 1`, `tier-2`), ordnet einen Host einem Tier zu. In der
+- **Tier:** Ein Tag aus „tier“ und einer Ziffer (`tier0`, `Tier 1`, `tier-2`), ordnet einen Host einem Tier zu. In der
   Hostübersicht wählt man pro PC ein Tier; angezeigt und geprüft werden dann nur dessen Hosts. „Tier zuweisen…“
   (Werkzeugleiste/Kontextmenü) ersetzt den Tier-Tag der Auswahl, andere Tags bleiben; „0“ wird zu `tier0`.
 - **Nur erreichbare:** prüft jeden Host per TCP von diesem PC aus (nicht den Termix-Status, der die Sicht des

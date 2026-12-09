@@ -11,7 +11,7 @@ func TestIsTier(t *testing.T) {
 			t.Errorf("%q must be a tier", s)
 		}
 	}
-	for _, s := range []string{"frontier", "prod", "", "tie"} {
+	for _, s := range []string{"frontier", "prod", "", "tie", "tiered-storage", "tierlist"} {
 		if IsTier(s) {
 			t.Errorf("%q must not be a tier", s)
 		}

@@ -1,10 +1,10 @@
-// Same rules as internal/tiers (Go): a tag starting with "tier" names a tier,
+// Same rules as internal/tiers (Go): "tier" followed by a digit names a tier,
 // compared in lower case without spaces, "-" and "_".
 export const tierKey = (t: string) => t.trim().toLowerCase().replace(/[\s_-]/g, '')
 
 export const isTier = (t: string) => {
     const k = tierKey(t)
-    return k.length > 4 && k.startsWith('tier')
+    return /^tier[0-9]/.test(k)
 }
 
 export const hasTier = (tags: string[] | null | undefined, tier: string) =>
