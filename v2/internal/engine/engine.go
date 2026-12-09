@@ -12,6 +12,7 @@ import (
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
+	"termix-explorer/internal/tiers"
 )
 
 // Plan actions.
@@ -21,6 +22,9 @@ const (
 	Unchanged = "unchanged"
 	Orphan    = "orphan" // known from an earlier sync, no longer in the source
 )
+
+// OrphanTag marks hosts that disappeared from the source (OrphanPolicy "mark").
+const OrphanTag = "nicht-in-quelle"
 
 // API is the subset of the Termix client the engine needs.
 type API interface {
@@ -60,7 +64,7 @@ func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host 
 	case d.IsLinux():
 		osTag = "linux"
 	}
-	tags := uniq(append([]string{p.SourceType, osTag}, p.Tags...))
+	tags := uniq(append(append([]string{p.SourceType, osTag}, p.Tags...), d.Tags...))
 	h := termix.Host{
 		Name:   d.Name,
 		IP:     d.IP,
@@ -169,9 +173,15 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 		item := Item{Key: d.Key, Device: &d, Desired: &want, Credential: CredentialFor(want, p, s)}
 
 		var ex *termix.Host
-		if id, ok := state[d.Key]; ok {
-			if h := byID[id]; h != nil && !used[id] {
-				ex = h
+		legacy := d.Meta["legacyKey"]
+		if legacy != "" {
+			seen[legacy] = true
+		}
+		for _, k := range []string{d.Key, legacy} {
+			if id, ok := state[k]; ok && k != "" && ex == nil {
+				if h := byID[id]; h != nil && !used[id] {
+					ex = h
+				}
 			}
 		}
 		if ex == nil {
@@ -196,7 +206,10 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 			used[ex.ID] = true
 			cp := *ex
 			item.Existing = &cp
-			item.Changes = diff(*ex, want)
+			if p.FolderOnCreate {
+				want.Folder = NormalizeFolder(ex.Folder)
+			}
+			item.Changes = diff(*ex, want, d.Tags)
 			if len(item.Changes) > 0 {
 				item.Action = Update
 			} else {
@@ -244,7 +257,10 @@ func itemName(it Item) string {
 	return it.Key
 }
 
-func diff(old, want termix.Host) []Change {
+// diff lists what a sync would change. Tags count only where the source itself
+// brings tags (or the host carries the orphan mark): profile and OS tags are
+// added on the next real update, not worth a write of their own.
+func diff(old, want termix.Host, srcTags []string) []Change {
 	var c []Change
 	add := func(field, o, n string) {
 		if o != n {
@@ -256,7 +272,58 @@ func diff(old, want termix.Host) []Change {
 	add("folder", NormalizeFolder(old.Folder), want.Folder)
 	add("connectionType", old.ConnectionType, want.ConnectionType)
 	add("port", fmt.Sprint(old.Port), fmt.Sprint(want.Port))
+	if nt := wantTags(old.Tags, srcTags); !sameTags(nt, old.Tags) {
+		add("tags", strings.Join(old.Tags, ", "), strings.Join(nt, ", "))
+	}
 	return c
+}
+
+// wantTags merges source tags into a host's tags: tags set by hand stay, the
+// orphan mark goes, and a tier tag from the source replaces the host's tier.
+func wantTags(existing, desired []string) []string {
+	out := []string{}
+	for _, t := range existing {
+		if !strings.EqualFold(t, OrphanTag) {
+			out = append(out, t)
+		}
+	}
+	for _, t := range desired {
+		if tiers.IsTier(t) {
+			out = tiers.Set(out, t)
+			break
+		}
+	}
+	have := map[string]bool{}
+	for _, t := range out {
+		have[strings.ToLower(t)] = true
+	}
+	for _, t := range desired {
+		if k := strings.ToLower(t); !have[k] {
+			have[k] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func sameTags(a, b []string) bool {
+	set := func(ts []string) map[string]bool {
+		m := map[string]bool{}
+		for _, t := range ts {
+			m[strings.ToLower(t)] = true
+		}
+		return m
+	}
+	sa, sb := set(a), set(b)
+	if len(sa) != len(sb) {
+		return false
+	}
+	for k := range sa {
+		if !sb[k] {
+			return false
+		}
+	}
+	return true
 }
 
 // ── Execute ───────────────────────────────────────────────────────
@@ -397,6 +464,22 @@ func Execute(api API, plan Plan, p store.Profile, s store.Settings, opt Options)
 		}
 	}
 
+	// 3b. Mark orphans instead of deleting them.
+	if p.OrphanPolicy == "mark" {
+		for _, it := range plan.Items {
+			if it.Action != Orphan || hasTag(it.Existing.Tags, OrphanTag) {
+				continue
+			}
+			h := *it.Existing
+			h.Tags = append(append([]string{}, h.Tags...), OrphanTag)
+			if err := api.UpdateHost(h.ID, h.UpdatePayload()); err != nil {
+				fail("Markieren %s: %v", h.Name, err)
+			} else {
+				rec.Marked++
+			}
+		}
+	}
+
 	// 4. Share new hosts with roles.
 	roleNames := p.ShareRoles
 	if len(roleNames) == 0 {
@@ -424,7 +507,7 @@ func merged(ex, want termix.Host) termix.Host {
 			h.RDPUser, h.RDPDomain, h.RDPIgnoreCert = want.RDPUser, want.RDPDomain, want.RDPIgnoreCert
 		}
 	}
-	h.Tags = uniq(append(append([]string{}, ex.Tags...), want.Tags...))
+	h.Tags = wantTags(ex.Tags, want.Tags)
 	return h
 }
 
@@ -526,4 +609,13 @@ func orInt(n, d int) int {
 		return d
 	}
 	return n
+}
+
+func hasTag(tags []string, tag string) bool {
+	for _, t := range tags {
+		if strings.EqualFold(t, tag) {
+			return true
+		}
+	}
+	return false
 }

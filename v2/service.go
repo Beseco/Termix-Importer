@@ -60,7 +60,7 @@ func runSync(st *store.Store, p store.Profile, plan engine.Plan, deleteOrphans b
 		rec.Errors = append(rec.Errors, "Profil speichern: "+err.Error())
 	}
 	// Runs without any change (typical for scheduled syncs) don't flood the history.
-	if rec.Created+rec.Updated+rec.Deleted+rec.Failed > 0 || len(rec.Errors) > 0 {
+	if rec.Created+rec.Updated+rec.Deleted+rec.Marked+rec.Failed > 0 || len(rec.Errors) > 0 {
 		_ = st.AddHistory(rec)
 	}
 	return rec, nil

@@ -20,6 +20,7 @@ type Device struct {
 	OSHint string            `json:"osHint"`
 	Ports  []int             `json:"ports"`
 	Folder string            `json:"folder"` // folder/group/node in the source
+	Tags   []string          `json:"tags"`   // tags from the source (e.g. Proxmox), added to the host
 	Meta   map[string]string `json:"meta"`
 }
 
