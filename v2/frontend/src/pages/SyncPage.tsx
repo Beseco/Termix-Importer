@@ -585,10 +585,9 @@ function PreviewPanel(p: {
 function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () => void }) {
     const notify = useNotify()
     const r = p.result
-    const copy = (text: string, what: string) => {
-        navigator.clipboard.writeText(text)
-        notify('success', `${what} kopiert`)
-    }
+    const copy = (text: string, what: string) => navigator.clipboard.writeText(text)
+        .then(() => notify('success', `${what} kopiert`))
+        .catch(e => notify('error', 'Kopieren fehlgeschlagen', errMsg(e)))
     return (
         <Dialog open={!!r} onOpenChange={(_, d) => !d.open && p.onClose()}>
             <DialogSurface style={{maxWidth: 760}}>

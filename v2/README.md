@@ -152,6 +152,10 @@ gelesen — nach einem neuen Export ist kein Neustart nötig.
 **Proxmox-Quelle:** Abfrage über `/cluster/resources` (ein Aufruf für den ganzen Cluster). Ordner = Proxmox-Pool
 (ohne Pool „Proxmox“), Migrationen zwischen Nodes verschieben nichts. Proxmox-Tags werden übernommen. Die Kennung
 ist `Clustername + VMID` — egal, über welchen Node abgefragt wird; Sync-Stände älterer Versionen werden übernommen.
+Ausgeschaltete VMs und VMs ohne IP (kein Guest-Agent) gelten weiter als vorhanden — sie werden weder angelegt
+noch markiert. Das Token braucht Leserecht auf `/` (für `/cluster/status`), sonst bricht die Abfrage mit klarer
+Meldung ab. **Umstieg von 2.11:** Ordner-Zuordnungen, die auf Node-Namen lauten, greifen nicht mehr (Quellordner ist
+jetzt der Pool) — vor dem ersten Sync mit 2.12 die Vorschau ansehen oder „Ordner nur beim Anlegen setzen“ einschalten.
 
 ## Daten & Sicherheit
 

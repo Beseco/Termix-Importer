@@ -121,7 +121,10 @@ func discoverProxmox(ctx context.Context, cfg store.SourceConfig) ([]Device, err
 	if err := json.Unmarshal(raw, &guests); err != nil {
 		return nil, fmt.Errorf("Proxmox: Antwort nicht lesbar: %w", err)
 	}
-	cluster := c.clusterName(ctx)
+	cluster, err := c.clusterName(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	var out []Device
 	for _, g := range guests {
@@ -138,11 +141,12 @@ func discoverProxmox(ctx context.Context, cfg store.SourceConfig) ([]Device, err
 	return dedupe(out), nil
 }
 
-// clusterName returns the cluster's name, "" for a standalone node.
-func (c *pveClient) clusterName(ctx context.Context) string {
+// clusterName returns the cluster's name, "" for a standalone node. An error
+// is not guessed away: it would silently change every key.
+func (c *pveClient) clusterName(ctx context.Context) (string, error) {
 	raw, err := c.get(ctx, "/cluster/status")
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("Proxmox-Clusterstatus nicht lesbar (Token braucht Leserecht auf /): %w", err)
 	}
 	var st []struct {
 		Type string `json:"type"`
@@ -151,10 +155,10 @@ func (c *pveClient) clusterName(ctx context.Context) string {
 	_ = json.Unmarshal(raw, &st)
 	for _, e := range st {
 		if e.Type == "cluster" && e.Name != "" {
-			return e.Name
+			return e.Name, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // splitPVETags splits Proxmox' tag list (";" separated, older versions also "," or " ").
@@ -174,8 +178,16 @@ func (c *pveClient) guest(ctx context.Context, cfg store.SourceConfig, cluster s
 	if name == "" {
 		name = fmt.Sprintf("%s-%d", typ, vmid)
 	}
+	id := cluster
+	if id == "" {
+		id = node
+	}
+	key := fmt.Sprintf("proxmox:%s:%d", id, vmid)
+	legacy := fmt.Sprintf("proxmox:%s:%d", cfg.Host, vmid) // key before 2.12
+	// Switched off or without IP: still reported, so its host is not taken for deleted.
+	skipped := Device{Key: key, Name: name, Skipped: true, Meta: map[string]string{"legacyKey": legacy, "status": g.Status}}
 	if !cfg.IncludeOff && g.Status != "running" {
-		return Device{}, false
+		return skipped, true
 	}
 	var ip string
 	if typ == "qemu" {
@@ -184,7 +196,7 @@ func (c *pveClient) guest(ctx context.Context, cfg store.SourceConfig, cluster s
 		ip = c.lxcIP(ctx, node, vmid)
 	}
 	if ip == "" {
-		return Device{}, false
+		return skipped, true
 	}
 	conf := map[string]any{}
 	if raw, err := c.get(ctx, fmt.Sprintf("/nodes/%s/%s/%d/config", node, typ, vmid)); err == nil {
@@ -204,16 +216,12 @@ func (c *pveClient) guest(ctx context.Context, cfg store.SourceConfig, cluster s
 			os = "Linux (" + t + ")"
 		}
 	}
-	id := cluster
-	if id == "" {
-		id = node
-	}
 	folder := g.Pool
 	if folder == "" {
 		folder = "Proxmox"
 	}
 	return Device{
-		Key:    fmt.Sprintf("proxmox:%s:%d", id, vmid),
+		Key:    key,
 		Name:   name,
 		IP:     ip,
 		OSHint: os,
@@ -222,7 +230,7 @@ func (c *pveClient) guest(ctx context.Context, cfg store.SourceConfig, cluster s
 		Meta: map[string]string{
 			"node": node, "vmid": strconv.Itoa(vmid), "type": typ, "status": g.Status, "pool": g.Pool,
 			// key before 2.12 — lets the engine find hosts synced by older versions
-			"legacyKey": fmt.Sprintf("proxmox:%s:%d", cfg.Host, vmid),
+			"legacyKey": legacy,
 		},
 	}, true
 }

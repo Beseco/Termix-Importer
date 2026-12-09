@@ -64,7 +64,7 @@ func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host 
 	case d.IsLinux():
 		osTag = "linux"
 	}
-	tags := uniq(append(append([]string{p.SourceType, osTag}, p.Tags...), d.Tags...))
+	tags := wantTags(uniq([]string{p.SourceType, osTag}), append(append([]string{}, p.Tags...), d.Tags...), d.Tags)
 	h := termix.Host{
 		Name:   d.Name,
 		IP:     d.IP,
@@ -166,6 +166,24 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 	for i := range devs {
 		d := devs[i]
 		seen[d.Key] = true
+		if d.Skipped {
+			// Still in the source (e.g. switched off): keep its host tracked, change nothing.
+			legacy := d.Meta["legacyKey"]
+			if legacy != "" {
+				seen[legacy] = true
+			}
+			for _, k := range []string{d.Key, legacy} {
+				if id, ok := state[k]; ok && k != "" {
+					if h := byID[id]; h != nil && !used[id] {
+						used[id] = true
+						cp := *h
+						plan.Items = append(plan.Items, Item{Action: Unchanged, Key: d.Key, Device: &d, Existing: &cp})
+						break
+					}
+				}
+			}
+			continue
+		}
 		if d.Folder != "" {
 			folders[d.Folder] = true
 		}
@@ -208,6 +226,7 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 			item.Existing = &cp
 			if p.FolderOnCreate {
 				want.Folder = NormalizeFolder(ex.Folder)
+				item.Credential = CredentialFor(want, p, s)
 			}
 			item.Changes = diff(*ex, want, d.Tags)
 			if len(item.Changes) > 0 {
@@ -272,36 +291,45 @@ func diff(old, want termix.Host, srcTags []string) []Change {
 	add("folder", NormalizeFolder(old.Folder), want.Folder)
 	add("connectionType", old.ConnectionType, want.ConnectionType)
 	add("port", fmt.Sprint(old.Port), fmt.Sprint(want.Port))
-	if nt := wantTags(old.Tags, srcTags); !sameTags(nt, old.Tags) {
+	if nt := wantTags(old.Tags, srcTags, srcTags); !sameTags(nt, old.Tags) {
 		add("tags", strings.Join(old.Tags, ", "), strings.Join(nt, ", "))
 	}
 	return c
 }
 
-// wantTags merges source tags into a host's tags: tags set by hand stay, the
-// orphan mark goes, and a tier tag from the source replaces the host's tier.
-func wantTags(existing, desired []string) []string {
+// wantTags merges tags into a host's tags: tags set by hand stay, the orphan
+// mark goes. Only a tier tag from the source (src, the last one wins) replaces
+// the host's tier; other tier tags in desired (e.g. from the profile) are only
+// added to a host that has no tier yet.
+func wantTags(existing, desired, src []string) []string {
 	out := []string{}
 	for _, t := range existing {
 		if !strings.EqualFold(t, OrphanTag) {
 			out = append(out, t)
 		}
 	}
-	for _, t := range desired {
+	srcTier := ""
+	for _, t := range src {
 		if tiers.IsTier(t) {
-			out = tiers.Set(out, t)
-			break
+			srcTier = t
 		}
 	}
-	have := map[string]bool{}
+	if srcTier != "" {
+		out = tiers.Set(out, srcTier)
+	}
+	have, hasTier := map[string]bool{}, false
 	for _, t := range out {
 		have[strings.ToLower(t)] = true
+		hasTier = hasTier || tiers.IsTier(t)
 	}
 	for _, t := range desired {
-		if k := strings.ToLower(t); !have[k] {
-			have[k] = true
-			out = append(out, t)
+		k := strings.ToLower(t)
+		if have[k] || (tiers.IsTier(t) && hasTier) {
+			continue
 		}
+		have[k] = true
+		hasTier = hasTier || tiers.IsTier(t)
+		out = append(out, t)
 	}
 	return out
 }
@@ -436,7 +464,7 @@ func Execute(api API, plan Plan, p store.Profile, s store.Settings, opt Options)
 		progress("Aktualisiere Hosts…", done, total)
 	}
 	for _, it := range updates {
-		h := merged(*it.Existing, *it.Desired)
+		h := merged(*it.Existing, *it.Desired, deviceTags(it))
 		if h.AuthType == "" || h.AuthType == "none" {
 			applyCredential(&h, it.Credential, creds, fail)
 		}
@@ -495,7 +523,15 @@ func Execute(api API, plan Plan, p store.Profile, s store.Settings, opt Options)
 }
 
 // merged applies the source-owned fields of want onto the existing host.
-func merged(ex, want termix.Host) termix.Host {
+// deviceTags returns the tags the source itself brings for an item.
+func deviceTags(it Item) []string {
+	if it.Device == nil {
+		return nil
+	}
+	return it.Device.Tags
+}
+
+func merged(ex, want termix.Host, src []string) termix.Host {
 	h := ex
 	h.Name, h.IP, h.Folder, h.Port = want.Name, want.IP, want.Folder, want.Port
 	if ex.ConnectionType != want.ConnectionType {
@@ -507,7 +543,7 @@ func merged(ex, want termix.Host) termix.Host {
 			h.RDPUser, h.RDPDomain, h.RDPIgnoreCert = want.RDPUser, want.RDPDomain, want.RDPIgnoreCert
 		}
 	}
-	h.Tags = wantTags(ex.Tags, want.Tags)
+	h.Tags = wantTags(ex.Tags, want.Tags, src)
 	return h
 }
 

@@ -3,6 +3,7 @@
   termix-sync:
     image: termix-sync
     restart: unless-stopped
+    stop_grace_period: 40s # laufender Abgleich darf zu Ende laufen
     environment:
       TERMIX_URL: http://termix:8080        # interner Name/Port des Termix-Containers
       TERMIX_API_KEY: ${TERMIX_SYNC_API_KEY} # API-Key des Termix-Benutzers "sync"

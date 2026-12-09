@@ -72,14 +72,24 @@ func secretKind(p store.Profile) string {
 // warnings worth showing before anyone deploys the file.
 func Export(ps []store.Profile, d Defaults) (data []byte, envVars, warnings []string) {
 	f := File{Version: 1, Defaults: d, Profiles: make([]store.Profile, 0, len(ps))}
+	envOwner := map[string]string{}
 	for _, p := range ps {
 		p.Source.Password, p.Source.TokenValue = "", ""
 		p.FolderOnCreate, p.OrphanPolicy, p.LastRun = true, "mark", ""
 		if k := secretKind(p); k != "" {
-			envVars = append(envVars, EnvName(p.Name, k))
+			n := EnvName(p.Name, k)
+			if other, dup := envOwner[n]; dup {
+				warnings = append(warnings, fmt.Sprintf("%s und %s brauchen beide %s – bitte ein Profil umbenennen", other, p.Name, n))
+			} else {
+				envOwner[n] = p.Name
+				envVars = append(envVars, n)
+			}
 		}
 		if len(p.ShareRoles) == 0 && len(d.ShareRoles) == 0 {
 			warnings = append(warnings, fmt.Sprintf("%s: keine Freigabe an Rollen – neue Hosts gehören dem Sync-Benutzer und sind im Explorer für niemanden sichtbar", p.Name))
+		}
+		if p.SourceType == "netscan" {
+			warnings = append(warnings, fmt.Sprintf("%s: Netzwerk-Scans laufen im Container nicht (kein nmap) – Profil nur am PC nutzen", p.Name))
 		}
 		if p.SourceType == "csv" || p.SourceType == "rdm" {
 			warnings = append(warnings, fmt.Sprintf("%s: liest die Datei %q – der Pfad muss im Container gültig sein", p.Name, p.Source.FilePath))
@@ -120,6 +130,7 @@ var discoverTimeout = 5 * time.Minute
 
 // RunOnce syncs every profile once and logs one line per profile. It returns
 // the number of profiles that failed; a failing profile does not stop others.
+// Cancelling ctx starts no further profile; the one running finishes.
 func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		fmt.Fprintf(log, "Datenordner %s: %v\n", cfg.DataDir, err)
@@ -133,7 +144,7 @@ func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int
 		if ctx.Err() != nil {
 			return failed
 		}
-		if err := runProfile(ctx, cfg, st, api, s, p, log); err != nil {
+		if err := runProfile(context.WithoutCancel(ctx), cfg, st, api, s, p, log); err != nil {
 			fmt.Fprintf(log, "%s: Fehler – %v\n", p.Name, err)
 			failed++
 		}
@@ -143,6 +154,9 @@ func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int
 
 func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer) error {
 	start := time.Now()
+	if p.SourceType == "netscan" {
+		return fmt.Errorf("Netzwerk-Scans laufen im Container nicht (kein nmap)")
+	}
 	switch k := secretKind(p); k {
 	case "TOKEN", "PASSWORD":
 		name := EnvName(p.Name, k)
@@ -182,7 +196,7 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 	if rec.Created+rec.Updated+rec.Marked+rec.Failed > 0 {
 		_ = st.AddHistory(rec)
 	}
-	fmt.Fprintf(log, "%s: %d Geräte, %d neu, %d geändert, %d markiert, %d Fehler (%s)\n", p.Name, len(devs),
+	fmt.Fprintf(log, "%s: %d Geräte, %d neu, %d geändert, %d markiert, %d Fehler (%s)\n", p.Name, sources.Importable(devs),
 		rec.Created, rec.Updated, rec.Marked, rec.Failed, time.Since(start).Round(100*time.Millisecond))
 	for _, e := range rec.Errors {
 		fmt.Fprintf(log, "    %s\n", e)

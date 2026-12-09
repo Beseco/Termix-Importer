@@ -349,3 +349,53 @@ func TestReappearedHostLosesOrphanTag(t *testing.T) {
 		t.Fatalf("tags sent: %v", api.updated[1]["tags"])
 	}
 }
+
+func TestSkippedDeviceIsNotOrphan(t *testing.T) {
+	p, s := profile(), settings()
+	p.OrphanPolicy = "mark"
+	ex := existingHost(4, "off", "10.0.0.4", `Server\Linux`, termix.SSH)
+	d := sources.Device{Key: "k", Name: "off", Skipped: true}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k": 4}, p, s)
+	if plan.Counts[Orphan] != 0 || plan.Counts[Create] != 0 {
+		t.Fatalf("a switched-off VM is not gone: %v", plan.Counts)
+	}
+	api := newFake([]termix.Host{ex})
+	rec, st := Execute(api, plan, p, s, Options{})
+	if rec.Marked != 0 || len(api.updated) != 0 || st["k"] != 4 {
+		t.Fatalf("rec %+v updated %v state %v", rec, api.updated, st)
+	}
+}
+
+func TestProfileTierDoesNotFightSourceTier(t *testing.T) {
+	p, s := profile(), settings()
+	p.Tags = []string{"prod", "tier2"}
+	d := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")
+	d.Tags = []string{"tier1"}
+	if h := BuildHost(d, p, s); fmt.Sprint(h.Tags) != "[vmware linux tier1 prod]" {
+		t.Fatalf("new host tags: %v", h.Tags)
+	}
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"vmware", "linux"}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	api := newFake([]termix.Host{ex})
+	Execute(api, plan, p, s, Options{})
+	sent, _ := api.updated[1]["tags"].([]string)
+	if fmt.Sprint(sent) != "[vmware linux tier1 prod]" {
+		t.Fatalf("tags sent: %v", api.updated[1]["tags"])
+	}
+	ex.Tags = sent
+	if it := findItem(t, BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s), "k1"); it.Action != Unchanged {
+		t.Fatalf("second run must be quiet: %+v", it.Changes)
+	}
+}
+
+func TestFolderOnCreateCredentialUsesHostFolder(t *testing.T) {
+	p, s := profile(), settings()
+	p.FolderOnCreate = true
+	p.CredByFolder["Manuell"] = "HandCred"
+	ex := existingHost(1, "web", "10.0.0.1", "Manuell", termix.SSH)
+	plan := BuildPlan([]sources.Device{dev("k1", "web", "10.0.0.9", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	if it := findItem(t, plan, "k1"); it.Credential != "HandCred" {
+		t.Fatalf("credential %q", it.Credential)
+	}
+}

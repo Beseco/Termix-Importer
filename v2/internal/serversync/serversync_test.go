@@ -125,3 +125,14 @@ func str(v any) string {
 	}
 	return ""
 }
+
+func TestExportWarnsNameCollisionAndNetscan(t *testing.T) {
+	a := store.Profile{ID: "a", Name: "PVE-A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{User: "u", TokenName: "t"}}
+	b := store.Profile{ID: "b", Name: "PVE A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{User: "u", TokenName: "t"}}
+	n := store.Profile{ID: "n", Name: "Scan", SourceType: "netscan", ShareRoles: []string{"Ops"}}
+	_, _, warn := Export([]store.Profile{a, b, n}, Defaults{})
+	all := strings.Join(warn, "\n")
+	if !strings.Contains(all, "SYNC_PVE_A_TOKEN") || !strings.Contains(all, "Scan") || len(warn) != 2 {
+		t.Fatalf("warnings: %v", warn)
+	}
+}

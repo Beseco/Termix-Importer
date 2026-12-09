@@ -57,21 +57,18 @@ func run() int {
 			return 1
 		}
 		log("Sync startet (%d Profile)", len(f.Profiles))
-		// A run that is already going may finish (up to 30 s) after SIGTERM.
-		runCtx, cancel := context.WithCancel(context.Background())
+		// After SIGTERM no further profile starts; the running one may finish
+		// (up to 30 s – the compose example sets stop_grace_period accordingly).
 		done := make(chan int, 1)
-		go func() { done <- serversync.RunOnce(runCtx, cfg, f, os.Stdout) }()
+		go func() { done <- serversync.RunOnce(ctx, cfg, f, os.Stdout) }()
 		select {
 		case n := <-done:
-			cancel()
 			return n
 		case <-ctx.Done():
 			select {
 			case n := <-done:
-				cancel()
 				return n
 			case <-time.After(30 * time.Second):
-				cancel()
 				log("Beendet während eines Laufs")
 				return 1
 			}

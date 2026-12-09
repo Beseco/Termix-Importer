@@ -54,12 +54,12 @@ func TestProxmoxClusterResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(devs) != 2 {
-		t.Fatalf("want web1 and ct1, got %+v", devs)
-	}
 	by := map[string]Device{}
 	for _, d := range devs {
 		by[d.Name] = d
+	}
+	if len(devs) != 3 || by["off"].Skipped != true || by["off"].Key != "proxmox:clu:103" || by["web1"].Skipped {
+		t.Fatalf("want web1, ct1 and the stopped VM as skipped (no template), got %+v", devs)
 	}
 	w := by["web1"]
 	if w.Key != "proxmox:clu:100" || w.Folder != "Prod" || w.IP != "10.0.0.100" {
@@ -95,7 +95,24 @@ func TestProxmoxNodeFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(devs) != 1 || devs[0].Name != "ct1" {
+	if len(devs) != 1 || devs[0].Name != "ct1" || devs[0].Skipped {
 		t.Fatalf("got %+v", devs)
+	}
+}
+
+func TestProxmoxClusterStatusErrorFails(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api2/json/cluster/resources" {
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		http.Error(w, "forbidden", 403)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	_, err := discoverProxmox(context.Background(), store.SourceConfig{Host: u.Hostname(), Port: port, User: "u", TokenName: "t", TokenValue: "v"})
+	if err == nil {
+		t.Fatal("a failing /cluster/status must fail the discovery, not change every key")
 	}
 }

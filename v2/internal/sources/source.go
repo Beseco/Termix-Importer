@@ -14,14 +14,17 @@ import (
 
 // Device is a machine found in a source, before conversion to a Termix host.
 type Device struct {
-	Key    string            `json:"key"` // stable identity within the source
-	Name   string            `json:"name"`
-	IP     string            `json:"ip"`
-	OSHint string            `json:"osHint"`
-	Ports  []int             `json:"ports"`
-	Folder string            `json:"folder"` // folder/group/node in the source
-	Tags   []string          `json:"tags"`   // tags from the source (e.g. Proxmox), added to the host
-	Meta   map[string]string `json:"meta"`
+	Key    string   `json:"key"` // stable identity within the source
+	Name   string   `json:"name"`
+	IP     string   `json:"ip"`
+	OSHint string   `json:"osHint"`
+	Ports  []int    `json:"ports"`
+	Folder string   `json:"folder"` // folder/group/node in the source
+	Tags   []string `json:"tags"`   // tags from the source (e.g. Proxmox), added to the host
+	// Skipped: exists in the source but is not importable right now (switched
+	// off, no IP). Only Key/Name/Meta are set; it keeps its host from being an orphan.
+	Skipped bool              `json:"skipped"`
+	Meta    map[string]string `json:"meta"`
 }
 
 func (d Device) IsWindows() bool {
@@ -82,6 +85,17 @@ func directHTTP(verifySSL bool, timeout time.Duration) *http.Client {
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: !verifySSL}, //nolint:gosec // user setting
 		},
 	}
+}
+
+// Importable counts the devices that are not Skipped.
+func Importable(devs []Device) int {
+	n := 0
+	for _, d := range devs {
+		if !d.Skipped {
+			n++
+		}
+	}
+	return n
 }
 
 func dedupe(devs []Device) []Device {

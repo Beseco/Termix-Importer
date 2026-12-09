@@ -29,7 +29,7 @@ func previewSync(ctx context.Context, st *store.Store, p store.Profile, progress
 	if err != nil {
 		return engine.Plan{}, err
 	}
-	progress(fmt.Sprintf("%d Geräte gefunden — gleiche mit Termix ab…", len(devs)), 0, 0)
+	progress(fmt.Sprintf("%d Geräte gefunden — gleiche mit Termix ab…", sources.Importable(devs)), 0, 0)
 	hosts, err := clientFor(s).ListHosts()
 	if err != nil {
 		return engine.Plan{}, err
