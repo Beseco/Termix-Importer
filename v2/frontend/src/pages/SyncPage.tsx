@@ -28,6 +28,7 @@ import {
     Spinner,
     Subtitle2,
     Switch,
+    Textarea,
     Tab,
     Table,
     TableBody,
@@ -110,7 +111,7 @@ const ACTION: Record<string, { label: string; color: 'success' | 'brand' | 'warn
 }
 
 const FIELD_LABEL: Record<string, string> = {
-    name: 'Name', ip: 'Adresse', folder: 'Ordner', connectionType: 'Typ', port: 'Port',
+    name: 'Name', ip: 'Adresse', folder: 'Ordner', connectionType: 'Typ', port: 'Port', tags: 'Tags',
 }
 
 function emptyProfile(name: string, sourceType: string): Profile {
@@ -123,7 +124,7 @@ function emptyProfile(name: string, sourceType: string): Profile {
             includeVnc: false, resolveDns: true, subnet: '', scanPorts: '22,3389,5900,23', nmapPath: '',
         },
         folderMapping: {}, defaultFolder: '', credLinux: '', credWindows: '', credByFolder: {},
-        tags: [], shareRoles: [], orphanPolicy: 'keep', lastRun: '',
+        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, lastRun: '',
     })
 }
 
@@ -294,6 +295,8 @@ function RulesForm(p: {
                                     onChange={v => p.onChange({defaultFolder: v})}/>
                 </Field>
             </div>
+            <Checkbox checked={pr.folderOnCreate} onChange={(_, d) => p.onChange({folderOnCreate: !!d.checked})}
+                      label="Ordner nur beim Anlegen setzen (von Hand verschobene Hosts bleiben, wo sie sind)"/>
         </Section>
 
         <Section title="Anmeldung (SSH)"
@@ -322,6 +325,7 @@ function RulesForm(p: {
                  description="Erkannt werden nur Hosts, die dieses Profil selbst angelegt oder abgeglichen hat.">
             <RadioGroup value={pr.orphanPolicy} onChange={(_, d) => p.onChange({orphanPolicy: d.value})}>
                 <Radio value="keep" label="Behalten und in der Vorschau anzeigen"/>
+                <Radio value="mark" label="Markieren (Tag „nicht-in-quelle“), nie löschen"/>
                 <Radio value="delete" label="In Termix löschen (wird vor jedem Sync einzeln bestätigt)"/>
             </RadioGroup>
         </Section>
@@ -351,6 +355,17 @@ function PreviewPanel(p: {
     const [result, setResult] = useState<store.RunRecord | null>(null)
     const [error, setError] = useState('')
     const [cli, setCli] = useState('')
+    const [exported, setExported] = useState<main.ServerExport | null>(null)
+
+    const exportServer = async () => {
+        try {
+            if (p.dirty && !(await p.save())) return
+            const r = await App.ExportServerProfiles()
+            if (r.path) setExported(r)
+        } catch (e) {
+            notify('error', 'Export fehlgeschlagen', errMsg(e))
+        }
+    }
 
     useEffect(() => EventsOn('progress', (d: { message: string; done: number; total: number }) => setProgress(d)), [])
     useEffect(() => {
@@ -411,8 +426,11 @@ function PreviewPanel(p: {
     const items = plan?.items ?? []
     const shown = items.filter(i => showUnchanged || i.action !== 'unchanged')
     const counts = plan?.counts ?? {}
+    const marking = p.profile.orphanPolicy === 'mark'
+    const toMark = marking ? items.filter(i => i.action === 'orphan'
+        && !(i.existing?.tags ?? []).some(t => t.toLowerCase() === 'nicht-in-quelle')).length : 0
     const pending = items.filter(i => (i.action === 'create' || i.action === 'update') && !skip.has(i.key)).length
-        + (deleteOrphans ? (counts.orphan ?? 0) : 0)
+        + (deleteOrphans ? (counts.orphan ?? 0) : 0) + toMark
     const unmapped = (plan?.folders ?? []).filter(f => !p.profile.folderMapping?.[f])
     const toggle = (key: string, on: boolean) => setSkip(sk => {
         const n = new Set(sk)
@@ -457,6 +475,7 @@ function PreviewPanel(p: {
                 <MessageBarBody>
                     <MessageBarTitle>Sync abgeschlossen in {result.duration}</MessageBarTitle>
                     {result.created} angelegt, {result.updated} aktualisiert, {result.deleted} gelöscht,
+                    {result.marked > 0 && <> {result.marked} markiert,</>}
                     {' '}{result.shared} geteilt, {result.failed} Fehler.
                     {result.errors?.length > 0 && <ul style={{margin: '4px 0 0 0'}}>{result.errors.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}</ul>}
                 </MessageBarBody>
@@ -467,7 +486,9 @@ function PreviewPanel(p: {
             <div className={s.counts}>
                 <Badge size="large" appearance="tint" color="success">{counts.create ?? 0} neu</Badge>
                 <Badge size="large" appearance="tint" color="brand">{counts.update ?? 0} ändern</Badge>
-                <Badge size="large" appearance="tint" color="warning">{counts.orphan ?? 0} nicht mehr in Quelle</Badge>
+                <Badge size="large" appearance="tint" color="warning">
+                    {counts.orphan ?? 0} nicht mehr in Quelle{marking && toMark > 0 ? ` (${toMark} werden markiert)` : ''}
+                </Badge>
                 <Badge size="large" appearance="tint" color="subtle">{counts.unchanged ?? 0} unverändert</Badge>
                 {(counts.orphan ?? 0) > 0 && p.profile.orphanPolicy === 'delete' && (
                     <Checkbox label={`${counts.orphan} verschwundene Host(s) in Termix löschen`} checked={deleteOrphans}
@@ -530,7 +551,14 @@ function PreviewPanel(p: {
             </Body1>
         )}
 
-        <Section title="Automatisch synchronisieren"
+        <Section title="Zentral auf dem Server synchronisieren"
+                 description="Der Container „termix-sync“ gleicht alle Profile regelmäßig ab – unabhängig von diesem PC. Der Export enthält keine Passwörter oder Tokens.">
+            <div className={f.row}>
+                <Button icon={<ServerMultiple20Regular/>} onClick={exportServer}>Alle Profile für den Server exportieren…</Button>
+            </div>
+        </Section>
+
+        <Section title="Auf diesem PC automatisch synchronisieren"
                  description="Diesen Befehl in der Windows-Aufgabenplanung hinterlegen. Mit -dry-run wird nur angezeigt, was sich ändern würde.">
             <div className={f.row}>
                 <Input readOnly value={cli} style={{flexGrow: 1, fontFamily: tokens.fontFamilyMonospace}}/>
@@ -543,12 +571,53 @@ function PreviewPanel(p: {
             </div>
         </Section>
 
+        <ServerExportDialog result={exported} onClose={() => setExported(null)}/>
+
         <ConfirmDialog open={confirmRun} title="Änderungen nach Termix übernehmen?" confirmLabel="Übernehmen"
                        danger={deleteOrphans} onConfirm={run} onClose={() => setConfirmRun(false)}>
             {pending} Änderung(en) werden in Termix geschrieben.
             {deleteOrphans && <> <b>{counts.orphan} Host(s) werden gelöscht.</b></>}
+            {toMark > 0 && <> {toMark} Host(s) bekommen den Tag „nicht-in-quelle“.</>}
         </ConfirmDialog>
     </>)
+}
+
+function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () => void }) {
+    const notify = useNotify()
+    const r = p.result
+    const copy = (text: string, what: string) => {
+        navigator.clipboard.writeText(text)
+        notify('success', `${what} kopiert`)
+    }
+    return (
+        <Dialog open={!!r} onOpenChange={(_, d) => !d.open && p.onClose()}>
+            <DialogSurface style={{maxWidth: 760}}>
+                <DialogBody>
+                    <DialogTitle>Profile für den Server exportiert</DialogTitle>
+                    {r && <DialogContent style={{display: 'flex', flexDirection: 'column', gap: 12}}>
+                        <Body1>Gespeichert unter <b>{r.path}</b>. Auf dem Server als <code>termix-sync/profiles.json</code> neben
+                            die docker-compose.yml von Termix kopieren.</Body1>
+                        {r.warnings.map((w, i) => (
+                            <MessageBar key={i} intent="warning"><MessageBarBody>{w}</MessageBarBody></MessageBar>
+                        ))}
+                        <Body1>Im Container nötig (Werte z. B. in die <code>.env</code> neben der Compose-Datei):</Body1>
+                        <ul style={{margin: 0}}>
+                            <li><code>TERMIX_SYNC_API_KEY</code> – API-Key eines eigenen Termix-Benutzers, z. B. „sync“</li>
+                            {r.envVars.map(e => <li key={e}><code>{e}</code></li>)}
+                        </ul>
+                        <Field label="Ergänzung für die docker-compose.yml">
+                            <Textarea readOnly value={r.compose} rows={14}
+                                      style={{fontFamily: tokens.fontFamilyMonospace}}/>
+                        </Field>
+                    </DialogContent>}
+                    <DialogActions>
+                        <Button icon={<Copy20Regular/>} onClick={() => r && copy(r.compose, 'Compose-Ausschnitt')}>Kopieren</Button>
+                        <Button appearance="primary" onClick={p.onClose}>Schließen</Button>
+                    </DialogActions>
+                </DialogBody>
+            </DialogSurface>
+        </Dialog>
+    )
 }
 
 // ── Page ────────────────────────────────────────────────────────────

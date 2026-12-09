@@ -57,6 +57,7 @@ export default function HistoryPage() {
         createTableColumn<Run>({columnId: 'created', renderHeaderCell: () => 'Angelegt', renderCell: r => num(r.created, 'success')}),
         createTableColumn<Run>({columnId: 'updated', renderHeaderCell: () => 'Aktualisiert', renderCell: r => num(r.updated, 'informative')}),
         createTableColumn<Run>({columnId: 'deleted', renderHeaderCell: () => 'Gelöscht', renderCell: r => num(r.deleted, 'warning')}),
+        createTableColumn<Run>({columnId: 'marked', renderHeaderCell: () => 'Markiert', renderCell: r => num(r.marked, 'warning')}),
         createTableColumn<Run>({columnId: 'shared', renderHeaderCell: () => 'Geteilt', renderCell: r => num(r.shared, 'informative')}),
         createTableColumn<Run>({columnId: 'failed', renderHeaderCell: () => 'Fehler', renderCell: r => num(r.failed, 'danger')}),
         createTableColumn<Run>({columnId: 'duration', renderHeaderCell: () => 'Dauer', renderCell: r => r.duration || '—'}),

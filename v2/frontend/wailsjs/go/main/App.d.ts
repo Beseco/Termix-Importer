@@ -26,6 +26,8 @@ export function ExportHosts(arg1:Array<number>):Promise<string>;
 
 export function ExportOffline(arg1:Array<number>):Promise<string>;
 
+export function ExportServerProfiles():Promise<main.ServerExport>;
+
 export function FilesClose(arg1:string):Promise<void>;
 
 export function FilesDownload(arg1:string,arg2:Array<string>):Promise<string>;
