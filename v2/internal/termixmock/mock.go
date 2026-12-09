@@ -32,6 +32,8 @@ type Server struct {
 	FolderCredential map[string]int
 	// Status per host id: online | reachable | offline.
 	Status map[int]string
+	// ShareDenied: hosts whose share request fails (owned by someone else).
+	ShareDenied map[int]bool
 }
 
 func New(apiKey string) *Server {
@@ -269,6 +271,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"message": "Folder renamed successfully", "updatedHosts": n})
 	case r.Method == "POST" && strings.HasPrefix(p, "/rbac/host/") && strings.HasSuffix(p, "/share"):
 		id, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, "/rbac/host/"), "/share"))
+		if s.ShareDenied[id] {
+			writeJSON(w, 403, map[string]string{"error": "Only the host owner can share"})
+			return
+		}
 		s.Shares = append(s.Shares, [2]int{id, int(body["targetRoleId"].(float64))})
 		writeJSON(w, 200, map[string]string{"message": "shared"})
 	default:
