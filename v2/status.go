@@ -3,6 +3,7 @@ package main
 import (
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/termix"
+	"termix-explorer/internal/tiers"
 )
 
 // HostState is the reachability shown next to a host.
@@ -12,7 +13,9 @@ type HostState struct {
 }
 
 // HostStatus combines Termix' own status checks with a TCP check from this PC
-// for hosts Termix doesn't monitor (setting "localStatusCheck").
+// for hosts Termix doesn't monitor (setting "localStatusCheck"). With a tier
+// chosen only that tier's hosts are checked; with "onlyReachable" every host
+// is checked from this PC, because Termix' status is the Termix server's view.
 func (a *App) HostStatus() (map[int]HostState, error) {
 	offline := a.offline()
 	var c *termix.Client
@@ -29,13 +32,15 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 	a.mu.Lock()
 	hosts := make([]termix.Host, 0, len(a.hosts))
 	for _, h := range a.hosts {
-		hosts = append(hosts, h)
+		if tiers.Has(h.Tags, s.Tier) {
+			hosts = append(hosts, h)
+		}
 	}
 	a.mu.Unlock()
 
 	out := make(map[int]HostState, len(hosts))
 	termixStatus := map[int]string{}
-	if c != nil {
+	if c != nil && !s.OnlyReachable {
 		termixStatus, _ = c.Statuses() // older Termix or no checks: empty
 	}
 	var probe []reach.Target
@@ -47,7 +52,7 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 			out[h.ID] = HostState{reach.Offline, "Termix: offline"}
 		default:
 			out[h.ID] = HostState{reach.Unknown, "nicht geprüft"}
-			if s.LocalStatusCheck || offline { // without Termix this is the only check
+			if s.LocalStatusCheck || offline || s.OnlyReachable { // without Termix this is the only check
 				probe = append(probe, reach.Target{ID: h.ID, Address: h.IP, Port: h.Port})
 			}
 		}

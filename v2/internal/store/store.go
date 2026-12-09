@@ -37,6 +37,8 @@ type Settings struct {
 	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions at start (git.lrafs.net, GitHub)
 	HostSource       string   `json:"hostSource"`       // termix | file (host file, Termix is not used)
 	HostFile         string   `json:"hostFile"`         // path of the host file for HostSource "file"
+	OnlyReachable    bool     `json:"onlyReachable"`    // host list: check every host from this PC, hide unreachable ones
+	Tier             string   `json:"tier"`             // host list: only hosts with this tier tag ("" = all)
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.
