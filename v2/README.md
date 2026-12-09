@@ -5,6 +5,9 @@ VMware vSphere, Proxmox VE, Remote Desktop Manager, CSV-Dateien und Netzwerk-Sca
 
 Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — keine Laufzeit, keine Installation.
 
+**Download:** [neueste Version auf git.lrafs.net](https://git.lrafs.net/beubl/Termix-Explorer/releases/latest) (intern)
+· **Anleitung:** [Wiki](https://git.lrafs.net/beubl/Termix-Explorer/wiki) mit Erste Schritte, Vergleich mit RDM und FAQ.
+
 ## Funktionen
 
 **Hosts & Sitzungen** (Aufbau wie im Remote Desktop Manager)

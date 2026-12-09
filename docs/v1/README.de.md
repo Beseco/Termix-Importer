@@ -1,6 +1,6 @@
-# Termix Importer
+# Termix Importer 1.x (veraltet – abgelöst durch Termix Explorer 2)
 
-> **Neu: Termix Explorer 2** — natives Windows-Programm (eine EXE, Fluent-Oberfläche, Sync mit Vorschau, Aufgabenplanung). Siehe [`v2/`](v2/README.md). Dieses Python-Tool (1.x) bleibt bis zur Ablösung nutzbar.
+> **Neu: Termix Explorer 2** — natives Windows-Programm (eine EXE, Fluent-Oberfläche, Sync mit Vorschau, Aufgabenplanung). Siehe [`v2/`](../../v2/README.md). Dieses Python-Tool (1.x) bleibt bis zur Ablösung nutzbar.
 
 Desktop-Tool zum Importieren von Infrastruktur in [Termix](https://github.com/Termix-SSH/Termix) aus verschiedenen Quellen.
 
@@ -11,7 +11,7 @@ Erkennt automatisch das Betriebssystem und erstellt den richtigen Verbindungstyp
 
 *[English version](README.md)*
 
-![Screenshot](docs/screenshot.png)
+![Screenshot](../../docs/screenshot.png)
 
 ## Features
 
@@ -103,7 +103,7 @@ dc-01,10.0.1.10,Windows Server 2022,,administrator
 
 Pflichtfelder: `name`, `ip`. Optional: `os`, `port`, `username`, `tags`.
 
-Siehe [`examples/hosts.csv`](examples/hosts.csv) für eine Beispieldatei.
+Siehe [`examples/hosts.csv`](../../examples/hosts.csv) für eine Beispieldatei.
 
 ## Proxmox einrichten
 
@@ -190,9 +190,9 @@ src/nmap/               # Eigener nmap-Wrapper (ersetzt python-nmap)
 
 Dieses Projekt bündelt folgende Bibliotheken für **Betrieb ohne externe Abhängigkeiten** in Umgebungen wo PyPI blockiert ist:
 
-- **pyVim / pyVmomi** — VMware vSphere SDK, [Apache License 2.0](src/pyVmomi/LICENSE.txt), von [vmware/pyvmomi](https://github.com/vmware/pyvmomi)
+- **pyVim / pyVmomi** — VMware vSphere SDK, [Apache License 2.0](../../src/pyVmomi/LICENSE.txt), von [vmware/pyvmomi](https://github.com/vmware/pyvmomi)
 - **nmap Wrapper** — Eigener minimaler Ersatz für python-nmap, parst nmap XML-Output
 
 ## Lizenz
 
-MIT — siehe [LICENSE](LICENSE)
+MIT — siehe [LICENSE](../../LICENSE)
