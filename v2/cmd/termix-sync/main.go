@@ -1,0 +1,100 @@
+// Command termix-sync runs the Termix Explorer sync profiles on a server
+// (Docker): one run at start, then every SYNC_INTERVAL. Configuration comes
+// from the environment, profiles from the file exported by the Explorer.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"termix-explorer/internal/serversync"
+)
+
+func env(name, def string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() { os.Exit(run()) }
+
+func run() int {
+	cfg := serversync.Config{
+		TermixURL: env("TERMIX_URL", ""),
+		APIKey:    env("TERMIX_API_KEY", ""),
+		VerifySSL: !strings.EqualFold(env("TERMIX_VERIFY_SSL", "true"), "false"),
+		DataDir:   env("SYNC_DATA", "/data"),
+		Getenv:    os.Getenv,
+	}
+	path := env("SYNC_CONFIG", "/config/profiles.json")
+	once := env("SYNC_ONCE", "") == "1"
+	interval, err := time.ParseDuration(env("SYNC_INTERVAL", "15m"))
+	if err != nil || interval < time.Minute {
+		fmt.Fprintln(os.Stderr, "SYNC_INTERVAL ungültig (z. B. 15m, mindestens 1m)")
+		return 1
+	}
+	if cfg.TermixURL == "" || cfg.APIKey == "" {
+		fmt.Fprintln(os.Stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein")
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	log := func(format string, a ...any) {
+		fmt.Printf("%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
+	}
+	runOnce := func() int {
+		f, err := serversync.Load(path) // re-read every run: changes need no restart
+		if err != nil {
+			log("Profile nicht lesbar: %v", err)
+			return 1
+		}
+		log("Sync startet (%d Profile)", len(f.Profiles))
+		// A run that is already going may finish (up to 30 s) after SIGTERM.
+		runCtx, cancel := context.WithCancel(context.Background())
+		done := make(chan int, 1)
+		go func() { done <- serversync.RunOnce(runCtx, cfg, f, os.Stdout) }()
+		select {
+		case n := <-done:
+			cancel()
+			return n
+		case <-ctx.Done():
+			select {
+			case n := <-done:
+				cancel()
+				return n
+			case <-time.After(30 * time.Second):
+				cancel()
+				log("Beendet während eines Laufs")
+				return 1
+			}
+		}
+	}
+
+	log("termix-sync: %s, alle %s", path, interval)
+	failed := runOnce()
+	if once {
+		if failed > 0 {
+			return 2
+		}
+		return 0
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			log("termix-sync beendet")
+			return 0
+		case <-t.C:
+			runOnce()
+		}
+	}
+}

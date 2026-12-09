@@ -1,0 +1,16 @@
+# In die bestehende docker-compose.yml von Termix einfügen (unter "services:").
+# Image bauen:  docker build -t termix-sync https://git.lrafs.net/beubl/Termix-Explorer.git#main:v2
+  termix-sync:
+    image: termix-sync
+    restart: unless-stopped
+    environment:
+      TERMIX_URL: http://termix:8080        # interner Name/Port des Termix-Containers
+      TERMIX_API_KEY: ${TERMIX_SYNC_API_KEY} # API-Key des Termix-Benutzers "sync"
+      TERMIX_VERIFY_SSL: "true"
+      SYNC_INTERVAL: 15m
+    volumes:
+      - ./termix-sync/profiles.json:/config/profiles.json:ro
+      - termix-sync-data:/data
+
+# und unter "volumes:" ergänzen:
+#   termix-sync-data:

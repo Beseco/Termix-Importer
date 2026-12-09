@@ -1,0 +1,127 @@
+package serversync
+
+import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"termix-explorer/internal/engine"
+	"termix-explorer/internal/store"
+	"termix-explorer/internal/termixmock"
+)
+
+func TestEnvName(t *testing.T) {
+	if n := EnvName("Proxmox Cluster", "TOKEN"); n != "SYNC_PROXMOX_CLUSTER_TOKEN" {
+		t.Fatal(n)
+	}
+	if n := EnvName("Proxmox Süd", "TOKEN"); n != "SYNC_PROXMOX_S_D_TOKEN" {
+		t.Fatal(n)
+	}
+}
+
+func TestExportStripsSecrets(t *testing.T) {
+	p := store.Profile{ID: "a", Name: "P1", SourceType: "proxmox", OrphanPolicy: "delete",
+		Source: store.SourceConfig{Host: "pve", User: "root@pam", Password: "geheim1", TokenName: "sync", TokenValue: "geheim2"}}
+	data, env, warn := Export([]store.Profile{p}, Defaults{})
+	s := string(data)
+	if strings.Contains(s, "geheim1") || strings.Contains(s, "geheim2") {
+		t.Fatalf("secrets in export: %s", s)
+	}
+	if !strings.Contains(s, `"folderOnCreate": true`) || !strings.Contains(s, `"orphanPolicy": "mark"`) {
+		t.Fatalf("server defaults missing: %s", s)
+	}
+	if len(env) != 1 || env[0] != "SYNC_P1_TOKEN" {
+		t.Fatalf("env %v", env)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], "Freigabe") {
+		t.Fatalf("warnings %v", warn)
+	}
+	if _, _, warn := Export([]store.Profile{p}, Defaults{ShareRoles: []string{"Ops"}}); len(warn) != 0 {
+		t.Fatalf("roles from defaults must count: %v", warn)
+	}
+}
+
+func csvProfile(t *testing.T, dir, content string) store.Profile {
+	t.Helper()
+	path := filepath.Join(dir, "hosts.csv")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return store.Profile{ID: "c", Name: "Liste", SourceType: "csv", OrphanPolicy: "delete",
+		Source: store.SourceConfig{FilePath: path, Delimiter: ","}}
+}
+
+func mockConfig(t *testing.T) (*termixmock.Server, Config) {
+	t.Helper()
+	m := termixmock.New("tmx_test")
+	srv := httptest.NewServer(m)
+	t.Cleanup(srv.Close)
+	return m, Config{TermixURL: srv.URL, APIKey: "Bearer tmx_test", VerifySSL: true,
+		DataDir: filepath.Join(t.TempDir(), "data"), Getenv: func(string) string { return "" }}
+}
+
+func TestRunOnceCreatesAndMarks(t *testing.T) {
+	m, cfg := mockConfig(t)
+	dir := t.TempDir()
+	f := File{Version: 1, Profiles: []store.Profile{csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\ndb,10.0.0.2,linux\n")}}
+
+	var log bytes.Buffer
+	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 || m.Len() != 2 {
+		t.Fatalf("first run: failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	f.Profiles[0] = csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\n")
+	log.Reset()
+	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 {
+		t.Fatalf("second run failed:\n%s", log.String())
+	}
+	if m.Len() != 2 {
+		t.Fatalf("server sync must never delete, hosts=%d", m.Len())
+	}
+	if !strings.Contains(log.String(), "1 markiert") {
+		t.Fatalf("log: %s", log.String())
+	}
+	marked := 0
+	for id := 1; id <= 2; id++ {
+		if h := m.Host(id); h != nil && strings.Contains(strings.ToLower(str(h["tags"])), engine.OrphanTag) {
+			marked++
+		}
+	}
+	if marked != 1 {
+		t.Fatalf("one host must carry %q", engine.OrphanTag)
+	}
+}
+
+func TestRunOnceSkipsProfileWithoutSecret(t *testing.T) {
+	m, cfg := mockConfig(t)
+	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
+		Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
+	f := File{Version: 1, Profiles: []store.Profile{pve, csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
+	var log bytes.Buffer
+	failed := RunOnce(context.Background(), cfg, f, &log)
+	if failed != 1 || m.Len() != 1 {
+		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	if !strings.Contains(log.String(), "SYNC_PVE_TOKEN") {
+		t.Fatalf("log must name the variable: %s", log.String())
+	}
+}
+
+func str(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case []string:
+		return strings.Join(t, ",")
+	case []any:
+		var parts []string
+		for _, x := range t {
+			parts = append(parts, str(x))
+		}
+		return strings.Join(parts, ",")
+	}
+	return ""
+}

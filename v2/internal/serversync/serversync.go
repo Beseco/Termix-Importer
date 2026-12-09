@@ -1,0 +1,194 @@
+// Package serversync runs the source → Termix sync headless on a server
+// (Docker container "termix-sync"): profiles come from a file exported by the
+// Explorer, secrets from the environment. It never deletes hosts: hosts gone
+// from the source are tagged engine.OrphanTag.
+package serversync
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"termix-explorer/internal/engine"
+	"termix-explorer/internal/secrets"
+	"termix-explorer/internal/sources"
+	"termix-explorer/internal/store"
+	"termix-explorer/internal/termix"
+)
+
+// ComposeExample is the docker-compose snippet shown after an export.
+//
+//go:embed docker-compose.example.yml
+var ComposeExample string
+
+// Defaults are the global settings the sync needs besides the profiles.
+type Defaults struct {
+	SSHUser        string   `json:"sshUser"`
+	RDPUser        string   `json:"rdpUser"`
+	RDPDomain      string   `json:"rdpDomain"`
+	CredentialName string   `json:"credentialName"`
+	ShareRoles     []string `json:"shareRoles"`
+}
+
+// File is the export format (/config/profiles.json).
+type File struct {
+	Version  int             `json:"version"`
+	Defaults Defaults        `json:"defaults"`
+	Profiles []store.Profile `json:"profiles"`
+}
+
+// EnvName is the environment variable holding a profile's secret;
+// kind is "PASSWORD" or "TOKEN".
+func EnvName(profileName, kind string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(profileName) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return "SYNC_" + b.String() + "_" + kind
+}
+
+// secretKind says which secret a profile needs ("" = none).
+func secretKind(p store.Profile) string {
+	switch {
+	case p.Source.TokenName != "":
+		return "TOKEN"
+	case (p.SourceType == "vmware" || p.SourceType == "proxmox") && p.Source.User != "":
+		return "PASSWORD"
+	}
+	return ""
+}
+
+// Export turns profiles into the server file: no secrets, folders only set on
+// creation, orphans marked. It returns the needed environment variables and
+// warnings worth showing before anyone deploys the file.
+func Export(ps []store.Profile, d Defaults) (data []byte, envVars, warnings []string) {
+	f := File{Version: 1, Defaults: d, Profiles: make([]store.Profile, 0, len(ps))}
+	for _, p := range ps {
+		p.Source.Password, p.Source.TokenValue = "", ""
+		p.FolderOnCreate, p.OrphanPolicy, p.LastRun = true, "mark", ""
+		if k := secretKind(p); k != "" {
+			envVars = append(envVars, EnvName(p.Name, k))
+		}
+		if len(p.ShareRoles) == 0 && len(d.ShareRoles) == 0 {
+			warnings = append(warnings, fmt.Sprintf("%s: keine Freigabe an Rollen – neue Hosts gehören dem Sync-Benutzer und sind im Explorer für niemanden sichtbar", p.Name))
+		}
+		if p.SourceType == "csv" || p.SourceType == "rdm" {
+			warnings = append(warnings, fmt.Sprintf("%s: liest die Datei %q – der Pfad muss im Container gültig sein", p.Name, p.Source.FilePath))
+		}
+		f.Profiles = append(f.Profiles, p)
+	}
+	data, _ = json.MarshalIndent(f, "", "  ")
+	return data, envVars, warnings
+}
+
+// Load reads the export file.
+func Load(path string) (File, error) {
+	var f File
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return f, err
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return f, fmt.Errorf("%s: %w", path, err)
+	}
+	if f.Version != 1 {
+		return f, fmt.Errorf("%s: unbekannte Version %d", path, f.Version)
+	}
+	return f, nil
+}
+
+// Config is what RunOnce needs from the environment.
+type Config struct {
+	TermixURL string
+	APIKey    string
+	VerifySSL bool
+	DataDir   string // sync state and history
+	Getenv    func(string) string
+}
+
+// discoverTimeout bounds one source query.
+var discoverTimeout = 5 * time.Minute
+
+// RunOnce syncs every profile once and logs one line per profile. It returns
+// the number of profiles that failed; a failing profile does not stop others.
+func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		fmt.Fprintf(log, "Datenordner %s: %v\n", cfg.DataDir, err)
+		return len(f.Profiles)
+	}
+	st := &store.Store{Dir: cfg.DataDir, Secrets: secrets.NewMemory()}
+	api := termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
+	s := store.Settings{SSHUser: f.Defaults.SSHUser, RDPUser: f.Defaults.RDPUser, RDPDomain: f.Defaults.RDPDomain,
+		CredentialName: f.Defaults.CredentialName, ShareRoles: f.Defaults.ShareRoles}
+	for _, p := range f.Profiles {
+		if ctx.Err() != nil {
+			return failed
+		}
+		if err := runProfile(ctx, cfg, st, api, s, p, log); err != nil {
+			fmt.Fprintf(log, "%s: Fehler – %v\n", p.Name, err)
+			failed++
+		}
+	}
+	return failed
+}
+
+func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer) error {
+	start := time.Now()
+	switch k := secretKind(p); k {
+	case "TOKEN", "PASSWORD":
+		name := EnvName(p.Name, k)
+		v := cfg.Getenv(name)
+		if v == "" {
+			return fmt.Errorf("Umgebungsvariable %s fehlt – Profil übersprungen", name)
+		}
+		if k == "TOKEN" {
+			p.Source.TokenValue = v
+		} else {
+			p.Source.Password = v
+		}
+	}
+	p.OrphanPolicy = "mark" // the server never deletes
+
+	dctx, cancel := context.WithTimeout(ctx, discoverTimeout)
+	devs, err := sources.Discover(dctx, p.SourceType, p.Source)
+	cancel()
+	if err != nil {
+		return err
+	}
+	hosts, err := api.ListHosts()
+	if err != nil {
+		return fmt.Errorf("Termix: %w", err)
+	}
+	state, err := st.State(p.ID)
+	if err != nil {
+		return err
+	}
+	plan := engine.BuildPlan(devs, hosts, state, p, s)
+	rec, newState := engine.Execute(api, plan, p, s, engine.Options{Trigger: "server"})
+	if err := st.SaveState(p.ID, newState); err != nil {
+		rec.Errors = append(rec.Errors, "Sync-Zustand speichern: "+err.Error())
+		rec.Failed++
+	}
+	rec.Time = time.Now().Format(time.RFC3339)
+	if rec.Created+rec.Updated+rec.Marked+rec.Failed > 0 {
+		_ = st.AddHistory(rec)
+	}
+	fmt.Fprintf(log, "%s: %d Geräte, %d neu, %d geändert, %d markiert, %d Fehler (%s)\n", p.Name, len(devs),
+		rec.Created, rec.Updated, rec.Marked, rec.Failed, time.Since(start).Round(100*time.Millisecond))
+	for _, e := range rec.Errors {
+		fmt.Fprintf(log, "    %s\n", e)
+	}
+	if rec.Failed > 0 {
+		return fmt.Errorf("%d Fehler beim Abgleich", rec.Failed)
+	}
+	return nil
+}
