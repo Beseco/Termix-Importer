@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"strings"
+
 	"termix-explorer/internal/tiers"
 )
 
@@ -50,6 +53,12 @@ func (a *App) SetHostsTier(ids []int, tier string) (BulkResult, error) {
 	var r BulkResult
 	if a.locked() {
 		return r, errLocked
+	}
+	if tier = strings.TrimSpace(tier); tier != "" && !tiers.IsTier(tier) {
+		if strings.Trim(tier, "0123456789") != "" {
+			return r, fmt.Errorf("„%s“ ist kein Tier — bitte z. B. tier0 oder tier1 eingeben", tier)
+		}
+		tier = "tier" + tier // "0" → "tier0"
 	}
 	c, err := a.client()
 	if err != nil {

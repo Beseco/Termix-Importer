@@ -65,3 +65,16 @@ func TestSetHostsTierKeepsTags(t *testing.T) {
 		t.Fatalf("no tier: %v", got)
 	}
 }
+
+func TestSetHostsTierNormalizesInput(t *testing.T) {
+	a, m, _ := tierApp(t, store.Settings{})
+	if _, err := a.SetHostsTier([]int{1}, "0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tagsOf(t, m.Host(1)); !reflect.DeepEqual(got, []string{"ad", "tier0"}) {
+		t.Fatalf("bare number must become tierN: %v", got)
+	}
+	if _, err := a.SetHostsTier([]int{1}, "AD"); err == nil {
+		t.Fatal("a name that is no tier must be refused")
+	}
+}

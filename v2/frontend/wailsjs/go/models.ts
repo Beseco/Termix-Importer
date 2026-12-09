@@ -153,6 +153,22 @@ export namespace filexfer {
 
 export namespace main {
 	
+	export class BulkResult {
+	    done: number;
+	    failed: number;
+	    firstError: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BulkResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.failed = source["failed"];
+	        this.firstError = source["firstError"];
+	    }
+	}
 	export class FileListing {
 	    path: string;
 	    entries: filexfer.Entry[];
@@ -504,6 +520,8 @@ export namespace store {
 	    updateCheck: boolean;
 	    hostSource: string;
 	    hostFile: string;
+	    onlyReachable: boolean;
+	    tier: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -529,6 +547,8 @@ export namespace store {
 	        this.updateCheck = source["updateCheck"];
 	        this.hostSource = source["hostSource"];
 	        this.hostFile = source["hostFile"];
+	        this.onlyReachable = source["onlyReachable"];
+	        this.tier = source["tier"];
 	    }
 	}
 

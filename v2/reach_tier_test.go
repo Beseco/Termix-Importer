@@ -83,3 +83,14 @@ func TestStatusOnlyReachableUsesLocalCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestSetHostViewKeepsOtherSettings(t *testing.T) {
+	a, _, _ := tierApp(t, store.Settings{LocalStatusCheck: true})
+	if err := a.SetHostView("tier1", true); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := a.store.Settings()
+	if s.Tier != "tier1" || !s.OnlyReachable || !s.LocalStatusCheck || s.APIKey != "tmx_test" {
+		t.Fatalf("%+v", s)
+	}
+}

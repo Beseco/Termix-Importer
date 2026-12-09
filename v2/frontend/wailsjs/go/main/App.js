@@ -206,6 +206,18 @@ export function SessionKind(arg1) {
   return window['go']['main']['App']['SessionKind'](arg1);
 }
 
+export function SetHostView(arg1, arg2) {
+  return window['go']['main']['App']['SetHostView'](arg1, arg2);
+}
+
+export function SetHostsTier(arg1, arg2) {
+  return window['go']['main']['App']['SetHostsTier'](arg1, arg2);
+}
+
+export function ShareHosts(arg1, arg2) {
+  return window['go']['main']['App']['ShareHosts'](arg1, arg2);
+}
+
 export function SourceTypes() {
   return window['go']['main']['App']['SourceTypes']();
 }

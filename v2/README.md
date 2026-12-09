@@ -61,6 +61,15 @@ Eine einzelne `TermixExplorer.exe` (Go + WebView2, Fluent-2-Oberfläche) — kei
   automatisch das Windows-Kennwort ab; „Stattdessen mit Windows-Kennwort entsperren“ geht jederzeit.
 - Im gesperrten Zustand verweigert auch das Backend Hostliste und Verbindungen.
 
+**Tiers, Erreichbarkeit, Freigabe**
+- **Tier:** Ein Tag, der mit „tier“ beginnt (`tier0`, `Tier 1`, `tier-2`), ordnet einen Host einem Tier zu. In der
+  Hostübersicht wählt man pro PC ein Tier; angezeigt und geprüft werden dann nur dessen Hosts. „Tier zuweisen…“
+  (Werkzeugleiste/Kontextmenü) ersetzt den Tier-Tag der Auswahl, andere Tags bleiben; „0“ wird zu `tier0`.
+- **Nur erreichbare:** prüft jeden Host per TCP von diesem PC aus (nicht den Termix-Status, der die Sicht des
+  Termix-Servers zeigt) und blendet nicht erreichbare aus — gedacht für Tier-Jump-Hosts.
+- **Freigeben…:** gibt die markierten Hosts an Termix-Rollen frei; alle Rollenmitglieder sehen sie dann in ihrem
+  Explorer. Freigaben entfernt man in der Termix-Weboberfläche.
+
 **Offline-Betrieb**
 - **Termix nicht erreichbar** (z. B. Ausfall des Rechenzentrums): Nach jedem erfolgreichen Laden speichert der
   Explorer die Hostliste in `%APPDATA%\TermixExplorer\hosts-cache.bin` — ohne Kennwörter, per DPAPI nur für

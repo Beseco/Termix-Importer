@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/termix"
 	"termix-explorer/internal/tiers"
@@ -68,4 +70,15 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 		out[id] = HostState{st, detail}
 	}
 	return out, nil
+}
+
+// SetHostView stores the host list view of this PC: tier ("" = all) and
+// whether only hosts reachable from this PC are shown.
+func (a *App) SetHostView(tier string, onlyReachable bool) error {
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
+	}
+	s.Tier, s.OnlyReachable = strings.TrimSpace(tier), onlyReachable
+	return a.store.SaveSettings(s)
 }

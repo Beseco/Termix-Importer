@@ -29,6 +29,7 @@ import {
     PositioningVirtualElement,
     SearchBox,
     Spinner,
+    Switch,
     TableCellLayout,
     TableColumnDefinition,
     TableRowId,
@@ -51,6 +52,8 @@ import {
     Globe20Regular,
     Grid20Regular,
     Key20Regular,
+    Layer20Regular,
+    PeopleTeam20Regular,
     Open20Regular,
     PlugConnected20Regular,
     Filter20Filled,
@@ -76,6 +79,8 @@ import QuickOpen from '../components/QuickOpen'
 import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
+import ShareDialog from '../components/ShareDialog'
+import {hasTier, tierList} from '../lib/tiers'
 
 const useStyles = makeStyles({
     page: {display: 'flex', height: '100%', minHeight: 0},
@@ -205,6 +210,15 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [deleting, setDeleting] = useState<number[] | null>(null)
     const [renaming, setRenaming] = useState<string | null>(null)
     const [dissolving, setDissolving] = useState<string | null>(null)
+    const [sharing, setSharing] = useState<number[] | null>(null)
+    const [tiering, setTiering] = useState<number[] | null>(null)
+    // View of this PC: tier ("" = all) and "only reachable from this PC" (stored in the settings).
+    const [tier, setTierState] = useState(p.settings?.tier ?? '')
+    const [onlyReachable, setOnlyReachableState] = useState(!!p.settings?.onlyReachable)
+    useEffect(() => {
+        setTierState(p.settings?.tier ?? '')
+        setOnlyReachableState(!!p.settings?.onlyReachable)
+    }, [p.settings])
     const [hostMenu, setHostMenu] = useState<{ target: PositioningVirtualElement; ids: number[] } | null>(null)
     const [folderMenu, setFolderMenu] = useState<{ target: PositioningVirtualElement; path: string } | null>(null)
 
@@ -297,8 +311,39 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         } catch { /* not remembered */
         }
     }
-    const shownHosts = useMemo(() => statusFilter === 'all' ? hosts
-        : hosts.filter(h => (status.get(h.id)?.state ?? 'unknown') === statusFilter), [hosts, status, statusFilter])
+    const tierHosts = useMemo(() => hosts.filter(h => hasTier(h.tags, tier)), [hosts, tier])
+    const tiers = useMemo(() => {
+        const l = tierList(hosts.map(h => h.tags))
+        return tier && !l.some(t => t.toLowerCase() === tier.toLowerCase()) ? [...l, tier] : l
+    }, [hosts, tier])
+    const reachHosts = useMemo(() => onlyReachable
+        ? tierHosts.filter(h => status.get(h.id)?.state !== 'offline') : tierHosts, [tierHosts, status, onlyReachable])
+    const shownHosts = useMemo(() => statusFilter === 'all' ? reachHosts
+        : reachHosts.filter(h => (status.get(h.id)?.state ?? 'unknown') === statusFilter), [reachHosts, status, statusFilter])
+    const reachableCount = useMemo(() => tierHosts.filter(h => status.get(h.id)?.state === 'online').length, [tierHosts, status])
+
+    const saveView = async (t: string, only: boolean) => {
+        setTierState(t)
+        setOnlyReachableState(only)
+        setStatus(new Map()) // old results came from another view
+        try {
+            await App.SetHostView(t, only)
+            refreshStatus()
+        } catch (e) {
+            notify('error', 'Ansicht nicht gespeichert', errMsg(e))
+        }
+    }
+
+    const setHostsTier = async (ids: number[], t: string) => {
+        try {
+            const r = await App.SetHostsTier(ids, t)
+            if (r.failed) notify('error', `${r.done} geändert, ${r.failed} fehlgeschlagen`, r.firstError)
+            else notify('success', t ? `${r.done} Host(s) in ${t}` : `${r.done} Host(s) ohne Tier`)
+        } catch (e) {
+            notify('error', 'Tier nicht geändert', errMsg(e))
+        }
+        await load()
+    }
 
     const visible = useMemo(() => shownHosts.filter(h => {
         if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + '\\')) return false
@@ -586,7 +631,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     />
                 </div>
                 <Caption1 className={s.navFoot}>
-                    {hosts.length} Hosts{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
+                    {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
@@ -653,6 +698,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             <Option value="all">Alle Typen</Option>
                             {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                         </Dropdown>
+                        <Tooltip content="Nur Hosts dieses Tiers anzeigen und prüfen (Tag wie tier0, tier1 …)" relationship="label">
+                            <Dropdown style={{minWidth: 120}} value={tier ? `Tier: ${tier}` : 'Alle Tiers'}
+                                      selectedOptions={[tier]} onOptionSelect={(_, d) => saveView(d.optionValue ?? '', onlyReachable)}>
+                                <Option value="">Alle Tiers</Option>
+                                {tiers.map(t => <Option key={t} value={t}>{t}</Option>)}
+                            </Dropdown>
+                        </Tooltip>
+                        <Tooltip content="Jeden Host von diesem PC aus prüfen und nicht erreichbare ausblenden" relationship="label">
+                            <Switch label="Nur erreichbare" checked={onlyReachable}
+                                    onChange={(_, d) => saveView(tier, d.checked)}/>
+                        </Tooltip>
                         <ToolbarDivider/>
                         <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
                                 onClick={() => openSession(one)}>Verbinden</Button>
@@ -678,6 +734,14 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length || offline}
                                                onClick={() => setMoving(selectedIds)}/>
                             </Tooltip>
+                            <Tooltip content="Tier zuweisen" relationship="label">
+                                <ToolbarButton icon={<Layer20Regular/>} disabled={!selectedIds.length || offline}
+                                               onClick={() => setTiering(selectedIds)}/>
+                            </Tooltip>
+                            <Tooltip content="An Termix-Rollen freigeben (z. B. für das Team)" relationship="label">
+                                <ToolbarButton icon={<PeopleTeam20Regular/>} disabled={!selectedIds.length || offline}
+                                               onClick={() => setSharing(selectedIds)}/>
+                            </Tooltip>
                             <Tooltip content="Exportieren (Auswahl oder alle sichtbaren)" relationship="label">
                                 <ToolbarButton icon={<ArrowExportUp20Regular/>} onClick={exportHosts}/>
                             </Tooltip>
@@ -693,7 +757,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (
                             <div className={s.empty}>
-                                <Body1>{hosts.length ? 'Keine Hosts für diesen Filter.' : 'Noch keine Hosts geladen.'}</Body1>
+                                <Body1>{!hosts.length ? 'Noch keine Hosts geladen.'
+                                    : tier && !tierHosts.length ? `Kein Host hat den Tag „${tier}“. Tier über „Tier zuweisen“ setzen oder „Alle Tiers“ wählen.`
+                                        : onlyReachable && !reachHosts.length && status.size ? 'Von diesem PC ist kein Host erreichbar.'
+                                            : 'Keine Hosts für diesen Filter.'}</Body1>
                             </div>
                         ) : (
                             <DataGrid items={visible} columns={columns} sortable resizableColumns columnSizingOptions={columnSizing}
@@ -735,7 +802,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         )}
                     </div>
                     <Caption1 className={s.status}>
-                        {visible.length} von {hosts.length} Hosts{selFolder ? ` in ${selFolder}` : ''}
+                        {visible.length} von {tier ? `${tierHosts.length} Hosts in ${tier}` : `${hosts.length} Hosts`}{selFolder ? ` in ${selFolder}` : ''}
+                        {onlyReachable && ` · ${reachableCount} von ${tierHosts.length} erreichbar von diesem PC`}
                         {selectedIds.length > 0 && ` · ${selectedIds.length} ausgewählt`}
                     </Caption1>
                 </div>
@@ -785,6 +853,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         </MenuItem>
                         <MenuItem icon={<Edit20Regular/>} disabled={!menuHost || offline} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
                         <MenuItem icon={<FolderArrowRight20Regular/>} disabled={offline} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
+                        <MenuItem icon={<Layer20Regular/>} disabled={offline} onClick={() => setTiering(hostMenu?.ids ?? [])}>Tier zuweisen…</MenuItem>
+                        <MenuItem icon={<PeopleTeam20Regular/>} disabled={offline} onClick={() => setSharing(hostMenu?.ids ?? [])}>Freigeben…</MenuItem>
                         <MenuDivider/>
                         <MenuItem icon={<Delete20Regular/>} disabled={offline} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
                     </MenuList>
@@ -814,6 +884,16 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           hint="Leer lassen, um die Hosts aus ihrem Ordner zu nehmen. Neue Ordner werden automatisch angelegt."
                           initial={selFolder ?? ''} folders={allFolders} confirmLabel="Verschieben"
                           onConfirm={v => move(moving ?? [], v)} onClose={() => setMoving(null)}/>
+
+            <PromptDialog open={!!tiering} title={`Tier für ${tiering?.length ?? 0} Host(s)`} label="Tier"
+                          hint="Ersetzt einen vorhandenen Tier-Tag, andere Tags bleiben. Leer lassen für „kein Tier“. Beispiel: tier0"
+                          initial={tier} folders={tiers} placeholder="Kein Tier" confirmLabel="Zuweisen"
+                          onConfirm={v => setHostsTier(tiering ?? [], v)} onClose={() => setTiering(null)}/>
+
+            <ShareDialog ids={sharing} onClose={() => setSharing(null)}
+                         onDone={(done, failed, firstError) => failed
+                             ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
+                             : notify('success', `${done} Host(s) freigegeben`)}/>
 
             <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>

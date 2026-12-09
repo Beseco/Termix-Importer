@@ -83,6 +83,7 @@ export function PromptDialog(p: {
     initial: string
     confirmLabel: string
     folders?: string[]
+    placeholder?: string
     hint?: string
     onConfirm: (value: string) => Promise<void> | void
     onClose: () => void
@@ -109,7 +110,7 @@ export function PromptDialog(p: {
                     <DialogContent style={{display: 'flex', flexDirection: 'column', gap: 12}}>
                         <Field label={p.label} hint={p.hint}>
                             {p.folders
-                                ? <FolderCombobox value={value} folders={p.folders} onChange={setValue}/>
+                                ? <FolderCombobox value={value} folders={p.folders} onChange={setValue} placeholder={p.placeholder}/>
                                 : <Input value={value} onChange={(_, d) => setValue(d.value)} autoFocus
                                          onKeyDown={e => e.key === 'Enter' && run()}/>}
                         </Field>

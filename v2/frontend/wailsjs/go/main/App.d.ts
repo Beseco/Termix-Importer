@@ -108,6 +108,12 @@ export function SaveWebEndpoints(arg1:number,arg2:Array<termix.WebEndpoint>):Pro
 
 export function SessionKind(arg1:number):Promise<string>;
 
+export function SetHostView(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetHostsTier(arg1:Array<number>,arg2:string):Promise<main.BulkResult>;
+
+export function ShareHosts(arg1:Array<number>,arg2:Array<number>):Promise<main.BulkResult>;
+
 export function SourceTypes():Promise<Array<main.SourceType>>;
 
 export function StartPage():Promise<string>;
