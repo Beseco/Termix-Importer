@@ -66,19 +66,20 @@ type SourceConfig struct {
 
 // Profile is a saved sync source with its rules.
 type Profile struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	SourceType    string            `json:"sourceType"` // vmware | proxmox | rdm | csv | netscan
-	Source        SourceConfig      `json:"source"`
-	FolderMapping map[string]string `json:"folderMapping"` // source folder → Termix folder
-	DefaultFolder string            `json:"defaultFolder"` // for unmapped devices; "" keeps source folder
-	CredLinux     string            `json:"credLinux"`
-	CredWindows   string            `json:"credWindows"`  // legacy (v1), not applied
-	CredByFolder  map[string]string `json:"credByFolder"` // Termix folder → credential name
-	Tags          []string          `json:"tags"`
-	ShareRoles    []string          `json:"shareRoles"`
-	OrphanPolicy  string            `json:"orphanPolicy"` // keep | delete
-	LastRun       string            `json:"lastRun"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	SourceType     string            `json:"sourceType"` // vmware | proxmox | rdm | csv | netscan
+	Source         SourceConfig      `json:"source"`
+	FolderMapping  map[string]string `json:"folderMapping"` // source folder → Termix folder
+	DefaultFolder  string            `json:"defaultFolder"` // for unmapped devices; "" keeps source folder
+	CredLinux      string            `json:"credLinux"`
+	CredWindows    string            `json:"credWindows"`  // legacy (v1), not applied
+	CredByFolder   map[string]string `json:"credByFolder"` // Termix folder → credential name
+	Tags           []string          `json:"tags"`
+	ShareRoles     []string          `json:"shareRoles"`
+	OrphanPolicy   string            `json:"orphanPolicy"`   // keep | mark | delete
+	FolderOnCreate bool              `json:"folderOnCreate"` // set the folder only when creating a host
+	LastRun        string            `json:"lastRun"`
 }
 
 // RunRecord is one entry of the sync history.
@@ -90,6 +91,7 @@ type RunRecord struct {
 	Created  int      `json:"created"`
 	Updated  int      `json:"updated"`
 	Deleted  int      `json:"deleted"`
+	Marked   int      `json:"marked"` // orphans tagged instead of deleted
 	Shared   int      `json:"shared"`
 	Failed   int      `json:"failed"`
 	Errors   []string `json:"errors"`

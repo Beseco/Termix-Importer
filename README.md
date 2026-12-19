@@ -28,7 +28,8 @@ Eine einzelne `TermixExplorer.exe` – keine Installation, keine Adminrechte.
 - **Tiers** – Explorer auf Tier 0/1/2 einstellen und nur die Geräte dieses Tiers sehen und prüfen;
   „Nur erreichbare“ zeigt, was von diesem PC (z. B. einem Jump-Host) wirklich erreichbar ist.
 - **Sync aus der Quelle** – VMware vCenter/ESXi, Proxmox (VMs und Container), RDM-Export, CSV, nmap.
-  Immer mit Vorschau, auf Wunsch zeitgesteuert über die Windows-Aufgabenplanung.
+  Immer mit Vorschau; regelmäßig entweder zentral als Docker-Container neben Termix (neue VMs tauchen von selbst
+  auf, gelöschte werden markiert statt gelöscht) oder über die Windows-Aufgabenplanung.
 - **Offline-Betrieb** – fällt Termix aus, arbeitet der Explorer mit der zuletzt geladenen Liste weiter.
 - **Sicher** – App-Sperre mit Windows Hello, Geheimnisse bleiben in Termix bzw. im Windows-Anmeldeinformationsspeicher.
 - **Aktualisiert sich selbst** – neue Versionen kommen von git.lrafs.net (sonst GitHub), mit Prüfsummen-Kontrolle.

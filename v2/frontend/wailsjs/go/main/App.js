@@ -42,6 +42,10 @@ export function ExportOffline(arg1) {
   return window['go']['main']['App']['ExportOffline'](arg1);
 }
 
+export function ExportServerProfiles() {
+  return window['go']['main']['App']['ExportServerProfiles']();
+}
+
 export function FilesClose(arg1) {
   return window['go']['main']['App']['FilesClose'](arg1);
 }

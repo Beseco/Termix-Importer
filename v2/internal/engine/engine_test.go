@@ -243,3 +243,159 @@ func TestExecuteKeepsOrphansAndFallsBackToPut(t *testing.T) {
 		t.Fatal("orphans must be kept with policy 'keep'")
 	}
 }
+
+func findItem(t *testing.T, plan Plan, key string) Item {
+	t.Helper()
+	for _, it := range plan.Items {
+		if it.Key == key {
+			return it
+		}
+	}
+	t.Fatalf("no item %q in plan", key)
+	return Item{}
+}
+
+func TestFolderOnCreateKeepsManualFolder(t *testing.T) {
+	p, s := profile(), settings()
+	p.FolderMapping = map[string]string{}
+	existing := []termix.Host{existingHost(1, "web", "10.0.0.1", "Manuell", termix.SSH)}
+	devs := []sources.Device{dev("k1", "web", "10.0.0.1", "linux", "Quelle")}
+	state := map[string]int{"k1": 1}
+
+	if it := findItem(t, BuildPlan(devs, existing, state, p, s), "k1"); it.Action != Update || it.Changes[0].Field != "folder" {
+		t.Fatalf("without flag the folder follows the source: %+v", it)
+	}
+	p.FolderOnCreate = true
+	if it := findItem(t, BuildPlan(devs, existing, state, p, s), "k1"); it.Action != Unchanged {
+		t.Fatalf("FolderOnCreate must keep a manual folder: %+v", it)
+	}
+}
+
+func TestSourceTagsMergedAndTierReplaced(t *testing.T) {
+	p, s := profile(), settings()
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"proxmox", "linux", "tier1", "eigen"}
+	d := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")
+	d.Tags = []string{"tier2", "db"}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	it := findItem(t, plan, "k1")
+	if it.Action != Update || it.Changes[len(it.Changes)-1].Field != "tags" {
+		t.Fatalf("tag change expected: %+v", it)
+	}
+	api := newFake([]termix.Host{ex})
+	Execute(api, plan, p, s, Options{})
+	got := fmt.Sprint(api.updated[1]["tags"])
+	if got != "[proxmox linux eigen tier2 vmware prod db]" {
+		t.Fatalf("tags sent: %s", got)
+	}
+}
+
+func TestLegacyKeyMatches(t *testing.T) {
+	p, s := profile(), settings()
+	ex := existingHost(7, "web", "10.9.9.9", `Server\Linux`, termix.SSH)
+	d := dev("proxmox:clu:100", "web", "10.0.0.5", "linux", "DC/Linux")
+	d.Meta["legacyKey"] = "proxmox:10.0.0.5:100"
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"proxmox:10.0.0.5:100": 7}, p, s)
+	if plan.Counts[Orphan] != 0 || plan.Counts[Create] != 0 {
+		t.Fatalf("legacy key must match: %v", plan.Counts)
+	}
+	_, st := Execute(newFake([]termix.Host{ex}), plan, p, s, Options{})
+	if st["proxmox:clu:100"] != 7 {
+		t.Fatalf("state %v", st)
+	}
+	if _, ok := st["proxmox:10.0.0.5:100"]; ok {
+		t.Fatalf("old key must leave the state: %v", st)
+	}
+}
+
+func TestMarkOrphans(t *testing.T) {
+	p, s := profile(), settings()
+	p.OrphanPolicy = "mark"
+	ex := existingHost(4, "gone", "10.0.0.4", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"vmware"}
+	plan := BuildPlan(nil, []termix.Host{ex}, map[string]int{"gone": 4}, p, s)
+	api := newFake([]termix.Host{ex})
+	rec, st := Execute(api, plan, p, s, Options{DeleteOrphans: true})
+	if rec.Marked != 1 || rec.Deleted != 0 || len(api.deleted) != 0 {
+		t.Fatalf("record %+v deleted %v", rec, api.deleted)
+	}
+	if fmt.Sprint(api.updated[4]["tags"]) != "[vmware nicht-in-quelle]" {
+		t.Fatalf("tags sent: %v", api.updated[4]["tags"])
+	}
+	if st["gone"] != 4 {
+		t.Fatalf("marked host must stay tracked: %v", st)
+	}
+
+	ex.Tags = []string{"vmware", OrphanTag}
+	plan = BuildPlan(nil, []termix.Host{ex}, map[string]int{"gone": 4}, p, s)
+	api = newFake([]termix.Host{ex})
+	rec, _ = Execute(api, plan, p, s, Options{})
+	if rec.Marked != 0 || len(api.updated) != 0 {
+		t.Fatalf("already marked host must not be written again: %+v %v", rec, api.updated)
+	}
+}
+
+func TestReappearedHostLosesOrphanTag(t *testing.T) {
+	p, s := profile(), settings()
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"vmware", "linux", OrphanTag}
+	plan := BuildPlan([]sources.Device{dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	if it := findItem(t, plan, "k1"); it.Action != Update {
+		t.Fatalf("reappeared host must be updated: %+v", it)
+	}
+	api := newFake([]termix.Host{ex})
+	Execute(api, plan, p, s, Options{})
+	if fmt.Sprint(api.updated[1]["tags"]) != "[vmware linux prod]" {
+		t.Fatalf("tags sent: %v", api.updated[1]["tags"])
+	}
+}
+
+func TestSkippedDeviceIsNotOrphan(t *testing.T) {
+	p, s := profile(), settings()
+	p.OrphanPolicy = "mark"
+	ex := existingHost(4, "off", "10.0.0.4", `Server\Linux`, termix.SSH)
+	d := sources.Device{Key: "k", Name: "off", Skipped: true}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k": 4}, p, s)
+	if plan.Counts[Orphan] != 0 || plan.Counts[Create] != 0 {
+		t.Fatalf("a switched-off VM is not gone: %v", plan.Counts)
+	}
+	api := newFake([]termix.Host{ex})
+	rec, st := Execute(api, plan, p, s, Options{})
+	if rec.Marked != 0 || len(api.updated) != 0 || st["k"] != 4 {
+		t.Fatalf("rec %+v updated %v state %v", rec, api.updated, st)
+	}
+}
+
+func TestProfileTierDoesNotFightSourceTier(t *testing.T) {
+	p, s := profile(), settings()
+	p.Tags = []string{"prod", "tier2"}
+	d := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")
+	d.Tags = []string{"tier1"}
+	if h := BuildHost(d, p, s); fmt.Sprint(h.Tags) != "[vmware linux tier1 prod]" {
+		t.Fatalf("new host tags: %v", h.Tags)
+	}
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"vmware", "linux"}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	api := newFake([]termix.Host{ex})
+	Execute(api, plan, p, s, Options{})
+	sent, _ := api.updated[1]["tags"].([]string)
+	if fmt.Sprint(sent) != "[vmware linux tier1 prod]" {
+		t.Fatalf("tags sent: %v", api.updated[1]["tags"])
+	}
+	ex.Tags = sent
+	if it := findItem(t, BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s), "k1"); it.Action != Unchanged {
+		t.Fatalf("second run must be quiet: %+v", it.Changes)
+	}
+}
+
+func TestFolderOnCreateCredentialUsesHostFolder(t *testing.T) {
+	p, s := profile(), settings()
+	p.FolderOnCreate = true
+	p.CredByFolder["Manuell"] = "HandCred"
+	ex := existingHost(1, "web", "10.0.0.1", "Manuell", termix.SSH)
+	plan := BuildPlan([]sources.Device{dev("k1", "web", "10.0.0.9", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	if it := findItem(t, plan, "k1"); it.Credential != "HandCred" {
+		t.Fatalf("credential %q", it.Credential)
+	}
+}

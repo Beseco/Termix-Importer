@@ -263,6 +263,24 @@ export namespace main {
 	        this.address = source["address"];
 	    }
 	}
+	export class ServerExport {
+	    path: string;
+	    envVars: string[];
+	    warnings: string[];
+	    compose: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerExport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.envVars = source["envVars"];
+	        this.warnings = source["warnings"];
+	        this.compose = source["compose"];
+	    }
+	}
 	export class SourceType {
 	    id: string;
 	    label: string;
@@ -345,6 +363,7 @@ export namespace sources {
 	    osHint: string;
 	    ports: number[];
 	    folder: string;
+	    tags: string[];
 	    meta: Record<string, string>;
 	
 	    static createFrom(source: any = {}) {
@@ -359,6 +378,7 @@ export namespace sources {
 	        this.osHint = source["osHint"];
 	        this.ports = source["ports"];
 	        this.folder = source["folder"];
+	        this.tags = source["tags"];
 	        this.meta = source["meta"];
 	    }
 	}
@@ -428,6 +448,7 @@ export namespace store {
 	    tags: string[];
 	    shareRoles: string[];
 	    orphanPolicy: string;
+	    folderOnCreate: boolean;
 	    lastRun: string;
 	
 	    static createFrom(source: any = {}) {
@@ -448,6 +469,7 @@ export namespace store {
 	        this.tags = source["tags"];
 	        this.shareRoles = source["shareRoles"];
 	        this.orphanPolicy = source["orphanPolicy"];
+	        this.folderOnCreate = source["folderOnCreate"];
 	        this.lastRun = source["lastRun"];
 	    }
 	
@@ -477,6 +499,7 @@ export namespace store {
 	    created: number;
 	    updated: number;
 	    deleted: number;
+	    marked: number;
 	    shared: number;
 	    failed: number;
 	    errors: string[];
@@ -495,6 +518,7 @@ export namespace store {
 	        this.created = source["created"];
 	        this.updated = source["updated"];
 	        this.deleted = source["deleted"];
+	        this.marked = source["marked"];
 	        this.shared = source["shared"];
 	        this.failed = source["failed"];
 	        this.errors = source["errors"];
