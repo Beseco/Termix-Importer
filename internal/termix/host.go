@@ -182,6 +182,9 @@ var secretKeys = []string{
 	"rdpPassword", "vncPassword", "telnetPassword", "autostartPassword",
 }
 
+// profileClearKeys are emptied when a login profile is chosen (or "none").
+var profileClearKeys = []string{"password", "key", "keyPassword", "rdpPassword", "vncPassword", "telnetPassword"}
+
 // UpdatePayload is the full object for PUT /host/db/host/:id — the original
 // API object with this host's editable fields applied on top.
 func (h Host) UpdatePayload() map[string]any {
@@ -282,10 +285,15 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 	case AuthNone:
 		p["authType"] = "none"
 		p["credentialId"] = nil
+		p["password"] = ""
 	case AuthProfile:
 		p["authType"] = "none"
 		p["credentialId"] = nil
-		p["password"] = ""
+		// Nothing secret may stay at the host: empty values overwrite, because
+		// Termix keeps everything that is absent from the payload.
+		for _, k := range profileClearKeys {
+			p[k] = ""
+		}
 	case AuthPassword:
 		p["authType"] = "password"
 		p["credentialId"] = nil

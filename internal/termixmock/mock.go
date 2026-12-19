@@ -82,6 +82,12 @@ func (s *Server) addLocked(h map[string]any) int {
 		sec["proto:rdp"] = v
 		delete(c, "rdpPassword")
 	}
+	for _, p := range []string{"vnc", "telnet"} {
+		if v, ok := c[p+"Password"].(string); ok {
+			sec["proto:"+p] = v
+			delete(c, p+"Password")
+		}
+	}
 	s.Secrets[id] = sec
 	s.hosts[id] = c
 	return id
@@ -247,7 +253,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body["id"] = float64(id)
-		delete(body, "password")
+		// Secrets: present = overwrite (empty = remove), absent = keep.
+		sec := s.Secrets[id]
+		if sec == nil {
+			sec = map[string]string{}
+			s.Secrets[id] = sec
+		}
+		for k, name := range map[string]string{"password": "password", "key": "key", "keyPassword": "keyPassword",
+			"rdpPassword": "proto:rdp", "vncPassword": "proto:vnc", "telnetPassword": "proto:telnet"} {
+			if v, ok := body[k].(string); ok {
+				if v == "" {
+					delete(sec, name)
+				} else {
+					sec[name] = v
+				}
+			}
+			delete(body, k)
+		}
 		s.hosts[id] = body
 		writeJSON(w, 200, body)
 	case r.Method == "DELETE" && strings.HasPrefix(p, "/host/db/host/"):

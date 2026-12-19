@@ -68,3 +68,36 @@ func TestStatuses(t *testing.T) {
 		t.Fatalf("%v %v", st, err)
 	}
 }
+
+// Choosing a login profile  must leave no password at the host,
+// for SSH as well as RDP/VNC/Telnet.
+func TestProfileRemovesAllHostSecrets(t *testing.T) {
+	for _, mode := range []string{termix.AuthProfile} {
+		m, c := setup(t)
+		id := m.Add(map[string]any{"name": "x", "ip": "10.0.0.9", "port": 22, "connectionType": "rdp", "authType": "password",
+			"password": "ssh-pw", "key": "KEY", "keyPassword": "kp", "rdpPassword": "rdp-pw", "vncPassword": "vnc-pw", "telnetPassword": "tel-pw"})
+		hosts, err := c.ListHosts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h termix.Host
+		for _, x := range hosts {
+			if x.ID == id {
+				h = x
+			}
+		}
+		if len(m.Secrets[id]) != 6 {
+			t.Fatalf("Ausgangslage: %v", m.Secrets[id])
+		}
+		p, err := h.UpdatePayloadWithAuth(termix.AuthEdit{Mode: mode, Profile: "Tier 0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.UpdateHost(id, p); err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Secrets[id]) != 0 {
+			t.Errorf("Modus %s: Geheimnisse blieben: %v", mode, m.Secrets[id])
+		}
+	}
+}
