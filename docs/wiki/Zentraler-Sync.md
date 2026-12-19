@@ -59,8 +59,11 @@ Diesen Block unter `services:` in die bestehende `docker-compose.yml` einfügen:
       TERMIX_API_KEY: ${TERMIX_SYNC_API_KEY} # API-Key des Termix-Benutzers "sync"
       TERMIX_VERIFY_SSL: "true"
       SYNC_INTERVAL: 15m
-      # Geheimnisse der Profile (Token, Passwörter) – siehe Abschnitt „Geheimnisse je Profil“
-      SYNC_PROXMOX_S_D_TOKEN: ${SYNC_PROXMOX_S_D_TOKEN}
+      # Geheimnisse der Profile (Token, Passwörter) – siehe Abschnitt „Geheimnisse je Profil“.
+      # Die .env liest Compose nur, um ${…} zu ersetzen; sie landet NICHT automatisch im
+      # Container. Deshalb muss jede Geheimnis-Variable hier einzeln durchgereicht werden:
+      # je Profil mit Token oder Passwort eine Zeile, Namensregel siehe Wiki „Zentraler Sync“.
+      SYNC_PROXMOX_S_D_TOKEN: ${SYNC_PROXMOX_S_D_TOKEN} # Beispiel für das Profil „Proxmox Süd“
     volumes:
       - ./termix-sync/profiles.json:/config/profiles.json:ro
       - termix-sync-data:/data
