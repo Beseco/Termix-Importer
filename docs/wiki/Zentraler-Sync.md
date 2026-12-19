@@ -24,9 +24,9 @@ Diese Seite richtet sich an Admins. Die Einrichtung im Explorer selbst steht unt
 
 1. Im Explorer die **Sync-Seite** öffnen und **„Alle Profile für den Server exportieren…“** wählen.
 2. Die Datei auf den Server kopieren, als `termix-sync/profiles.json` neben die `docker-compose.yml` von Termix.
-3. Die Datei für den Container lesbar machen: `chmod 644 termix-sync/profiles.json`.
+3. Die Datei für den Container lesbar machen: `chmod 644 termix-sync/profiles.json` (Besitzer `root`, siehe Abschnitt „Wer darf die Profildatei ändern?“).
 
-Die Datei enthält **keine Passwörter und Tokens**. Die kommen in die `.env` (Schritt 4).
+Die Datei enthält **keine Passwörter und Tokens**. Die kommen in die `.env` (Schritt 4). Sie legt aber fest, an welche Server der Sync die Passwörter schickt. Deshalb gilt für sie dasselbe wie für die `.env` (siehe unten).
 
 ## Schritt 2: Image bauen
 
@@ -134,6 +134,18 @@ Der Container startet sofort einen Lauf und danach alle `SYNC_INTERVAL`. Pro Pro
 <Datum Uhrzeit> Sync startet (<Anzahl> Profile)
 <Datum Uhrzeit> <Profilname>: <Anzahl> Geräte, <neu> neu, <geändert> geändert, <markiert> markiert
 ```
+
+## Sicherheit: Wer darf die Profildatei ändern?
+
+Die Profildatei (`termix-sync/profiles.json`) ist für die Sicherheit genauso wichtig wie die `.env`. Ihr Inhalt bestimmt, an welchen Server der Sync welches Passwort oder Token schickt (Feld `host` je Profil) und welche Termix-Zugangsdaten an welche Hosts gehängt werden. Wer die Datei ändern kann, kann Passwörter an einen fremden Rechner umleiten. Deshalb gilt:
+
+- **Nur Admins dürfen die Datei ändern.** Besitzer `root`, Rechte `0644`: lesbar für den Container, schreibbar nur für root. Die Datei nicht per Netzwerkfreigabe oder über ein gemeinsames Konto ablegen, auf das weitere Personen schreiben können.
+- **Die `.env` nur für Admins lesbar machen:** Besitzer `root`, Rechte `0600`. Sie enthält API-Key und Geheimnisse.
+- **Nach jeder Änderung prüfen,** ob Host und Ordner stimmen, bevor der Container den nächsten Lauf macht. Besonders aufmerksam sein, wenn ein Profil plötzlich einen anderen `host` hat oder die Zertifikatsprüfung abgeschaltet ist (`verifySsl: false`).
+- **Der Termix-Benutzer „sync“** bekommt nur die Rechte, die er für den Abgleich braucht. Er soll nur die Zugangsdaten sehen, die der Sync an neue Hosts hängen soll. Keine Admin-Rechte in Termix, und sein API-Key gehört nur in die `.env`.
+- **Der Container läuft als eigener, unprivilegierter Benutzer** (`nonroot`). Er kann die Profildatei nicht ändern, weil das Volume nur lesbar eingebunden ist (`:ro`). Dieses `:ro` in der Vorlage nicht entfernen.
+
+Wer die Datei ändern darf, hat Zugriff auf alle Geheimnisse des Sync. Deshalb nur Admins eintragen, die auch die Termix-Zugangsdaten verwalten.
 
 ## Typische Fehler
 

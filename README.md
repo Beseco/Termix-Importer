@@ -170,6 +170,10 @@ Exit-Codes: 0 = ok, 1 = Fehler, 2 = Teilfehler — geeignet für die Windows-Auf
    Geheimnisse in die `.env` daneben schreiben, `docker compose up -d termix-sync`, Ergebnis mit
    `docker logs -f termix-sync`.
 
+**Sicherheit:** Die Profildatei legt fest, an welchen Server der Sync die Passwörter schickt. Deshalb darf nur ein Admin
+sie ändern (Besitzer `root`, `0644`; die `.env` mit `0600`). Der Termix-Benutzer „sync“ bekommt nur die Rechte, die er
+für den Abgleich braucht. Details im Wiki unter „Zentraler Sync“, Abschnitt „Wer darf die Profildatei ändern?“.
+
 | Variable | Bedeutung |
 |---|---|
 | `TERMIX_URL`, `TERMIX_API_KEY` | Termix-Adresse (im Compose-Netz intern) und API-Key des Sync-Benutzers |
