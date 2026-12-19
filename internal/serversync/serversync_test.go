@@ -153,3 +153,32 @@ func TestExportWarnsWithoutCertCheck(t *testing.T) {
 		t.Fatalf("csv must not warn: %v", warn)
 	}
 }
+
+func TestRunOnceSkipsProfilesSharingSecretName(t *testing.T) {
+	m, cfg := mockConfig(t)
+	secretEnv := cfg.Getenv
+	cfg.Getenv = func(k string) string {
+		if k == "SYNC_PVE_S_D_TOKEN" {
+			return "geheim"
+		}
+		return secretEnv(k)
+	}
+	mk := func(id, name string) store.Profile {
+		return store.Profile{ID: id, Name: name, SourceType: "proxmox",
+			Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "t"}}
+	}
+	f := File{Version: 1, Profiles: []store.Profile{mk("a", "PVE Süd"), mk("b", "PVE-S-d"),
+		csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
+	var log bytes.Buffer
+	failed := RunOnce(context.Background(), cfg, f, &log)
+	if failed != 2 || m.Len() != 1 {
+		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	out := log.String()
+	if !strings.Contains(out, "PVE Süd und PVE-S-d nutzen beide SYNC_PVE_S_D_TOKEN") || !strings.Contains(out, "PVE-S-d und PVE Süd nutzen beide") {
+		t.Fatalf("log: %s", out)
+	}
+	if strings.Contains(out, "Geräte,") && strings.Count(out, "Geräte,") != 1 {
+		t.Fatalf("conflicting profile must not run: %s", out)
+	}
+}

@@ -148,9 +148,17 @@ func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int
 	api := termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
 	s := store.Settings{SSHUser: f.Defaults.SSHUser, RDPUser: f.Defaults.RDPUser, RDPDomain: f.Defaults.RDPDomain,
 		CredentialName: f.Defaults.CredentialName, ShareRoles: f.Defaults.ShareRoles}
+	// Profiles whose secret variable names collide would share one secret
+	// (and send it to both hosts) – skip all of them.
+	conflict := secretConflicts(f.Profiles)
 	for _, p := range f.Profiles {
 		if ctx.Err() != nil {
 			return failed
+		}
+		if msg, bad := conflict[p.ID+"\x00"+p.Name]; bad {
+			fmt.Fprintf(log, "%s: Fehler – %s\n", p.Name, msg)
+			failed++
+			continue
 		}
 		if err := runProfile(context.WithoutCancel(ctx), cfg, st, api, s, p, log); err != nil {
 			fmt.Fprintf(log, "%s: Fehler – %v\n", p.Name, err)
@@ -158,6 +166,35 @@ func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int
 		}
 	}
 	return failed
+}
+
+// secretConflicts maps profiles (key: ID, 0-byte, name) whose secret variable
+// name is shared with another profile to an error message.
+func secretConflicts(ps []store.Profile) map[string]string {
+	byVar := map[string][]store.Profile{}
+	for _, p := range ps {
+		if k := secretKind(p); k != "" {
+			n := EnvName(p.Name, k)
+			byVar[n] = append(byVar[n], p)
+		}
+	}
+	out := map[string]string{}
+	for n, list := range byVar {
+		if len(list) < 2 {
+			continue
+		}
+		for _, p := range list {
+			other := ""
+			for _, q := range list {
+				if q.ID != p.ID || q.Name != p.Name {
+					other = q.Name
+					break
+				}
+			}
+			out[p.ID+"\x00"+p.Name] = fmt.Sprintf("%s und %s nutzen beide %s – Profil umbenennen (übersprungen, damit kein Passwort an das falsche System geht)", p.Name, other, n)
+		}
+	}
+	return out
 }
 
 func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer) error {
