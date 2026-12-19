@@ -93,6 +93,7 @@ func fromTermix(c Config) (Snapshot, error) {
 		now = c.Now
 	}
 	s := Snapshot{Version: formatVersion, SavedAt: now(), Server: c.Remote.BaseURL(), Hosts: hosts, Folders: folders}
+	extractSyncStatus(&s)
 	normalize(&s)
 	return s, nil
 }

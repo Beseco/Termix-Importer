@@ -226,6 +226,10 @@ export function SessionKind(arg1) {
   return window['go']['main']['App']['SessionKind'](arg1);
 }
 
+export function ServerSyncStatus() {
+  return window['go']['main']['App']['ServerSyncStatus']();
+}
+
 export function SetHostView(arg1, arg2) {
   return window['go']['main']['App']['SetHostView'](arg1, arg2);
 }

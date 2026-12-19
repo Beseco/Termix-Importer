@@ -6,6 +6,7 @@ import {termix} from '../models';
 import {applock} from '../models';
 import {engine} from '../models';
 import {logins} from '../models';
+import {hostsource} from '../models';
 
 export function ApplyUpdate():Promise<void>;
 
@@ -118,6 +119,8 @@ export function SaveSettings(arg1:store.Settings):Promise<void>;
 export function SaveWebEndpoints(arg1:number,arg2:Array<termix.WebEndpoint>):Promise<void>;
 
 export function SessionKind(arg1:number):Promise<string>;
+
+export function ServerSyncStatus():Promise<hostsource.SyncStatusInfo>;
 
 export function SetHostView(arg1:string,arg2:boolean):Promise<void>;
 

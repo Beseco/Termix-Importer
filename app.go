@@ -33,12 +33,14 @@ type App struct {
 	ctx   context.Context
 	store *store.Store
 
-	mu     sync.Mutex
-	hosts  map[int]termix.Host // last loaded hosts incl. raw API objects
-	mode   string              // where they came from: hostsource.ModeTermix | ModeCache | ModeFile
-	plans  map[string]engine.Plan
-	sess   *sessions
-	prober *reach.Prober
+	mu      sync.Mutex
+	hosts   map[int]termix.Host // last loaded hosts incl. raw API objects
+	mode    string              // where they came from: hostsource.ModeTermix | ModeCache | ModeFile
+	syncSt  string              // notes of the Server-Sync status host from the last load
+	savedAt time.Time           // when the offline copy was written (zero when live)
+	plans   map[string]engine.Plan
+	sess    *sessions
+	prober  *reach.Prober
 
 	lock     *applock.Lock
 	lockStop chan struct{}
@@ -172,6 +174,11 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.mu.Lock()
 	a.hosts = cache
 	a.mode = r.Mode
+	a.syncSt = r.SyncStatus
+	a.savedAt = time.Time{}
+	if r.Mode != hostsource.ModeTermix {
+		a.savedAt = r.SavedAt
+	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
 	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice}
@@ -182,6 +189,18 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
 	}
 	return res, nil
+}
+
+// ServerSyncStatus tells when the Server-Sync (Docker container) last ran,
+// from the status host of the last loaded host list. The host list is not
+// reloaded here; the Sync page loads it first.
+func (a *App) ServerSyncStatus() (hostsource.SyncStatusInfo, error) {
+	if a.locked() {
+		return hostsource.SyncStatusInfo{}, errLocked
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return hostsource.BuildSyncStatus(a.syncSt, a.savedAt, time.Now()), nil
 }
 
 func (a *App) cached(id int) (termix.Host, error) {

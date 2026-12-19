@@ -1,8 +1,8 @@
 import * as App from '../wailsjs/go/main/App'
-import {engine, logins, main, sources, store, termix} from '../wailsjs/go/models'
+import {engine, hostsource, logins, main, sources, store, termix} from '../wailsjs/go/models'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 
-export {App, engine, logins, main, sources, store, termix, EventsOn}
+export {App, engine, hostsource, logins, main, sources, store, termix, EventsOn}
 
 export type Host = termix.Host
 export type Profile = store.Profile
@@ -55,6 +55,20 @@ export function formatDate(iso: string): string {
     const d = new Date(iso)
     if (isNaN(d.getTime())) return iso
     return d.toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'})
+}
+
+/** "vor 12 Minuten" – relative time for the Server-Sync status. */
+export function relativeTime(iso: string, now: number = Date.now()): string {
+    const t = new Date(iso).getTime()
+    if (isNaN(t)) return iso
+    const min = Math.round((now - t) / 60000)
+    if (min < 1) return 'gerade eben'
+    if (min === 1) return 'vor 1 Minute'
+    if (min < 60) return `vor ${min} Minuten`
+    const h = Math.round(min / 60)
+    if (h === 1) return 'vor 1 Stunde'
+    if (h < 48) return `vor ${h} Stunden`
+    return `vor ${Math.round(h / 24)} Tagen`
 }
 
 export function splitTags(s: string): string[] {

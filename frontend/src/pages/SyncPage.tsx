@@ -55,7 +55,7 @@ import {
     ServerMultiple20Regular,
     WifiSettings20Regular,
 } from '@fluentui/react-icons'
-import {App, engine, errMsg, EventsOn, formatDate, main, Profile, splitTags, store, termix} from '../api'
+import {App, engine, errMsg, EventsOn, formatDate, hostsource, main, Profile, relativeTime, splitTags, store, termix} from '../api'
 import {Card, Page, Section, useFormStyles} from '../components/layout'
 import {ConfirmDialog, FolderCombobox} from '../components/dialogs'
 import {useNotify} from '../components/notify'
@@ -630,12 +630,56 @@ function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () =
     )
 }
 
+// ── Server-Sync status ──────────────────────────────────────────────
+
+/** Shows when the Server-Sync (Docker container) last ran, from its status host in Termix. */
+function ServerSyncCard(p: { info: hostsource.SyncStatusInfo | null }) {
+    const [open, setOpen] = useState(false)
+    const i = p.info
+    if (!i) return null
+    const stand = i.savedAt ? ` (Stand: ${formatDate(i.savedAt)}, Offline-Kopie)` : ''
+    if (i.state === 'none') {
+        return <MessageBar intent="info"><MessageBarBody>
+            <MessageBarTitle>Server-Sync</MessageBarTitle>Kein Server-Sync eingerichtet{stand}
+        </MessageBarBody></MessageBar>
+    }
+    if (i.state === 'broken') {
+        return <MessageBar intent="info"><MessageBarBody>
+            <MessageBarTitle>Server-Sync</MessageBarTitle>
+            Der Statuseintrag des Server-Syncs ist nicht lesbar{stand}. Der nächste Lauf schreibt ihn neu.
+        </MessageBarBody></MessageBar>
+    }
+    const errors = (i.results ?? []).filter(r => r.error)
+    const stale = i.state === 'stale'
+    return (
+        <MessageBar intent={stale ? 'warning' : i.failed > 0 ? 'error' : 'success'}>
+            <MessageBarBody>
+                <MessageBarTitle>Server-Sync</MessageBarTitle>
+                {stale && <>Server-Sync läuft anscheinend nicht mehr. </>}
+                Letzter Server-Sync: {relativeTime(i.time)} ({formatDate(i.time)}), {i.profiles} {i.profiles === 1 ? 'Profil' : 'Profile'}
+                {i.failed > 0 ? `, ${i.failed} mit Fehler` : ', ohne Fehler'}{stand}
+                {open && errors.length > 0 && (
+                    <ul style={{margin: '6px 0 0'}}>
+                        {errors.map(r => <li key={r.name}><b>{r.name}</b>: {r.error}</li>)}
+                    </ul>
+                )}
+            </MessageBarBody>
+            {errors.length > 0 && (
+                <MessageBarActions>
+                    <Button size="small" onClick={() => setOpen(!open)}>{open ? 'Fehler ausblenden' : 'Fehler anzeigen'}</Button>
+                </MessageBarActions>
+            )}
+        </MessageBar>
+    )
+}
+
 // ── Page ────────────────────────────────────────────────────────────
 
 export default function SyncPage() {
     const s = useStyles()
     const notify = useNotify()
     const [profiles, setProfiles] = useState<Profile[]>([])
+    const [syncInfo, setSyncInfo] = useState<hostsource.SyncStatusInfo | null>(null)
     const [types, setTypes] = useState<main.SourceType[]>([])
     const [selId, setSelId] = useState('')
     const [draft, setDraft] = useState<Profile | null>(null)
@@ -667,6 +711,7 @@ export default function SyncPage() {
         loadProfiles().catch(e => notify('error', 'Profile nicht lesbar', errMsg(e)))
         App.SourceTypes().then(setTypes)
         App.LoadHosts().then(r => setTermixFolders(r.folders ?? [])).catch(() => undefined)
+            .then(() => App.ServerSyncStatus()).then(setSyncInfo).catch(() => undefined)
         App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => undefined)
         App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
         App.StartPage().then(sp => sp === 'sync/preview' && setTab('preview'))
@@ -718,6 +763,7 @@ export default function SyncPage() {
 
     return (
         <Page title="Sync" subtitle="Quellen mit Termix abgleichen — Vorschau zuerst, dann gezielt übernehmen">
+            <ServerSyncCard info={syncInfo}/>
             <div className={s.split}>
                 <Card className={s.list}>
                     <div className={s.listHead}>

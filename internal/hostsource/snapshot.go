@@ -31,6 +31,9 @@ type Snapshot struct {
 	Server  string        `json:"server"` // Termix URL it came from, "" for a hand-written file
 	Hosts   []termix.Host `json:"hosts"`
 	Folders []string      `json:"folders"`
+	// SyncStatus is the notes text of the Server-Sync status host (see
+	// serversync.StatusTag). The host itself is removed from Hosts.
+	SyncStatus string `json:"syncStatus,omitempty"`
 }
 
 // ReadFile reads a host file (plain JSON).

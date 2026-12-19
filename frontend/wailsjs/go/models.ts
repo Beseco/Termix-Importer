@@ -151,6 +151,53 @@ export namespace filexfer {
 
 }
 
+export namespace hostsource {
+	
+	export class SyncStatusInfo {
+	    state: string;
+	    time: string;
+	    profiles: number;
+	    failed: number;
+	    results: serversync.StatusProfile[];
+	    detail: string;
+	    savedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SyncStatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.time = source["time"];
+	        this.profiles = source["profiles"];
+	        this.failed = source["failed"];
+	        this.results = this.convertValues(source["results"], serversync.StatusProfile);
+	        this.detail = source["detail"];
+	        this.savedAt = source["savedAt"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace logins {
 	
 	export class Profile {
@@ -394,6 +441,35 @@ export namespace main {
 	        this.url = source["url"];
 	        this.title = source["title"];
 	        this.reason = source["reason"];
+	    }
+	}
+
+}
+
+export namespace serversync {
+	
+	export class StatusProfile {
+	    name: string;
+	    source: string;
+	    created: number;
+	    updated: number;
+	    unchanged: number;
+	    marked: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.created = source["created"];
+	        this.updated = source["updated"];
+	        this.unchanged = source["unchanged"];
+	        this.marked = source["marked"];
+	        this.error = source["error"];
 	    }
 	}
 
