@@ -1,7 +1,7 @@
 # Projektplan: Termix Explorer
 
 > Termix Explorer 2 (Windows-Programm für Termix-Hosts, Sync aus VMware/Proxmox/RDM/CSV/nmap).
-> Stand: Version 2.12.0. Erledigt sind Offline-Betrieb (2.10), Tiers/Erreichbarkeit/Freigabe (2.11) und der zentrale Sync-Container (2.12).
+> Stand: 2026-12-20. Version 2.12.0. Erledigt sind Offline-Betrieb (2.10), Tiers/Erreichbarkeit/Freigabe (2.11) und der zentrale Sync-Container (2.12).
 > Änderungen nach 2.12.0 liegen auf klaus/entwicklung, noch nicht veröffentlicht.
 > Die alten Entwurfs- und Planungsdokumente wurden beim Aufräumen ausgewertet und entfernt (siehe Git-Verlauf vor diesem Stand).
 
@@ -27,9 +27,19 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 - [x] [erledigt] Gegenprüfung (Todo #1667): freigabereif
 - [x] [erledigt] Windows-Bau vorab auf der Test-VM geprüft (EXE ca. 25,8 MB, `go vet` ohne Meldung; Befehl in CLAUDE.md) – fd005db (Todo #1686)
 - [ ] [wartet] Wiki-Seite „Zentraler Sync“ samt Seitenleiste auf git.lrafs.net anlegen (Wiki liegt außerhalb dieses Repos). Die Seite liegt fertig in `docs/wiki`; Übernahme durch den User (Todo #1618)
-- [ ] [wartet] Klären, ob die Proxmox-Tags im Cluster gepflegt werden (ohne Tags greift nur der Pool als Ordner) (Frage #1607)
-- [ ] [wartet] Klären, ob das Repo auf git.lrafs.net privat ist (Frage #1608); dann `docker build` per `git clone` statt Git-Adresse dokumentieren (ab 2.13 ohne `:v2` hinter dem Tag). Bis dahin beschreibt die Wiki-Seite beide Wege
+- [x] [erledigt] Antwort des Users (Frage #1607): Die Proxmox-Tags werden im Cluster gepflegt, Ordner aus Tags greifen.
+- [x] [erledigt] Antwort des Users (Frage #1608): Das Repo auf git.lrafs.net ist derzeit öffentlich. Der Build per Git-Adresse bleibt dokumentiert; der Weg per `git clone` bleibt als Alternative in der Wiki-Seite stehen.
+
+## Anmeldeprofile
+- [x] [erledigt] Umsetzung: Anmeldeprofile (Tier 0–3), Abschnitt „Anmeldung“ im Host-Dialog, Layout-Fix – a7b0d7c (Todo #1807); Nachbesserung: am Host gespeicherte Passwörter aller Protokolle werden entfernt, „Keine“ löscht das Passwort – 5ea377b
+- [ ] [offen] Sicherheitsprüfung der Anmeldeprofile
+- [ ] [wartet] Test auf echtem Windows-PC (Todo #1818)
 
 ## Meilenstein 3: Ideen für später
-- [ ] [wartet] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“; braucht Port und Freigabe – bewusst zurückgestellt). Wartet auf die Entscheidung des Users, welcher Punkt als Nächstes kommt (Frage #1637)
-- [ ] [wartet] Geräte, die nur eine Web-Oberfläche haben, in Tier/Erreichbarkeit einbeziehen (bisher bewusst ausgeklammert). Wartet auf dieselbe Entscheidung (Frage #1637)
+- Entscheidung des Users (Frage #1637): „Beides, Statusseite zuerst“. Reihenfolge: erst die Statusseite, danach Geräte mit Web-Oberfläche.
+- [ ] [offen] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
+  1. Sync-Ergebnis je Profil erfassen
+  2. Status nach jedem Lauf in Termix ablegen
+  3. Anzeige im Explorer
+  4. Doku
+- [ ] [offen] Geräte, die nur eine Web-Oberfläche haben, in Tier/Erreichbarkeit einbeziehen (bisher bewusst ausgeklammert). Erreichbarkeit über den Web-Port prüfen. Kommt nach der Statusseite.
