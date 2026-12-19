@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -15,40 +16,43 @@ import (
 	"termix-explorer/internal/serversync"
 )
 
-func env(name, def string) string {
-	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
-		return v
-	}
-	return def
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	code := run(ctx, os.Getenv, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
-func main() { os.Exit(run()) }
-
-func run() int {
+// run is main without process globals (testable): settings come from getenv,
+// output goes to stdout/stderr, ctx ends the continuous mode.
+func run(ctx context.Context, getenv func(string) string, stdout, stderr io.Writer) int {
+	env := func(name, def string) string {
+		if v := strings.TrimSpace(getenv(name)); v != "" {
+			return v
+		}
+		return def
+	}
 	cfg := serversync.Config{
 		TermixURL: env("TERMIX_URL", ""),
 		APIKey:    env("TERMIX_API_KEY", ""),
 		VerifySSL: !strings.EqualFold(env("TERMIX_VERIFY_SSL", "true"), "false"),
 		DataDir:   env("SYNC_DATA", "/data"),
-		Getenv:    os.Getenv,
+		Getenv:    getenv,
 	}
 	path := env("SYNC_CONFIG", "/config/profiles.json")
 	once := env("SYNC_ONCE", "") == "1"
 	interval, err := time.ParseDuration(env("SYNC_INTERVAL", "15m"))
 	if err != nil || interval < time.Minute {
-		fmt.Fprintln(os.Stderr, "SYNC_INTERVAL ungültig (z. B. 15m, mindestens 1m)")
+		fmt.Fprintln(stderr, "SYNC_INTERVAL ungültig (z. B. 15m, mindestens 1m)")
 		return 1
 	}
 	if cfg.TermixURL == "" || cfg.APIKey == "" {
-		fmt.Fprintln(os.Stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein")
+		fmt.Fprintln(stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein")
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	log := func(format string, a ...any) {
-		fmt.Printf("%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
+		fmt.Fprintf(stdout, "%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
 	}
 	if !cfg.VerifySSL {
 		log("WARNUNG – TERMIX_VERIFY_SSL=false: Zertifikat von Termix wird nicht geprüft")
@@ -63,7 +67,7 @@ func run() int {
 		// After SIGTERM no further profile starts; the running one may finish
 		// (up to 30 s – the compose example sets stop_grace_period accordingly).
 		done := make(chan int, 1)
-		go func() { done <- serversync.RunOnce(ctx, cfg, f, os.Stdout) }()
+		go func() { done <- serversync.RunOnce(ctx, cfg, f, stdout) }()
 		select {
 		case n := <-done:
 			return n

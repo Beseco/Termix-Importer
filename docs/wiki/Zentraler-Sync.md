@@ -152,7 +152,7 @@ Wer die Datei ändern darf, hat Zugriff auf alle Geheimnisse des Sync. Deshalb n
 ## Typische Fehler
 
 **„Profile nicht lesbar“**
-Die Datei `profiles.json` fehlt oder ist für den Container nicht lesbar. Prüfen, ob der Pfad im Volume stimmt (`./termix-sync/profiles.json`), und `chmod 644` setzen.
+Die Datei `profiles.json` fehlt oder ist für den Container nicht lesbar. Prüfen, ob der Pfad im Volume stimmt (`./termix-sync/profiles.json`), und `chmod 644` setzen. Beim Test mit `SYNC_ONCE=1` endet der Container dabei mit Exit-Code 2, im Dauerbetrieb läuft er weiter und versucht es beim nächsten Lauf erneut.
 
 **„SYNC_INTERVAL ungültig“**
 Der Wert hat ein falsches Format oder ist kleiner als eine Minute. Gültig sind z. B. `15m` oder `1h`, mindestens `1m`. Der Container beendet sich mit Exit-Code 1.
