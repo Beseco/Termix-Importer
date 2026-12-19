@@ -215,9 +215,17 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 			p.Source.Password = v
 		}
 	}
-	p.OrphanPolicy = "mark" // the server never deletes
+	p.OrphanPolicy = "mark"                 // the server never deletes
+	p.Source.Host = safeHost(p.Source.Host) // no "user:pass@" in the URL, so errors and logs stay clean
 	if noCertCheck(p) {
-		fmt.Fprintf(log, "%s: WARNUNG – Zertifikat von %s wird nicht geprüft\n", p.Name, p.Source.Host)
+		fmt.Fprintf(log, "%s: WARNUNG – Zertifikat von %s wird nicht geprüft\n", p.Name, safeHost(p.Source.Host))
+	}
+	// Show where the credentials go, so a tampered profile file is noticed.
+	switch p.SourceType {
+	case "vmware", "proxmox":
+		fmt.Fprintf(log, "%s: verbinde mit %s (Quelle %s)\n", p.Name, safeHost(p.Source.Host), p.SourceType)
+	case "csv", "rdm":
+		fmt.Fprintf(log, "%s: lese Datei %s (Quelle %s)\n", p.Name, p.Source.FilePath, p.SourceType)
 	}
 
 	dctx, cancel := context.WithTimeout(ctx, discoverTimeout)
@@ -253,4 +261,22 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 		return fmt.Errorf("%d Fehler beim Abgleich", rec.Failed)
 	}
 	return nil
+}
+
+// safeHost returns the host as written in the profile, without any
+// "user:pass@" part, so the log never carries credentials.
+func safeHost(h string) string {
+	h = strings.TrimSpace(h)
+	prefix := ""
+	if i := strings.Index(h, "://"); i >= 0 {
+		prefix, h = h[:i+3], h[i+3:]
+	}
+	end := len(h)
+	if i := strings.IndexAny(h, "/?#"); i >= 0 {
+		end = i
+	}
+	if i := strings.LastIndex(h[:end], "@"); i >= 0 {
+		h = h[i+1:]
+	}
+	return prefix + h
 }

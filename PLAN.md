@@ -19,6 +19,7 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 - [x] [erledigt] Compose-Vorlage gibt Profil-Geheimnisse an den Container weiter – cb43eb0
 - [x] [erledigt] Anleitung nennt, wer die Profildatei ändern darf und welche Rechte der Benutzer „sync“ braucht – 2edd562
 - [x] [erledigt] Server-Sync überspringt Profile mit gleichem Passwort-Variablennamen – 95e05a9
+- [x] [erledigt] Server-Sync schreibt je Profil den Zielserver ins Log (Umleitung der Passwörter fällt auf) (Todo #1634)
 - [ ] [wartet] Wiki-Seite „Zentraler Sync“ samt Seitenleiste auf git.lrafs.net anlegen (Wiki liegt außerhalb dieses Repos). Die Seite liegt fertig in `docs/wiki`; Übernahme durch den User (Todo #1618)
 - [ ] [wartet] Klären, ob die Proxmox-Tags im Cluster gepflegt werden (ohne Tags greift nur der Pool als Ordner) (Frage #1607)
 - [ ] [wartet] Klären, ob das Repo auf git.lrafs.net privat ist (Frage #1608); dann `docker build` per `git clone` statt Git-Adresse dokumentieren (ab 2.13 ohne `:v2` hinter dem Tag). Bis dahin beschreibt die Wiki-Seite beide Wege

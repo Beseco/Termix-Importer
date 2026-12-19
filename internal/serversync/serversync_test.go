@@ -182,3 +182,33 @@ func TestRunOnceSkipsProfilesSharingSecretName(t *testing.T) {
 		t.Fatalf("conflicting profile must not run: %s", out)
 	}
 }
+
+func TestLogShowsTargetHostButNoSecret(t *testing.T) {
+	_, cfg := mockConfig(t)
+	const secret = "geheim-Token-123"
+	cfg.Getenv = func(string) string { return secret }
+	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
+		Source: store.SourceConfig{Host: "admin:hunter2@127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
+	var log bytes.Buffer
+	RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
+	out := log.String()
+	if !strings.Contains(out, "PVE: verbinde mit 127.0.0.1 (Quelle proxmox)") {
+		t.Fatalf("host line missing: %s", out)
+	}
+	for _, bad := range []string{secret, "hunter2", "admin:"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("log leaks %q: %s", bad, out)
+		}
+	}
+}
+
+func TestSafeHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"vc.local": "vc.local", "u:p@vc.local": "vc.local",
+		"https://u:p@vc.local:443/sdk": "https://vc.local:443/sdk", "https://vc.local/a@b": "https://vc.local/a@b",
+	} {
+		if got := safeHost(in); got != want {
+			t.Errorf("safeHost(%q)=%q want %q", in, got, want)
+		}
+	}
+}

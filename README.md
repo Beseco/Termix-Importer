@@ -173,6 +173,7 @@ Exit-Codes: 0 = ok, 1 = Fehler, 2 = Teilfehler — geeignet für die Windows-Auf
 **Sicherheit:** Die Profildatei legt fest, an welchen Server der Sync die Passwörter schickt. Deshalb darf nur ein Admin
 sie ändern (Besitzer `root`, `0644`; die `.env` mit `0600`). Der Termix-Benutzer „sync“ bekommt nur die Rechte, die er
 für den Abgleich braucht. Details im Wiki unter „Zentraler Sync“, Abschnitt „Wer darf die Profildatei ändern?“.
+Jeder Lauf schreibt je Profil eine Zeile „<Profil>: verbinde mit <Host> (Quelle …)“ ins Log – diese Host-Zeile gelegentlich prüfen, damit eine Umleitung auffällt.
 
 | Variable | Bedeutung |
 |---|---|

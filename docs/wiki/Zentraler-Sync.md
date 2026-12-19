@@ -135,6 +135,8 @@ Der Container startet sofort einen Lauf und danach alle `SYNC_INTERVAL`. Pro Pro
 <Datum Uhrzeit> <Profilname>: <Anzahl> Geräte, <neu> neu, <geändert> geändert, <markiert> markiert
 ```
 
+Vor dieser Zeile steht je Profil eine Zeile `<Profilname>: verbinde mit <Host> (Quelle vmware|proxmox)` (bei CSV/RDM: `lese Datei <Pfad>`). **Diese Host-Zeile regelmäßig prüfen:** Steht dort ein unbekannter Server, wurde die Profildatei verändert und Passwörter würden dorthin gehen. Zugangsdaten stehen nie im Log.
+
 ## Sicherheit: Wer darf die Profildatei ändern?
 
 Die Profildatei (`termix-sync/profiles.json`) ist für die Sicherheit genauso wichtig wie die `.env`. Ihr Inhalt bestimmt, an welchen Server der Sync welches Passwort oder Token schickt (Feld `host` je Profil) und welche Termix-Zugangsdaten an welche Hosts gehängt werden. Wer die Datei ändern kann, kann Passwörter an einen fremden Rechner umleiten. Deshalb gilt:
