@@ -160,6 +160,9 @@ Der Wert hat ein falsches Format oder ist kleiner als eine Minute. Gültig sind 
 **„Umgebungsvariable SYNC_… fehlt – Profil übersprungen“**
 Das Geheimnis fehlt in der `.env` oder ist nicht im Compose-Eintrag durchgereicht. Namensregel prüfen (siehe oben).
 
+**„<A> und <B> nutzen beide SYNC_… – Profil umbenennen“**
+Zwei Profile ergeben nach der Namensregel dieselbe Variable, z. B. „Proxmox Süd“ und „Proxmox-Süd“ (beide `SYNC_PROXMOX_S_D_TOKEN`). Damit würde ein Geheimnis an das falsche System gehen, deshalb überspringt der Sync **beide** Profile und meldet es im Log. Abhilfe: einen der beiden Profilnamen im Explorer ändern, danach die Profildatei neu exportieren und den Sync testen (`SYNC_ONCE=1`). Die Variable im Compose-Eintrag und in der `.env` muss dann zum neuen Namen passen.
+
 **Exit-Code 2 beim Test mit `SYNC_ONCE=1`**
 Mindestens ein Profil ist fehlgeschlagen. Die Meldung zu diesem Profil im Log lesen, z. B. Quelle nicht erreichbar, Token ohne Leserecht oder Termix-Zugang abgelehnt.
 
