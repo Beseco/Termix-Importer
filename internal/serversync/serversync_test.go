@@ -1,0 +1,216 @@
+package serversync
+
+import (
+	"bytes"
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"termix-explorer/internal/engine"
+	"termix-explorer/internal/store"
+	"termix-explorer/internal/termixmock"
+)
+
+func TestEnvName(t *testing.T) {
+	if n := EnvName("Proxmox Cluster", "TOKEN"); n != "SYNC_PROXMOX_CLUSTER_TOKEN" {
+		t.Fatal(n)
+	}
+	if n := EnvName("Proxmox Süd", "TOKEN"); n != "SYNC_PROXMOX_S_D_TOKEN" {
+		t.Fatal(n)
+	}
+}
+
+func TestExportStripsSecrets(t *testing.T) {
+	p := store.Profile{ID: "a", Name: "P1", SourceType: "proxmox", OrphanPolicy: "delete",
+		Source: store.SourceConfig{VerifySSL: true, Host: "pve", User: "root@pam", Password: "geheim1", TokenName: "sync", TokenValue: "geheim2"}}
+	data, env, warn := Export([]store.Profile{p}, Defaults{})
+	s := string(data)
+	if strings.Contains(s, "geheim1") || strings.Contains(s, "geheim2") {
+		t.Fatalf("secrets in export: %s", s)
+	}
+	if !strings.Contains(s, `"folderOnCreate": true`) || !strings.Contains(s, `"orphanPolicy": "mark"`) {
+		t.Fatalf("server defaults missing: %s", s)
+	}
+	if len(env) != 1 || env[0] != "SYNC_P1_TOKEN" {
+		t.Fatalf("env %v", env)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], "Freigabe") {
+		t.Fatalf("warnings %v", warn)
+	}
+	if _, _, warn := Export([]store.Profile{p}, Defaults{ShareRoles: []string{"Ops"}}); len(warn) != 0 {
+		t.Fatalf("roles from defaults must count: %v", warn)
+	}
+}
+
+func csvProfile(t *testing.T, dir, content string) store.Profile {
+	t.Helper()
+	path := filepath.Join(dir, "hosts.csv")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return store.Profile{ID: "c", Name: "Liste", SourceType: "csv", OrphanPolicy: "delete",
+		Source: store.SourceConfig{FilePath: path, Delimiter: ","}}
+}
+
+func mockConfig(t *testing.T) (*termixmock.Server, Config) {
+	t.Helper()
+	m := termixmock.New("tmx_test")
+	srv := httptest.NewServer(m)
+	t.Cleanup(srv.Close)
+	return m, Config{TermixURL: srv.URL, APIKey: "Bearer tmx_test", VerifySSL: true,
+		DataDir: filepath.Join(t.TempDir(), "data"), Getenv: func(string) string { return "" }}
+}
+
+func TestRunOnceCreatesAndMarks(t *testing.T) {
+	m, cfg := mockConfig(t)
+	dir := t.TempDir()
+	f := File{Version: 1, Profiles: []store.Profile{csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\ndb,10.0.0.2,linux\n")}}
+
+	var log bytes.Buffer
+	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 || m.Len() != 2 {
+		t.Fatalf("first run: failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	f.Profiles[0] = csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\n")
+	log.Reset()
+	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 {
+		t.Fatalf("second run failed:\n%s", log.String())
+	}
+	if m.Len() != 2 {
+		t.Fatalf("server sync must never delete, hosts=%d", m.Len())
+	}
+	if !strings.Contains(log.String(), "1 markiert") {
+		t.Fatalf("log: %s", log.String())
+	}
+	marked := 0
+	for id := 1; id <= 2; id++ {
+		if h := m.Host(id); h != nil && strings.Contains(strings.ToLower(str(h["tags"])), engine.OrphanTag) {
+			marked++
+		}
+	}
+	if marked != 1 {
+		t.Fatalf("one host must carry %q", engine.OrphanTag)
+	}
+}
+
+func TestRunOnceSkipsProfileWithoutSecret(t *testing.T) {
+	m, cfg := mockConfig(t)
+	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
+		Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
+	f := File{Version: 1, Profiles: []store.Profile{pve, csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
+	var log bytes.Buffer
+	failed := RunOnce(context.Background(), cfg, f, &log)
+	if failed != 1 || m.Len() != 1 {
+		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	if !strings.Contains(log.String(), "SYNC_PVE_TOKEN") {
+		t.Fatalf("log must name the variable: %s", log.String())
+	}
+}
+
+func str(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case []string:
+		return strings.Join(t, ",")
+	case []any:
+		var parts []string
+		for _, x := range t {
+			parts = append(parts, str(x))
+		}
+		return strings.Join(parts, ",")
+	}
+	return ""
+}
+
+func TestExportWarnsNameCollisionAndNetscan(t *testing.T) {
+	a := store.Profile{ID: "a", Name: "PVE-A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{VerifySSL: true, User: "u", TokenName: "t"}}
+	b := store.Profile{ID: "b", Name: "PVE A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{VerifySSL: true, User: "u", TokenName: "t"}}
+	n := store.Profile{ID: "n", Name: "Scan", SourceType: "netscan", ShareRoles: []string{"Ops"}}
+	_, _, warn := Export([]store.Profile{a, b, n}, Defaults{})
+	all := strings.Join(warn, "\n")
+	if !strings.Contains(all, "SYNC_PVE_A_TOKEN") || !strings.Contains(all, "Scan") || len(warn) != 2 {
+		t.Fatalf("warnings: %v", warn)
+	}
+}
+
+func TestExportWarnsWithoutCertCheck(t *testing.T) {
+	p := store.Profile{ID: "a", Name: "VC", SourceType: "vmware", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{Host: "vc"}}
+	_, _, warn := Export([]store.Profile{p}, Defaults{})
+	if len(warn) != 1 || !strings.Contains(warn[0], "Zertifikat") {
+		t.Fatalf("warnings: %v", warn)
+	}
+	p.Source.VerifySSL = true
+	if _, _, warn := Export([]store.Profile{p}, Defaults{}); len(warn) != 0 {
+		t.Fatalf("unexpected: %v", warn)
+	}
+	p.Source.VerifySSL = false
+	p.SourceType = "csv"
+	if _, _, warn := Export([]store.Profile{p}, Defaults{}); strings.Contains(strings.Join(warn, ""), "Zertifikat") {
+		t.Fatalf("csv must not warn: %v", warn)
+	}
+}
+
+func TestRunOnceSkipsProfilesSharingSecretName(t *testing.T) {
+	m, cfg := mockConfig(t)
+	secretEnv := cfg.Getenv
+	cfg.Getenv = func(k string) string {
+		if k == "SYNC_PVE_S_D_TOKEN" {
+			return "geheim"
+		}
+		return secretEnv(k)
+	}
+	mk := func(id, name string) store.Profile {
+		return store.Profile{ID: id, Name: name, SourceType: "proxmox",
+			Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "t"}}
+	}
+	f := File{Version: 1, Profiles: []store.Profile{mk("a", "PVE Süd"), mk("b", "PVE-S-d"),
+		csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
+	var log bytes.Buffer
+	failed := RunOnce(context.Background(), cfg, f, &log)
+	if failed != 2 || m.Len() != 1 {
+		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
+	}
+	out := log.String()
+	if !strings.Contains(out, "PVE Süd und PVE-S-d nutzen beide SYNC_PVE_S_D_TOKEN") || !strings.Contains(out, "PVE-S-d und PVE Süd nutzen beide") {
+		t.Fatalf("log: %s", out)
+	}
+	if strings.Contains(out, "Geräte,") && strings.Count(out, "Geräte,") != 1 {
+		t.Fatalf("conflicting profile must not run: %s", out)
+	}
+}
+
+func TestLogShowsTargetHostButNoSecret(t *testing.T) {
+	_, cfg := mockConfig(t)
+	const secret = "geheim-Token-123"
+	cfg.Getenv = func(string) string { return secret }
+	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
+		Source: store.SourceConfig{Host: "admin:hunter2@127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
+	var log bytes.Buffer
+	RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
+	out := log.String()
+	if !strings.Contains(out, "PVE: verbinde mit 127.0.0.1 (Quelle proxmox)") {
+		t.Fatalf("host line missing: %s", out)
+	}
+	for _, bad := range []string{secret, "hunter2", "admin:"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("log leaks %q: %s", bad, out)
+		}
+	}
+}
+
+func TestSafeHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"vc.local": "vc.local", "u:p@vc.local": "vc.local",
+		"https://u:p@vc.local:443/sdk": "https://vc.local:443/sdk", "https://vc.local/a@b": "https://b",
+		"u:pa/ss@vc.local": "vc.local", "u:p@ss/word@vc.local": "vc.local", "u:pa://ss@vc.local": "vc.local",
+		"u:p@[::1]:8006": "[::1]:8006", "u:p@ss@vc.local": "vc.local", "https://u:p/x@vc.local/sdk": "https://vc.local/sdk",
+	} {
+		if got := safeHost(in); got != want {
+			t.Errorf("safeHost(%q)=%q want %q", in, got, want)
+		}
+	}
+}

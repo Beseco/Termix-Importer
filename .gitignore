@@ -1,15 +1,10 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
-dist/
-build/
-.eggs/
-*.egg
-.venv/
-venv/
+# Build und Abhängigkeiten
+build/bin
+node_modules
+frontend/dist
+frontend/package.json.md5
+
+# Lokales
 .env
 *.log
-.ruff_cache/
-.pytest_cache/
-.mypy_cache/
 .claude/
