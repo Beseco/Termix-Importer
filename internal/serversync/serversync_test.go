@@ -205,7 +205,9 @@ func TestLogShowsTargetHostButNoSecret(t *testing.T) {
 func TestSafeHost(t *testing.T) {
 	for in, want := range map[string]string{
 		"vc.local": "vc.local", "u:p@vc.local": "vc.local",
-		"https://u:p@vc.local:443/sdk": "https://vc.local:443/sdk", "https://vc.local/a@b": "https://vc.local/a@b",
+		"https://u:p@vc.local:443/sdk": "https://vc.local:443/sdk", "https://vc.local/a@b": "https://b",
+		"u:pa/ss@vc.local": "vc.local", "u:p@ss/word@vc.local": "vc.local", "u:pa://ss@vc.local": "vc.local",
+		"u:p@[::1]:8006": "[::1]:8006", "u:p@ss@vc.local": "vc.local", "https://u:p/x@vc.local/sdk": "https://vc.local/sdk",
 	} {
 		if got := safeHost(in); got != want {
 			t.Errorf("safeHost(%q)=%q want %q", in, got, want)

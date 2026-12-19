@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -268,15 +269,16 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 func safeHost(h string) string {
 	h = strings.TrimSpace(h)
 	prefix := ""
-	if i := strings.Index(h, "://"); i >= 0 {
-		prefix, h = h[:i+3], h[i+3:]
+	if m := schemeRe.FindString(h); m != "" {
+		prefix, h = m, h[len(m):]
 	}
-	end := len(h)
-	if i := strings.IndexAny(h, "/?#"); i >= 0 {
-		end = i
-	}
-	if i := strings.LastIndex(h[:end], "@"); i >= 0 {
+	// A real host never contains "@", but a password may contain "/", "?", "#"
+	// or even "://". So everything up to the last "@" counts as credentials.
+	// (Rare side effect: an "@" inside a URL path is cut off too.)
+	if i := strings.LastIndex(h, "@"); i >= 0 {
 		h = h[i+1:]
 	}
 	return prefix + h
 }
+
+var schemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
