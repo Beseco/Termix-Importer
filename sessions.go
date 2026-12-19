@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/connect"
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/rdpembed"
 	"termix-explorer/internal/rdphost"
 	"termix-explorer/internal/sshterm"
@@ -47,7 +48,11 @@ func (s *sessions) closeAll() {
 
 // login resolves how Termix itself would log in to the host (user, domain,
 // password or key — credential, inherited folder credential, shared host).
+// A host that names a login profile uses this user's profile of that name instead.
 func (a *App) login(h termix.Host) termix.Login {
+	if lg, _, ok := a.profileLogin(h); ok {
+		return lg
+	}
 	if a.offline() {
 		return a.offlineLogin(h)
 	}
@@ -112,7 +117,10 @@ type SSHResult struct {
 }
 
 // jumpChain resolves the host's Termix jump hosts with their own logins.
-func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
+// A hop that names the same login profile as the target also gets the
+// password typed for the target (typed).
+func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
+	target := logins.FromTags(h.Tags)
 	var hops []sshterm.Hop
 	for _, id := range h.JumpHostIDs {
 		if id == h.ID {
@@ -122,15 +130,21 @@ func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
 		if err != nil {
 			return nil, errors.New("Sprunghost (ID " + strconv.Itoa(id) + ") nicht gefunden — Liste aktualisieren")
 		}
-		lg := a.login(termix.Host{ID: j.ID, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
-			OverrideCredentialUsername: j.OverrideCredentialUsername, ConnectionType: termix.SSH, Raw: j.Raw})
+		jh := termix.Host{ID: j.ID, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
+			OverrideCredentialUsername: j.OverrideCredentialUsername, ConnectionType: termix.SSH, Raw: j.Raw, Tags: j.Tags}
+		lg := a.login(jh)
 		port := j.Port
 		if j.ConnectionType != termix.SSH && j.SSHPort > 0 {
 			port = j.SSHPort
 		}
 		hop := sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
 			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
-		if a.offline() { // no Termix passwords: only keys / ssh-agent work for hops
+		if _, r, ok := a.profileLogin(jh); ok {
+			if typed != "" && sameProfile(target, r.Profile) {
+				hop.Password = typed
+			}
+			hop.AuthHint = profileHint(r)
+		} else if a.offline() { // no Termix passwords: only keys / ssh-agent work for hops
 			hop.AuthHint = "Anmeldung offline nur mit SSH-Schlüssel möglich"
 		}
 		hops = append(hops, hop)
@@ -138,17 +152,21 @@ func (a *App) jumpChain(h termix.Host) ([]sshterm.Hop, error) {
 	return hops, nil
 }
 
-// sshTarget builds the SSH target of a host: Termix login (or what the user
-// typed in the tab), jump hosts and the trusted fingerprint.
+// sshTarget builds the SSH target of a host: login profile or Termix login
+// (or what the user typed in the tab), jump hosts and the trusted fingerprint.
 func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
 	lg := a.login(h)
 	t := connect.TargetFor(h, lg)
 	key, keyPass := lg.Key, lg.KeyPassword
+	typed := password
 	if user != "" {
 		t.User = user
 	}
 	if password == "" {
 		password = lg.Password
+		if password == "" && key == "" {
+			password = a.rememberedHostPassword(h, termix.SSH)
+		}
 	} else {
 		key = "" // the user typed a password: use exactly that
 	}
@@ -157,7 +175,11 @@ func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm
 		res.Code, res.Message = sshterm.CodeAuth, "Benutzername fehlt"
 		return sshterm.Target{}, res, false
 	}
-	jumps, err := a.jumpChain(h)
+	if _, r, ok := a.profileLogin(h); ok && needsPassword(r, user, typed) {
+		res.Code, res.Message = sshterm.CodeAuth, r.Hint
+		return sshterm.Target{}, res, false
+	}
+	jumps, err := a.jumpChain(h, typed)
 	if err != nil {
 		res.Code, res.Message = "error", err.Error()
 		return sshterm.Target{}, res, false
@@ -178,7 +200,8 @@ func sshFailure(res SSHResult, err error) SSHResult {
 
 // SSHOpen connects terminal session sid to host id. password/user/trustKey
 // come from the prompts in the tab; empty means "use what Termix knows".
-func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int) SSHResult {
+// remember saves a typed password after the login (if the profile allows it).
+func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int, remember bool) SSHResult {
 	if a.locked() {
 		return SSHResult{Code: "error", Message: errLocked.Error()}
 	}
@@ -210,6 +233,7 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	a.sess.mu.Lock()
 	a.sess.ssh[sid] = sess
 	a.sess.mu.Unlock()
+	a.rememberer(h, termix.SSH, password, remember)()
 	res.OK = true
 	return res
 }
@@ -244,19 +268,30 @@ func (a *App) SSHClose(sid string) {
 // user/password typed in the tab win over the Termix login. Without Termix
 // and without a typed password it answers "auth-required:<user>" so the tab
 // asks for it.
+// A login profile without a usable password asks in the tab as well.
 func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options, string, error) {
 	lg := a.login(h)
+	typed := password
 	if user != "" {
 		lg.User = user
 	}
 	if password != "" {
 		lg.Password = password
 	}
+	if lg.Password == "" {
+		lg.Password = a.rememberedHostPassword(h, termix.RDP)
+	}
 	t := connect.TargetFor(h, lg)
 	if t.Address == "" {
 		return rdphost.Options{}, "", errors.New("Host hat keine Adresse")
 	}
-	if lg.Password == "" && a.offline() {
+	_, r, isProfile := a.profileLogin(h)
+	if isProfile && r.Method == logins.MethodAgent && typed == "" {
+		// SSH keys do not log in to Remote Desktop: ask for the password.
+		r.Password, r.Found = "", true
+		r.Method = logins.MethodAsk
+	}
+	if (isProfile && needsPassword(r, user, typed)) || (lg.Password == "" && a.offline()) {
 		return rdphost.Options{}, "", fmt.Errorf("auth-required:%s", t.User)
 	}
 	return rdphost.Options{Server: t.Address, Port: t.Port, User: t.User, Domain: t.Domain, Title: h.Name}, lg.Password, nil
@@ -266,7 +301,8 @@ func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options,
 // tab area. width/height are the tab area in physical pixels, scale the
 // display scaling in percent. user/password come from the prompt in the tab
 // ("" = Termix login). The password goes to the helper via stdin.
-func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, password string) error {
+// remember saves the typed password (if the profile allows it).
+func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, password string, remember bool) error {
 	if a.locked() {
 		return errLocked
 	}
@@ -274,6 +310,7 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 	if err != nil {
 		return err
 	}
+	typed := password
 	o, password, err := a.rdpOptions(h, user, password)
 	if err != nil {
 		return err
@@ -283,9 +320,13 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 	if err != nil {
 		return err
 	}
-	return a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
+	err = a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
 		func() { runtime.EventsEmit(a.ctx, "rdp:attached", sid) },
 		func(msg string) { runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg) })
+	if err == nil {
+		a.rememberer(h, termix.RDP, typed, remember)()
+	}
+	return err
 }
 
 // openRDPWindow starts a session in its own window (also with the password).

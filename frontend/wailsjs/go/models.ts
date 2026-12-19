@@ -151,6 +151,33 @@ export namespace filexfer {
 
 }
 
+export namespace logins {
+	
+	export class Profile {
+	    name: string;
+	    user: string;
+	    domain: string;
+	    method: string;
+	    allowSave: boolean;
+	    hasSecret: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Profile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.user = source["user"];
+	        this.domain = source["domain"];
+	        this.method = source["method"];
+	        this.allowSave = source["allowSave"];
+	        this.hasSecret = source["hasSecret"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class BulkResult {
@@ -240,6 +267,24 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class LoginPrompt {
+	    profile: string;
+	    found: boolean;
+	    canRemember: boolean;
+	    hint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LoginPrompt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.found = source["found"];
+	        this.canRemember = source["canRemember"];
+	        this.hint = source["hint"];
+	    }
 	}
 	export class SSHResult {
 	    ok: boolean;
@@ -449,6 +494,7 @@ export namespace store {
 	    shareRoles: string[];
 	    orphanPolicy: string;
 	    folderOnCreate: boolean;
+	    loginProfile: string;
 	    lastRun: string;
 	
 	    static createFrom(source: any = {}) {
@@ -470,6 +516,7 @@ export namespace store {
 	        this.shareRoles = source["shareRoles"];
 	        this.orphanPolicy = source["orphanPolicy"];
 	        this.folderOnCreate = source["folderOnCreate"];
+	        this.loginProfile = source["loginProfile"];
 	        this.lastRun = source["lastRun"];
 	    }
 	
@@ -579,6 +626,27 @@ export namespace store {
 }
 
 export namespace termix {
+	
+	export class AuthEdit {
+	    mode: string;
+	    password: string;
+	    clearPassword: boolean;
+	    credentialId: number;
+	    profile: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AuthEdit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.password = source["password"];
+	        this.clearPassword = source["clearPassword"];
+	        this.credentialId = source["credentialId"];
+	        this.profile = source["profile"];
+	    }
+	}
 	
 	export class Credential {
 	    id: number;

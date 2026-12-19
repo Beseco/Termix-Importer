@@ -3,9 +3,12 @@ package termix
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"termix-explorer/internal/logins"
 )
 
 // Connection types supported by Termix.
@@ -221,6 +224,87 @@ func (h Host) UpdatePayload() map[string]any {
 		p["rdpPort"] = h.RDPPort
 	}
 	return p
+}
+
+// Login modes of the host dialog ("Anmeldung").
+const (
+	AuthKeep       = ""           // leave the login as it is
+	AuthNone       = "none"       // no login stored
+	AuthPassword   = "password"   // password stored at the host in Termix
+	AuthCredential = "credential" // a Termix credential
+	AuthProfile    = "profile"    // a personal login profile (host tag, no secret in Termix)
+)
+
+// AuthEdit is the login part of a host edit. Secrets are write-only: an empty
+// Password leaves the stored one unchanged; only ClearPassword removes it.
+type AuthEdit struct {
+	Mode          string `json:"mode"`
+	Password      string `json:"password"`
+	ClearPassword bool   `json:"clearPassword"`
+	CredentialID  int    `json:"credentialId"`
+	Profile       string `json:"profile"`
+}
+
+// AuthMode tells the dialog which login mode a host uses.
+func (h Host) AuthMode() string {
+	if logins.FromTags(h.Tags) != "" {
+		return AuthProfile
+	}
+	switch h.AuthType {
+	case "password", "credential":
+		return h.AuthType
+	}
+	return AuthNone
+}
+
+// UpdatePayloadWithAuth is UpdatePayload with the login edit applied. The
+// profile choice is the tag "anmeldung:<Name>" (Termix keeps tags on every
+// save). Choosing a profile removes a password stored at the host, so a
+// profile that forbids saved passwords never leaves one in Termix.
+func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
+	if a.Mode != AuthKeep {
+		profile := ""
+		if a.Mode == AuthProfile {
+			profile = strings.TrimSpace(a.Profile)
+			if profile == "" {
+				return nil, errors.New("Bitte ein Anmeldeprofil auswählen")
+			}
+			if strings.Contains(profile, ",") {
+				return nil, errors.New("Der Profilname darf kein Komma enthalten")
+			}
+		}
+		h.Tags = logins.SetTag(h.Tags, profile)
+	}
+	p := h.UpdatePayload()
+	switch a.Mode {
+	case AuthKeep:
+		return p, nil
+	case AuthNone:
+		p["authType"] = "none"
+		p["credentialId"] = nil
+	case AuthProfile:
+		p["authType"] = "none"
+		p["credentialId"] = nil
+		p["password"] = ""
+	case AuthPassword:
+		p["authType"] = "password"
+		p["credentialId"] = nil
+		if a.ClearPassword {
+			p["password"] = ""
+		} else if a.Password != "" {
+			p["password"] = a.Password
+		}
+	case AuthCredential:
+		p["authType"] = "credential"
+		if a.CredentialID > 0 {
+			p["credentialId"] = a.CredentialID
+		} else {
+			p["credentialId"] = nil // inherited from the folder / user defaults
+		}
+	default:
+		return nil, errors.New("Unbekannte Anmeldeart: " + a.Mode)
+	}
+	return p, nil
 }
 
 // ── lenient conversions ───────────────────────────────────────────

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
 )
 
@@ -79,6 +80,7 @@ type Profile struct {
 	ShareRoles     []string          `json:"shareRoles"`
 	OrphanPolicy   string            `json:"orphanPolicy"`   // keep | mark | delete
 	FolderOnCreate bool              `json:"folderOnCreate"` // set the folder only when creating a host
+	LoginProfile   string            `json:"loginProfile"`   // login profile for new hosts ("" = none), as host tag
 	LastRun        string            `json:"lastRun"`
 }
 
@@ -381,4 +383,42 @@ func newID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// ── Login profiles ────────────────────────────────────────────────
+
+// LoginProfiles are the personal login profiles of this Windows user
+// (logins.json: names, users, domains, rules – passwords only in the secret store).
+func (s *Store) LoginProfiles() ([]logins.Profile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loginProfiles()
+}
+
+func (s *Store) loginProfiles() ([]logins.Profile, error) {
+	list := []logins.Profile{}
+	if err := s.readJSON("logins.json", &list); err != nil {
+		return []logins.Profile{}, err
+	}
+	if list == nil {
+		list = []logins.Profile{}
+	}
+	return list, nil
+}
+
+// SaveLoginProfiles replaces the list. Saved passwords of profiles that no
+// longer allow saving, or that were removed, are deleted at once.
+func (s *Store) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error) {
+	list, err := logins.Validate(list)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, _ := s.loginProfiles()
+	if err := s.writeJSON("logins.json", list); err != nil {
+		return nil, err
+	}
+	logins.Cleanup(old, list, s.Secrets)
+	return list, nil
 }

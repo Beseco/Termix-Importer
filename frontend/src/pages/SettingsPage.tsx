@@ -19,6 +19,7 @@ import {App, errMsg, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 import {UpdateSettings} from '../components/UpdatePanel'
+import LoginProfiles from '../components/LoginProfiles'
 
 const AUTOLOCK: Record<number, string> = {
     5: '5 Minuten Inaktivität',
@@ -196,6 +197,11 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 </div>
                 <Switch label="Remote Desktop in eigenem Fenster im Vollbild öffnen" checked={s.rdpFullscreen}
                         onChange={(_, d) => set({rdpFullscreen: d.checked})}/>
+            </Section>
+
+            <Section title="Anmeldeprofile"
+                     description="Ihre persönlichen Standard-Anmeldungen, z. B. „Tier 3“ oder „Tier 0“. Am Host wird in Termix nur der Profilname gewählt – jeder Kollege verbindet dann mit seinem eigenen Profil gleichen Namens. Profile liegen nur auf diesem PC (pro Windows-Benutzer), Passwörter nur in der Windows-Anmeldeinformationsverwaltung, nie in Termix.">
+                <LoginProfiles/>
             </Section>
 
             <Section title="Standardwerte für importierte Hosts"

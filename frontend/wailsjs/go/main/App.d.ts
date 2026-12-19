@@ -5,6 +5,7 @@ import {store} from '../models';
 import {termix} from '../models';
 import {applock} from '../models';
 import {engine} from '../models';
+import {logins} from '../models';
 
 export function ApplyUpdate():Promise<void>;
 
@@ -36,7 +37,7 @@ export function FilesList(arg1:string,arg2:string):Promise<main.FileListing>;
 
 export function FilesMkdir(arg1:string,arg2:string,arg3:string):Promise<void>;
 
-export function FilesOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string):Promise<main.SSHResult>;
+export function FilesOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<main.SSHResult>;
 
 export function FilesRemove(arg1:string,arg2:Array<string>):Promise<void>;
 
@@ -47,6 +48,8 @@ export function FilesUpload(arg1:string,arg2:string,arg3:boolean):Promise<number
 export function FilesUploadPaths(arg1:string,arg2:string,arg3:Array<string>):Promise<number>;
 
 export function GetHistory():Promise<Array<store.RunRecord>>;
+
+export function GetLoginProfiles():Promise<Array<logins.Profile>>;
 
 export function GetSettings():Promise<store.Settings>;
 
@@ -63,6 +66,8 @@ export function ListRoles():Promise<Array<termix.Role>>;
 export function LoadHosts():Promise<main.HostsResult>;
 
 export function LockNow():Promise<void>;
+
+export function LoginInfo(arg1:number):Promise<main.LoginPrompt>;
 
 export function LockState():Promise<applock.State>;
 
@@ -86,7 +91,7 @@ export function RDPClose(arg1:string):Promise<void>;
 
 export function RDPFocus(arg1:string):Promise<void>;
 
-export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string):Promise<void>;
+export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string,arg8:boolean):Promise<void>;
 
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
 
@@ -94,13 +99,17 @@ export function RunSync(arg1:string,arg2:boolean,arg3:Array<string>):Promise<sto
 
 export function SSHClose(arg1:string):Promise<void>;
 
-export function SSHOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.SSHResult>;
+export function SSHOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number,arg8:boolean):Promise<main.SSHResult>;
 
 export function SSHResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function SSHWrite(arg1:string,arg2:string):Promise<void>;
 
-export function SaveHost(arg1:termix.Host):Promise<void>;
+export function SaveLoginProfiles(arg1:Array<logins.Profile>):Promise<Array<logins.Profile>>;
+
+export function SaveHost(arg1:termix.Host,arg2:termix.AuthEdit):Promise<void>;
+
+export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
 

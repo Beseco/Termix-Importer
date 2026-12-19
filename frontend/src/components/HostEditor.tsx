@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {
     Badge,
     Button,
+    Combobox,
     Caption1,
     Divider,
     DrawerBody,
@@ -21,16 +22,28 @@ import {
     tokens,
 } from '@fluentui/react-components'
 import {Add20Regular, Delete20Regular, Dismiss24Regular, Globe20Regular, Open20Regular, PlugConnected20Regular} from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, Host, splitTags, termix} from '../api'
+import {
+    App, CONNECTION_LABEL, errMsg, Host, isLoginTag, loginProfileOf, logins, profileCanSave, sameProfileName, splitTags, termix,
+} from '../api'
 import {FolderCombobox} from './dialogs'
 import {useNotify} from './notify'
 
 const useStyles = makeStyles({
-    body: {display: 'flex', flexDirection: 'column', gap: '14px', paddingBottom: '16px'},
-    two: {display: 'grid', gridTemplateColumns: '1fr 120px', gap: '12px'},
+    // Grid cells and Fluent inputs must be allowed to shrink (Dropdown has a
+    // min-width of its own), otherwise port and user are cut off on the right.
+    body: {
+        display: 'flex', flexDirection: 'column', gap: '14px', paddingBottom: '16px', minWidth: 0,
+        '& .fui-Dropdown, & .fui-Input, & .fui-Combobox': {minWidth: 0, maxWidth: '100%'},
+    },
+    two: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 110px', gap: '12px', '& > *': {minWidth: 0}},
+    half: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '12px', '& > *': {minWidth: 0}},
+    pwRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '8px', alignItems: 'end', '& > *': {minWidth: 0}},
     meta: {display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center'},
     dim: {color: tokens.colorNeutralForeground3},
-    webRow: {display: 'grid', gridTemplateColumns: '1fr 86px 76px 1fr 32px', gap: '6px', alignItems: 'end'},
+    webRow: {
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 86px 76px minmax(0, 1fr) 32px', gap: '6px', alignItems: 'end',
+        '& > *': {minWidth: 0},
+    },
     webHead: {display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'space-between'},
 })
 
@@ -40,6 +53,18 @@ const newEndpoint = (label: string): termix.WebEndpoint => termix.WebEndpoint.cr
 })
 
 const DEFAULT_PORT: Record<string, number> = {ssh: 22, rdp: 3389, vnc: 5900, telnet: 23}
+
+const AUTH_LABEL: Record<string, string> = {
+    none: 'Keine',
+    password: 'Passwort am Host (in Termix gespeichert)',
+    credential: 'Termix-Anmeldung (Credential)',
+    profile: 'Anmeldeprofil',
+}
+
+function authModeOf(h: Host): string {
+    if (loginProfileOf(h.tags)) return 'profile'
+    return h.authType === 'password' || h.authType === 'credential' || h.authType === 'key' ? h.authType : 'none'
+}
 
 export default function HostEditor(p: {
     host: Host | null
@@ -53,11 +78,25 @@ export default function HostEditor(p: {
     const [tags, setTags] = useState('')
     const [busy, setBusy] = useState(false)
     const [eps, setEps] = useState<termix.WebEndpoint[]>([])
+    const [auth, setAuth] = useState<termix.AuthEdit>(termix.AuthEdit.createFrom({mode: 'none'}))
+    const [creds, setCreds] = useState<termix.Credential[]>([])
+    const [profiles, setProfiles] = useState<logins.Profile[]>([])
+    const [authStart, setAuthStart] = useState('')
 
     useEffect(() => {
         setH(p.host ? termix.Host.createFrom(p.host) : null)
-        setTags(p.host?.tags?.join(', ') ?? '')
+        setTags((p.host?.tags ?? []).filter(t => !isLoginTag(t)).join(', '))
         setEps((p.host?.webEndpoints ?? []).map(e => termix.WebEndpoint.createFrom(e)))
+        if (p.host) {
+            const a = termix.AuthEdit.createFrom({
+                mode: authModeOf(p.host), password: '', clearPassword: false,
+                credentialId: p.host.credentialId || 0, profile: loginProfileOf(p.host.tags),
+            })
+            setAuth(a)
+            setAuthStart(JSON.stringify(a))
+            App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => setCreds([]))
+            App.GetLoginProfiles().then(l => setProfiles(l ?? [])).catch(() => setProfiles([]))
+        }
     }, [p.host])
 
     if (!h) return null
@@ -66,7 +105,11 @@ export default function HostEditor(p: {
     const save = async () => {
         setBusy(true)
         try {
-            await App.SaveHost(termix.Host.createFrom({...h, tags: splitTags(tags)}))
+            // Untouched login (or a key stored in Termix): mode "" keeps it exactly as it is.
+            const keep = JSON.stringify(auth) === authStart || auth.mode === 'key'
+            const tagList = splitTags(tags)
+            await App.SaveHost(termix.Host.createFrom({...h, tags: keep ? [...tagList, ...(p.host?.tags ?? []).filter(isLoginTag)] : tagList}),
+                keep ? termix.AuthEdit.createFrom({...auth, mode: ''}) : auth)
             if (JSON.stringify(eps) !== JSON.stringify(p.host?.webEndpoints ?? [])) {
                 await App.SaveWebEndpoints(h.id, eps)
             }
@@ -80,8 +123,14 @@ export default function HostEditor(p: {
         }
     }
 
-    const authLabel = h.authType === 'credential' ? 'Credential' : h.authType === 'password' ? 'Passwort'
-        : h.authType === 'key' ? 'SSH-Schlüssel' : 'Keine'
+    const savedProfile = loginProfileOf(p.host?.tags)
+    const authLabel = savedProfile ? `Profil ${savedProfile}` : h.authType === 'credential' ? 'Credential'
+        : h.authType === 'password' ? 'Passwort' : h.authType === 'key' ? 'SSH-Schlüssel' : 'Keine'
+    const setA = (patch: Partial<termix.AuthEdit>) => setAuth(a => termix.AuthEdit.createFrom({...a, ...patch}))
+    // A profile that forbids saved passwords locks "Passwort am Host" (Tier 0).
+    const lockingProfile = profiles.find(x => savedProfile && sameProfileName(x.name, savedProfile) && !profileCanSave(x))
+    const chosenProfile = profiles.find(x => sameProfileName(x.name, auth.profile))
+    const credLabel = (id: number) => id ? (creds.find(c => c.id === id)?.name ?? `Credential ${id}`) : 'Vom Ordner bzw. Standard geerbt'
 
     return (
         <OverlayDrawer open={!!p.host} position="end" size="medium" onOpenChange={(_, d) => !d.open && p.onClose()}>
@@ -116,7 +165,7 @@ export default function HostEditor(p: {
                                    onChange={(_, d) => set({port: parseInt(d.value) || 0})}/>
                         </Field>
                     </div>
-                    <div className={s.two}>
+                    <div className={s.half}>
                         <Field label="Verbindungstyp">
                             <Dropdown value={CONNECTION_LABEL[h.connectionType] ?? h.connectionType}
                                       selectedOptions={[h.connectionType]}
@@ -142,10 +191,56 @@ export default function HostEditor(p: {
                         <Textarea value={h.notes} resize="vertical" onChange={(_, d) => set({notes: d.value})}/>
                     </Field>
 
+                    <Divider/>
+                    <Subtitle2>Anmeldung</Subtitle2>
+                    <Field label="Art der Anmeldung"
+                           hint={lockingProfile ? `„Passwort am Host“ ist gesperrt: Das Anmeldeprofil „${lockingProfile.name}“ erlaubt keine gespeicherten Passwörter.` : undefined}>
+                        <Dropdown value={auth.mode === 'key' ? 'SSH-Schlüssel (in Termix gespeichert)' : AUTH_LABEL[auth.mode] ?? auth.mode}
+                                  selectedOptions={[auth.mode]}
+                                  onOptionSelect={(_, d) => setA({mode: d.optionValue ?? 'none', clearPassword: false})}>
+                            {p.host?.authType === 'key' && !savedProfile &&
+                                <Option value="key">SSH-Schlüssel (in Termix gespeichert)</Option>}
+                            {Object.entries(AUTH_LABEL).map(([k, v]) =>
+                                <Option key={k} value={k} disabled={k === 'password' && !!lockingProfile}>{v}</Option>)}
+                        </Dropdown>
+                    </Field>
+                    {auth.mode === 'password' && <div className={s.pwRow}>
+                        <Field label="Neues Passwort"
+                               hint={auth.clearPassword ? 'Das gespeicherte Passwort wird beim Speichern entfernt.'
+                                   : 'Leer lassen = gespeichertes Passwort bleibt unverändert.'}>
+                            <Input type="password" value={auth.password} disabled={auth.clearPassword} autoComplete="new-password"
+                                   onChange={(_, d) => setA({password: d.value})}/>
+                        </Field>
+                        <Button onClick={() => setA({clearPassword: !auth.clearPassword, password: ''})}>
+                            {auth.clearPassword ? 'Doch behalten' : 'Passwort entfernen'}
+                        </Button>
+                    </div>}
+                    {auth.mode === 'credential' &&
+                        <Field label="Termix-Anmeldung">
+                            <Dropdown value={credLabel(auth.credentialId)} selectedOptions={[String(auth.credentialId || 0)]}
+                                      onOptionSelect={(_, d) => setA({credentialId: Number(d.optionValue ?? 0)})}>
+                                <Option value="0">Vom Ordner bzw. Standard geerbt</Option>
+                                {creds.map(c => <Option key={c.id} value={String(c.id)}
+                                                        text={c.name}>{c.username ? `${c.name} (${c.username})` : c.name}</Option>)}
+                            </Dropdown>
+                        </Field>}
+                    {auth.mode === 'profile' &&
+                        <Field label="Anmeldeprofil"
+                               validationState={auth.profile && !chosenProfile ? 'warning' : 'none'}
+                               validationMessage={auth.profile && !chosenProfile
+                                   ? `Sie selbst haben kein Profil „${auth.profile}“ – beim Verbinden wird nachgefragt.` : undefined}
+                               hint="Gespeichert wird nur der Name (in Termix am Host, für alle Kollegen). Jeder verbindet mit seinem eigenen Profil dieses Namens; ein am Host gespeichertes Passwort wird entfernt.">
+                            <Combobox freeform value={auth.profile} placeholder="z. B. Tier 3"
+                                      onChange={e => setA({profile: e.target.value})}
+                                      onOptionSelect={(_, d) => setA({profile: d.optionValue ?? ''})}>
+                                {profiles.map(x => <Option key={x.name} value={x.name}>{x.name}</Option>)}
+                            </Combobox>
+                        </Field>}
+
                     {h.connectionType === 'rdp' && <>
                         <Divider/>
                         <Subtitle2>Remote Desktop</Subtitle2>
-                        <div className={s.two}>
+                        <div className={s.half}>
                             <Field label="RDP-Benutzer">
                                 <Input value={h.rdpUser} onChange={(_, d) => set({rdpUser: d.value})}/>
                             </Field>
@@ -199,8 +294,8 @@ export default function HostEditor(p: {
                         )
                     })}
                     <Caption1 className={s.dim}>
-                        Passwörter, Schlüssel und weitere Termix-Einstellungen (Jump-Hosts, Proxy …) bleiben
-                        beim Speichern unverändert.
+                        Gespeicherte Passwörter und Schlüssel werden nie angezeigt und bleiben beim Speichern unverändert,
+                        solange oben nichts Neues eingegeben wird. Weitere Termix-Einstellungen (Jump-Hosts, Proxy …) bleiben erhalten.
                     </Caption1>
                 </div>
             </DrawerBody>

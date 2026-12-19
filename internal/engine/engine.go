@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
@@ -64,7 +65,11 @@ func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host 
 	case d.IsLinux():
 		osTag = "linux"
 	}
-	tags := wantTags(uniq([]string{p.SourceType, osTag}), append(append([]string{}, p.Tags...), d.Tags...), d.Tags)
+	desired := append(append([]string{}, p.Tags...), d.Tags...)
+	if p.LoginProfile != "" {
+		desired = append(desired, logins.Tag(p.LoginProfile))
+	}
+	tags := wantTags(uniq([]string{p.SourceType, osTag}), desired, d.Tags)
 	h := termix.Host{
 		Name:   d.Name,
 		IP:     d.IP,
@@ -317,18 +322,21 @@ func wantTags(existing, desired, src []string) []string {
 	if srcTier != "" {
 		out = tiers.Set(out, srcTier)
 	}
-	have, hasTier := map[string]bool{}, false
+	have, hasTier, hasLogin := map[string]bool{}, false, false
 	for _, t := range out {
 		have[strings.ToLower(t)] = true
 		hasTier = hasTier || tiers.IsTier(t)
+		hasLogin = hasLogin || logins.IsTag(t)
 	}
 	for _, t := range desired {
 		k := strings.ToLower(t)
-		if have[k] || (tiers.IsTier(t) && hasTier) {
+		// A login profile chosen at the host (by hand or an earlier sync) stays.
+		if have[k] || (tiers.IsTier(t) && hasTier) || (logins.IsTag(t) && hasLogin) {
 			continue
 		}
 		have[k] = true
 		hasTier = hasTier || tiers.IsTier(t)
+		hasLogin = hasLogin || logins.IsTag(t)
 		out = append(out, t)
 	}
 	return out

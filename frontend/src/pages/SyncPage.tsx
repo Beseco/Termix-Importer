@@ -124,7 +124,7 @@ function emptyProfile(name: string, sourceType: string): Profile {
             includeVnc: false, resolveDns: true, subnet: '', scanPorts: '22,3389,5900,23', nmapPath: '',
         },
         folderMapping: {}, defaultFolder: '', credLinux: '', credWindows: '', credByFolder: {},
-        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, lastRun: '',
+        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, loginProfile: '', lastRun: '',
     })
 }
 
@@ -235,6 +235,10 @@ function RulesForm(p: {
     const s = useStyles()
     const f = useFormStyles()
     const pr = p.profile
+    const [loginNames, setLoginNames] = useState<string[]>([])
+    useEffect(() => {
+        App.GetLoginProfiles().then(l => setLoginNames((l ?? []).map(x => x.name))).catch(() => undefined)
+    }, [])
     const rows = useMemo(
         () => [...new Set([...Object.keys(pr.folderMapping ?? {}), ...p.sourceFolders])].sort((a, b) => a.localeCompare(b, 'de')),
         [pr.folderMapping, p.sourceFolders],
@@ -299,10 +303,17 @@ function RulesForm(p: {
                       label="Ordner nur beim Anlegen setzen (von Hand verschobene Hosts bleiben, wo sie sind)"/>
         </Section>
 
-        <Section title="Anmeldung (SSH)"
-                 description="Name eines Termix-Credentials. Jeder Admin legt eins mit diesem Namen an und verbindet sich mit seinen eigenen Zugangsdaten. Pro Zielordner abweichend in der Tabelle oben.">
+        <Section title="Anmeldung"
+                 description="Credential: Name eines Termix-Credentials für SSH (pro Zielordner abweichend in der Tabelle oben). Anmeldeprofil: nur der Name wird am Host vermerkt – jeder Kollege verbindet im Explorer mit seinem eigenen Profil dieses Namens (SSH und RDP). Ein am Host schon gewähltes Profil bleibt.">
             <div className={f.grid}>
                 <Field label="Credential für SSH-Hosts">{credBox(pr.credLinux, v => p.onChange({credLinux: v}), 'Standard aus Einstellungen')}</Field>
+                <Field label="Anmeldeprofil für neue Hosts" hint="Leer = keins, z. B. „Tier 3“">
+                    <Combobox freeform value={pr.loginProfile ?? ''} placeholder="(keins)"
+                              onChange={e => p.onChange({loginProfile: e.target.value})}
+                              onOptionSelect={(_, d) => p.onChange({loginProfile: d.optionValue ?? ''})}>
+                        {loginNames.map(n => <Option key={n} value={n}>{n}</Option>)}
+                    </Combobox>
+                </Field>
             </div>
         </Section>
 

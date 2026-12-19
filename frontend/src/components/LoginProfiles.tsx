@@ -1,0 +1,159 @@
+import {useEffect, useState} from 'react'
+import {
+    Badge,
+    Button,
+    Caption1,
+    Dropdown,
+    Field,
+    Input,
+    makeStyles,
+    MessageBar,
+    MessageBarBody,
+    Option,
+    Spinner,
+    Switch,
+    tokens,
+} from '@fluentui/react-components'
+import {Add20Regular, Delete20Regular, Key20Regular, Save20Regular} from '@fluentui/react-icons'
+import {App, errMsg, LOGIN_METHOD_LABEL, logins, profileCanSave, sameProfileName} from '../api'
+import {useNotify} from './notify'
+
+const useStyles = makeStyles({
+    list: {display: 'flex', flexDirection: 'column', gap: '12px'},
+    card: {
+        display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px',
+        border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge,
+    },
+    row: {
+        display: 'grid', gap: '10px', alignItems: 'end',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(min(200px, 100%), 1fr))',
+    },
+    pw: {display: 'grid', gap: '8px', alignItems: 'end', gridTemplateColumns: 'minmax(0, 1fr) auto auto'},
+    head: {display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap'},
+    grow: {flexGrow: 1},
+    dim: {color: tokens.colorNeutralForeground3},
+    actions: {display: 'flex', gap: '8px'},
+    field: {minWidth: 0},
+})
+
+const empty = (name: string) => logins.Profile.createFrom({name, user: '', domain: '', method: 'password', allowSave: true, hasSecret: false})
+
+/** Settings section "Anmeldeprofile": personal logins per Windows user. */
+export default function LoginProfiles() {
+    const s = useStyles()
+    const notify = useNotify()
+    const [list, setList] = useState<logins.Profile[] | null>(null)
+    const [saved, setSaved] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [pw, setPw] = useState<Record<string, string>>({})
+
+    const apply = (l: logins.Profile[]) => {
+        setList(l)
+        setSaved(JSON.stringify(l))
+    }
+    useEffect(() => {
+        App.GetLoginProfiles().then(l => apply(l ?? [])).catch(e => notify('error', 'Anmeldeprofile nicht lesbar', errMsg(e)))
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    if (!list) return <Spinner size="tiny"/>
+
+    const dirty = JSON.stringify(list) !== saved
+    const savedList: logins.Profile[] = saved ? JSON.parse(saved) : []
+    const upd = (i: number, patch: Partial<logins.Profile>) =>
+        setList(l => (l ?? []).map((x, j) => (j === i ? logins.Profile.createFrom({...x, ...patch}) : x)))
+
+    const save = async () => {
+        setBusy(true)
+        try {
+            apply(await App.SaveLoginProfiles(list) ?? [])
+            notify('success', 'Anmeldeprofile gespeichert')
+        } catch (e) {
+            notify('error', 'Anmeldeprofile nicht gespeichert', errMsg(e))
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const setPassword = async (name: string, value: string) => {
+        try {
+            await App.SetLoginPassword(name, value)
+            setPw(m => ({...m, [name]: ''}))
+            apply(await App.GetLoginProfiles() ?? [])
+            notify('success', value ? 'Passwort im Windows-Speicher abgelegt' : 'Gespeichertes Passwort entfernt', name)
+        } catch (e) {
+            notify('error', 'Passwort nicht gespeichert', errMsg(e))
+        }
+    }
+
+    const suggest = ['Standard', 'Tier 3', 'Tier 2', 'Tier 1', 'Tier 0'].find(n => !list.some(p => sameProfileName(p.name, n))) ?? ''
+
+    return (
+        <div className={s.list}>
+            {list.length === 0 && <Caption1 className={s.dim}>Noch keine Anmeldeprofile angelegt.</Caption1>}
+            {list.map((p, i) => {
+                const stored = savedList.find(x => sameProfileName(x.name, p.name))
+                const storedSame = !!stored && JSON.stringify(stored) === JSON.stringify(p)
+                return (
+                    <div key={i} className={s.card}>
+                        <div className={s.head}>
+                            <Key20Regular/>
+                            <strong className={s.grow}>{p.name || 'Neues Profil'}</strong>
+                            {profileCanSave(p)
+                                ? (p.hasSecret ? <Badge color="success" appearance="tint">Passwort gespeichert</Badge>
+                                    : <Badge appearance="tint">Kein Passwort gespeichert</Badge>)
+                                : p.method === 'password' && <Badge color="warning" appearance="tint">Passwort wird nie gespeichert</Badge>}
+                            <Button size="small" appearance="subtle" icon={<Delete20Regular/>} aria-label="Profil löschen"
+                                    onClick={() => setList(l => (l ?? []).filter((_, j) => j !== i))}/>
+                        </div>
+                        <div className={s.row}>
+                            <Field label="Name" required className={s.field}>
+                                <Input value={p.name} placeholder="z. B. Tier 3" onChange={(_, d) => upd(i, {name: d.value})}/>
+                            </Field>
+                            <Field label="Benutzername" className={s.field}>
+                                <Input value={p.user} placeholder="z. B. adm-t3-mustermann" onChange={(_, d) => upd(i, {user: d.value})}/>
+                            </Field>
+                            <Field label="Domäne (für RDP, optional)" className={s.field}>
+                                <Input value={p.domain} placeholder="z. B. CORP" onChange={(_, d) => upd(i, {domain: d.value})}/>
+                            </Field>
+                            <Field label="Anmeldeart" className={s.field}>
+                                <Dropdown style={{minWidth: 0}} value={LOGIN_METHOD_LABEL[p.method] ?? p.method}
+                                          selectedOptions={[p.method]}
+                                          onOptionSelect={(_, d) => upd(i, {method: d.optionValue ?? 'password'})}>
+                                    {Object.entries(LOGIN_METHOD_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
+                                </Dropdown>
+                            </Field>
+                        </div>
+                        {p.method === 'password' &&
+                            <Switch label="Passwort darf gespeichert werden (Windows-Anmeldeinformationsverwaltung)"
+                                    checked={p.allowSave} onChange={(_, d) => upd(i, {allowSave: d.checked})}/>}
+                        {p.method === 'password' && !p.allowSave &&
+                            <Caption1 className={s.dim}>
+                                Das Passwort wird bei jeder Verbindung abgefragt, nach der Anmeldung sofort verworfen und nirgends
+                                gespeichert – auch nicht in Termix.
+                            </Caption1>}
+                        {p.method === 'agent' &&
+                            <Caption1 className={s.dim}>
+                                Für SSH. Bei Remote Desktop wird das Passwort abgefragt (Schlüssel gehen dort nicht).
+                            </Caption1>}
+                        {profileCanSave(p) && (storedSame ? (
+                            <div className={s.pw}>
+                                <Field label="Passwort im Windows-Speicher ablegen" className={s.field}>
+                                    <Input type="password" value={pw[p.name] ?? ''} placeholder={p.hasSecret ? '••••••• (neu eingeben zum Ändern)' : ''}
+                                           onChange={(_, d) => setPw(m => ({...m, [p.name]: d.value}))}/>
+                                </Field>
+                                <Button disabled={!pw[p.name]} onClick={() => setPassword(p.name, pw[p.name] ?? '')}>Speichern</Button>
+                                <Button disabled={!p.hasSecret} onClick={() => setPassword(p.name, '')}>Entfernen</Button>
+                            </div>
+                        ) : <Caption1 className={s.dim}>Profil erst speichern, dann kann das Passwort hinterlegt werden.</Caption1>)}
+                    </div>
+                )
+            })}
+            {dirty && <MessageBar intent="info"><MessageBarBody>Änderungen an den Anmeldeprofilen sind noch nicht gespeichert.</MessageBarBody></MessageBar>}
+            <div className={s.actions}>
+                <Button icon={<Add20Regular/>} onClick={() => setList(l => [...(l ?? []), empty(suggest)])}>Profil hinzufügen</Button>
+                <Button appearance="primary" icon={busy ? <Spinner size="tiny"/> : <Save20Regular/>} disabled={!dirty || busy}
+                        onClick={save}>Profile speichern</Button>
+            </div>
+        </div>
+    )
+}

@@ -18,6 +18,7 @@ import (
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
@@ -193,8 +194,10 @@ func (a *App) cached(id int) (termix.Host, error) {
 	return h, nil
 }
 
-// SaveHost writes the editable fields of a host back to Termix.
-func (a *App) SaveHost(edit termix.Host) error {
+// SaveHost writes the editable fields of a host back to Termix. auth is the
+// "Anmeldung" section: a new host password only when typed (write-only), the
+// profile choice as host tag; see termix.Host.UpdatePayloadWithAuth.
+func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -222,7 +225,19 @@ func (a *App) SaveHost(edit termix.Host) error {
 	case termix.Telnet:
 		h.EnableTelnet, h.TelnetPort = true, h.Port
 	}
-	return c.UpdateHost(h.ID, h.UpdatePayload())
+	if auth.Mode == termix.AuthPassword {
+		if name := logins.FromTags(orig.Tags); name != "" {
+			list, _ := a.store.LoginProfiles()
+			if p, ok := logins.Find(list, name); ok && !p.CanSave() {
+				return errors.New("Das Anmeldeprofil „" + p.Name + "“ erlaubt keine gespeicherten Passwörter – zuerst „Keine“ wählen und speichern")
+			}
+		}
+	}
+	payload, err := h.UpdatePayloadWithAuth(auth)
+	if err != nil {
+		return err
+	}
+	return c.UpdateHost(h.ID, payload)
 }
 
 // MoveHosts puts hosts into a folder ("" = no folder).

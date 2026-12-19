@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"termix-explorer/internal/sources"
@@ -397,5 +398,27 @@ func TestFolderOnCreateCredentialUsesHostFolder(t *testing.T) {
 	plan := BuildPlan([]sources.Device{dev("k1", "web", "10.0.0.9", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
 	if it := findItem(t, plan, "k1"); it.Credential != "HandCred" {
 		t.Fatalf("credential %q", it.Credential)
+	}
+}
+
+// A login profile of the sync profile goes to new hosts as tag; a profile
+// already chosen at a host stays.
+func TestLoginProfileTag(t *testing.T) {
+	p, s := profile(), settings()
+	p.LoginProfile = "Tier 3"
+	d := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")
+	h := BuildHost(d, p, s)
+	if !hasTag(h.Tags, "anmeldung:Tier 3") {
+		t.Fatalf("Profil-Tag fehlt: %v", h.Tags)
+	}
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex.Tags = []string{"anmeldung:Tier 0"}
+	d.Tags = []string{"db"}
+	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
+	api := newFake([]termix.Host{ex})
+	Execute(api, plan, p, s, Options{})
+	got := fmt.Sprint(api.updated[1]["tags"])
+	if strings.Contains(got, "Tier 3") || !strings.Contains(got, "anmeldung:Tier 0") {
+		t.Fatalf("vorhandenes Profil muss bleiben: %s", got)
 	}
 }
