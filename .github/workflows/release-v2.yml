@@ -12,15 +12,12 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: v2
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: v2/go.mod
+          go-version-file: go.mod
 
       - uses: actions/setup-node@v4
         with:
