@@ -137,13 +137,36 @@ type Config struct {
 // discoverTimeout bounds one source query.
 var discoverTimeout = 5 * time.Minute
 
+type RunResult struct {
+	Start, End time.Time
+	Profiles   []ProfileResult
+	Failed     int // number of failed profiles
+}
+
+type ProfileResult struct {
+	Name, Source                        string
+	Created, Updated, Unchanged, Marked int
+	Error                               string
+}
+
 // RunOnce syncs every profile once and logs one line per profile. It returns
 // the number of profiles that failed; a failing profile does not stop others.
 // Cancelling ctx starts no further profile; the one running finishes.
-func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int) {
+func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) int {
+	return RunOnceDetailed(ctx, cfg, f, log).Failed
+}
+
+// RunOnceDetailed also reports each attempted or skipped profile in file order.
+func RunOnceDetailed(ctx context.Context, cfg Config, f File, log io.Writer) (result RunResult) {
+	result.Start = time.Now()
+	defer func() { result.End = time.Now() }()
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		fmt.Fprintf(log, "Datenordner %s: %v\n", cfg.DataDir, err)
-		return len(f.Profiles)
+		for _, p := range f.Profiles {
+			result.Profiles = append(result.Profiles, ProfileResult{Name: p.Name, Source: p.SourceType, Error: fmt.Sprintf("Datenordner %s: %v", cfg.DataDir, err)})
+		}
+		result.Failed = len(f.Profiles)
+		return result
 	}
 	st := &store.Store{Dir: cfg.DataDir, Secrets: secrets.NewMemory()}
 	api := termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
@@ -154,19 +177,21 @@ func RunOnce(ctx context.Context, cfg Config, f File, log io.Writer) (failed int
 	conflict := secretConflicts(f.Profiles)
 	for _, p := range f.Profiles {
 		if ctx.Err() != nil {
-			return failed
+			break
 		}
+		r := ProfileResult{Name: p.Name, Source: p.SourceType}
 		if msg, bad := conflict[p.ID+"\x00"+p.Name]; bad {
-			fmt.Fprintf(log, "%s: Fehler – %s\n", p.Name, msg)
-			failed++
-			continue
+			r.Error = msg
+		} else if err := runProfile(context.WithoutCancel(ctx), cfg, st, api, s, p, log, &r); err != nil {
+			r.Error = err.Error()
 		}
-		if err := runProfile(context.WithoutCancel(ctx), cfg, st, api, s, p, log); err != nil {
-			fmt.Fprintf(log, "%s: Fehler – %v\n", p.Name, err)
-			failed++
+		if r.Error != "" {
+			fmt.Fprintf(log, "%s: Fehler – %s\n", p.Name, r.Error)
+			result.Failed++
 		}
+		result.Profiles = append(result.Profiles, r)
 	}
-	return failed
+	return result
 }
 
 // secretConflicts maps profiles (key: ID, 0-byte, name) whose secret variable
@@ -198,7 +223,7 @@ func secretConflicts(ps []store.Profile) map[string]string {
 	return out
 }
 
-func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer) error {
+func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer, result *ProfileResult) error {
 	start := time.Now()
 	if p.SourceType == "netscan" {
 		return fmt.Errorf("Netzwerk-Scans laufen im Container nicht (kein nmap)")
@@ -245,6 +270,12 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 	}
 	plan := engine.BuildPlan(devs, hosts, state, p, s)
 	rec, newState := engine.Execute(api, plan, p, s, engine.Options{Trigger: "server"})
+	result.Created, result.Updated, result.Marked = rec.Created, rec.Updated, rec.Marked
+	for _, item := range plan.Items {
+		if item.Action == engine.Unchanged {
+			result.Unchanged++
+		}
+	}
 	if err := st.SaveState(p.ID, newState); err != nil {
 		rec.Errors = append(rec.Errors, "Sync-Zustand speichern: "+err.Error())
 		rec.Failed++

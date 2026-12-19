@@ -38,7 +38,7 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 ## Meilenstein 3: Ideen für später
 - Entscheidung des Users (Frage #1637): „Beides, Statusseite zuerst“. Reihenfolge: erst die Statusseite, danach Geräte mit Web-Oberfläche.
 - [ ] [offen] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
-  1. Sync-Ergebnis je Profil erfassen
+  1. [x] [erledigt] Sync-Ergebnis je Profil erfassen
   2. Status nach jedem Lauf in Termix ablegen
   3. Anzeige im Explorer
   4. Doku

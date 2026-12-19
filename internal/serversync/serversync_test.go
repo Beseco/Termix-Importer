@@ -70,12 +70,17 @@ func TestRunOnceCreatesAndMarks(t *testing.T) {
 	f := File{Version: 1, Profiles: []store.Profile{csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\ndb,10.0.0.2,linux\n")}}
 
 	var log bytes.Buffer
-	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 || m.Len() != 2 {
+	first := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if first.Start.IsZero() || first.End.Before(first.Start) || len(first.Profiles) != 1 || first.Profiles[0] != (ProfileResult{Name: f.Profiles[0].Name, Source: "csv", Created: 2}) {
+		t.Fatalf("first: %+v", first)
+	}
+	if failed := first.Failed; failed != 0 || m.Len() != 2 {
 		t.Fatalf("first run: failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
 	f.Profiles[0] = csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\n")
 	log.Reset()
-	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 {
+	second := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if second.Failed != 0 || len(second.Profiles) != 1 || second.Profiles[0].Unchanged != 1 || second.Profiles[0].Marked != 1 {
 		t.Fatalf("second run failed:\n%s", log.String())
 	}
 	if m.Len() != 2 {
@@ -101,7 +106,16 @@ func TestRunOnceSkipsProfileWithoutSecret(t *testing.T) {
 		Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
 	f := File{Version: 1, Profiles: []store.Profile{pve, csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
 	var log bytes.Buffer
-	failed := RunOnce(context.Background(), cfg, f, &log)
+	result := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if len(result.Profiles) != len(f.Profiles) {
+		t.Fatal(result)
+	}
+	for i, r := range result.Profiles {
+		if r.Name != f.Profiles[i].Name || (r.Error == "") != (i == len(f.Profiles)-1) || !strings.Contains(log.String(), r.Error) {
+			t.Fatalf("profile %d: %+v", i, r)
+		}
+	}
+	failed := result.Failed
 	if failed != 1 || m.Len() != 1 {
 		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
@@ -170,7 +184,16 @@ func TestRunOnceSkipsProfilesSharingSecretName(t *testing.T) {
 	f := File{Version: 1, Profiles: []store.Profile{mk("a", "PVE Süd"), mk("b", "PVE-S-d"),
 		csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
 	var log bytes.Buffer
-	failed := RunOnce(context.Background(), cfg, f, &log)
+	result := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if len(result.Profiles) != len(f.Profiles) {
+		t.Fatal(result)
+	}
+	for i, r := range result.Profiles {
+		if r.Name != f.Profiles[i].Name || (r.Error == "") != (i == len(f.Profiles)-1) || !strings.Contains(log.String(), r.Error) {
+			t.Fatalf("profile %d: %+v", i, r)
+		}
+	}
+	failed := result.Failed
 	if failed != 2 || m.Len() != 1 {
 		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
@@ -190,8 +213,11 @@ func TestLogShowsTargetHostButNoSecret(t *testing.T) {
 	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
 		Source: store.SourceConfig{Host: "admin:hunter2@127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
 	var log bytes.Buffer
-	RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
-	out := log.String()
+	result := RunOnceDetailed(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
+	if len(result.Profiles) != 1 || result.Profiles[0].Error == "" {
+		t.Fatal(result)
+	}
+	out := log.String() + result.Profiles[0].Error
 	if !strings.Contains(out, "PVE: verbinde mit 127.0.0.1 (Quelle proxmox)") {
 		t.Fatalf("host line missing: %s", out)
 	}
