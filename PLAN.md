@@ -11,7 +11,7 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 - [ ] [wartet] Aufgeräumtes Repo prüfen, Merge freigeben, Tag `v1-final` pushen (nur der Mensch)
 
 ## Meilenstein 2: Zentraler Sync-Container absichern
-- [ ] [offen] Container-Image `termix-sync` einmal wirklich bauen und mit `SYNC_ONCE=1` gegen eine Test-Termix-Instanz laufen lassen (war im Plan vorgesehen, Nachweis fehlt)
+- [x] [erledigt] Container-Image `termix-sync` einmal wirklich bauen und mit `SYNC_ONCE=1` gegen eine Test-Termix-Instanz laufen lassen (war im Plan vorgesehen, Nachweis fehlt) – 2026-12-19 gebaut und gegen echtes Termix getestet (Lauf 1: 3 neu, Lauf 2: 0 Änderungen, Exit 0)
 - [ ] [offen] Wiki-Seite „Zentraler Sync“ samt Seitenleiste auf git.lrafs.net anlegen (Wiki liegt außerhalb dieses Repos)
 - [ ] [offen] Klären, ob die Proxmox-Tags im Cluster gepflegt werden (ohne Tags greift nur der Pool als Ordner)
 - [ ] [offen] Klären, ob das Repo auf git.lrafs.net privat ist; dann `docker build` per `git clone` statt Git-Adresse dokumentieren (ab 2.13 ohne `:v2` hinter dem Tag)
