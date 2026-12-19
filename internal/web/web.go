@@ -29,6 +29,7 @@ func Probe(ctx context.Context, url string) Check {
 		Timeout:   5 * time.Second,
 		Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{}}, // internal devices: no proxy
 	}
+	defer client.CloseIdleConnections() // own transport per probe: do not leave connections behind
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return Check{Reason: err.Error()}
