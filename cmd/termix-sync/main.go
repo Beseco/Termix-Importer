@@ -46,6 +46,7 @@ func run(ctx context.Context, getenv func(string) string, stdout, stderr io.Writ
 		fmt.Fprintln(stderr, "SYNC_INTERVAL ungültig (z. B. 15m, mindestens 1m)")
 		return 1
 	}
+	statusOn := env("SYNC_STATUS", "1") != "0"
 	if cfg.TermixURL == "" || cfg.APIKey == "" {
 		fmt.Fprintln(stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein")
 		return 1
@@ -67,7 +68,16 @@ func run(ctx context.Context, getenv func(string) string, stdout, stderr io.Writ
 		// After SIGTERM no further profile starts; the running one may finish
 		// (up to 30 s – the compose example sets stop_grace_period accordingly).
 		done := make(chan int, 1)
-		go func() { done <- serversync.RunOnce(ctx, cfg, f, stdout) }()
+		go func() {
+			res := serversync.RunOnceDetailed(ctx, cfg, f, stdout)
+			if statusOn {
+				// A failing status write is only a warning; the result stays as it is.
+				if err := serversync.WriteRunStatus(cfg, f, res); err != nil {
+					log("WARNUNG – Statuseintrag nicht geschrieben: %v", err)
+				}
+			}
+			done <- res.Failed
+		}()
 		select {
 		case n := <-done:
 			return n

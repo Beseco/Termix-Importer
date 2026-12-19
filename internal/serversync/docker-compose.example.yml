@@ -9,6 +9,7 @@
       TERMIX_API_KEY: ${TERMIX_SYNC_API_KEY} # API-Key des Termix-Benutzers "sync"
       TERMIX_VERIFY_SSL: "true"
       SYNC_INTERVAL: 15m
+      # SYNC_STATUS: "0"   # schaltet den Statuseintrag "Termix-Sync Status" in Termix ab (Standard: an)
       # Geheimnisse der Profile (Token, Passwörter) – siehe Abschnitt „Geheimnisse je Profil“.
       # Die .env liest Compose nur, um ${…} zu ersetzen; sie landet NICHT automatisch im
       # Container. Deshalb muss jede Geheimnis-Variable hier einzeln durchgereicht werden:

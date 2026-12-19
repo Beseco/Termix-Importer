@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -264,6 +265,8 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 	if err != nil {
 		return fmt.Errorf("Termix: %w", err)
 	}
+	// The status placeholder is not a synced host: never match, change or mark it.
+	hosts = slices.DeleteFunc(hosts, IsStatusHost)
 	state, err := st.State(p.ID)
 	if err != nil {
 		return err
