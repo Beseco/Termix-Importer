@@ -88,6 +88,9 @@ func Export(ps []store.Profile, d Defaults) (data []byte, envVars, warnings []st
 		if len(p.ShareRoles) == 0 && len(d.ShareRoles) == 0 {
 			warnings = append(warnings, fmt.Sprintf("%s: keine Freigabe an Rollen – neue Hosts gehören dem Sync-Benutzer und sind im Explorer für niemanden sichtbar", p.Name))
 		}
+		if noCertCheck(p) {
+			warnings = append(warnings, fmt.Sprintf("%s: Zertifikatsprüfung ist abgeschaltet – Passwörter könnten im Netz abgefangen werden (im Profil „SSL prüfen“ einschalten)", p.Name))
+		}
 		if p.SourceType == "netscan" {
 			warnings = append(warnings, fmt.Sprintf("%s: Netzwerk-Scans laufen im Container nicht (kein nmap) – Profil nur am PC nutzen", p.Name))
 		}
@@ -98,6 +101,11 @@ func Export(ps []store.Profile, d Defaults) (data []byte, envVars, warnings []st
 	}
 	data, _ = json.MarshalIndent(f, "", "  ")
 	return data, envVars, warnings
+}
+
+// noCertCheck reports whether a vCenter/Proxmox profile skips certificate checks.
+func noCertCheck(p store.Profile) bool {
+	return (p.SourceType == "vmware" || p.SourceType == "proxmox") && !p.Source.VerifySSL
 }
 
 // Load reads the export file.
@@ -171,6 +179,9 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 		}
 	}
 	p.OrphanPolicy = "mark" // the server never deletes
+	if noCertCheck(p) {
+		fmt.Fprintf(log, "%s: WARNUNG – Zertifikat von %s wird nicht geprüft\n", p.Name, p.Source.Host)
+	}
 
 	dctx, cancel := context.WithTimeout(ctx, discoverTimeout)
 	devs, err := sources.Discover(dctx, p.SourceType, p.Source)

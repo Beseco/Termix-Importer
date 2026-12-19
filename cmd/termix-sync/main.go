@@ -50,6 +50,9 @@ func run() int {
 	log := func(format string, a ...any) {
 		fmt.Printf("%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
 	}
+	if !cfg.VerifySSL {
+		log("WARNUNG – TERMIX_VERIFY_SSL=false: Zertifikat von Termix wird nicht geprüft")
+	}
 	runOnce := func() int {
 		f, err := serversync.Load(path) // re-read every run: changes need no restart
 		if err != nil {

@@ -25,7 +25,7 @@ func TestEnvName(t *testing.T) {
 
 func TestExportStripsSecrets(t *testing.T) {
 	p := store.Profile{ID: "a", Name: "P1", SourceType: "proxmox", OrphanPolicy: "delete",
-		Source: store.SourceConfig{Host: "pve", User: "root@pam", Password: "geheim1", TokenName: "sync", TokenValue: "geheim2"}}
+		Source: store.SourceConfig{VerifySSL: true, Host: "pve", User: "root@pam", Password: "geheim1", TokenName: "sync", TokenValue: "geheim2"}}
 	data, env, warn := Export([]store.Profile{p}, Defaults{})
 	s := string(data)
 	if strings.Contains(s, "geheim1") || strings.Contains(s, "geheim2") {
@@ -127,12 +127,29 @@ func str(v any) string {
 }
 
 func TestExportWarnsNameCollisionAndNetscan(t *testing.T) {
-	a := store.Profile{ID: "a", Name: "PVE-A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{User: "u", TokenName: "t"}}
-	b := store.Profile{ID: "b", Name: "PVE A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{User: "u", TokenName: "t"}}
+	a := store.Profile{ID: "a", Name: "PVE-A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{VerifySSL: true, User: "u", TokenName: "t"}}
+	b := store.Profile{ID: "b", Name: "PVE A", SourceType: "proxmox", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{VerifySSL: true, User: "u", TokenName: "t"}}
 	n := store.Profile{ID: "n", Name: "Scan", SourceType: "netscan", ShareRoles: []string{"Ops"}}
 	_, _, warn := Export([]store.Profile{a, b, n}, Defaults{})
 	all := strings.Join(warn, "\n")
 	if !strings.Contains(all, "SYNC_PVE_A_TOKEN") || !strings.Contains(all, "Scan") || len(warn) != 2 {
 		t.Fatalf("warnings: %v", warn)
+	}
+}
+
+func TestExportWarnsWithoutCertCheck(t *testing.T) {
+	p := store.Profile{ID: "a", Name: "VC", SourceType: "vmware", ShareRoles: []string{"Ops"}, Source: store.SourceConfig{Host: "vc"}}
+	_, _, warn := Export([]store.Profile{p}, Defaults{})
+	if len(warn) != 1 || !strings.Contains(warn[0], "Zertifikat") {
+		t.Fatalf("warnings: %v", warn)
+	}
+	p.Source.VerifySSL = true
+	if _, _, warn := Export([]store.Profile{p}, Defaults{}); len(warn) != 0 {
+		t.Fatalf("unexpected: %v", warn)
+	}
+	p.Source.VerifySSL = false
+	p.SourceType = "csv"
+	if _, _, warn := Export([]store.Profile{p}, Defaults{}); strings.Contains(strings.Join(warn, ""), "Zertifikat") {
+		t.Fatalf("csv must not warn: %v", warn)
 	}
 }
