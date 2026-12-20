@@ -16,7 +16,28 @@ Planen Sie etwa 60–90 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das 
 
 ### 0.1 Testprogramm besorgen
 
-**Der Explorer (Windows-Programm) – aus dem Entwicklungsstand bauen**
+Für alle drei Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fertigen Dateien haben, sparen Sie mit A die Installation der Bauwerkzeuge. Mit B können Sie das Programm selbst bauen.
+
+**A: fertige Test-EXE**
+
+Die Dateien zum Stand `21a9b94` liegen auf der Klaus-VM unter
+`/srv/klaus/projects/termix-explorer-testbuilds/2.13-21a9b94/`
+(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-21a9b94/`).
+
+1. Übertragen Sie `TermixExplorer.exe` und `SHA256SUMS.txt` in einen eigenen Ordner auf dem Windows-PC.
+2. Öffnen Sie dort PowerShell und geben Sie ein:
+
+   ```powershell
+   Get-FileHash .\TermixExplorer.exe -Algorithm SHA256
+   Get-Content .\SHA256SUMS.txt
+   ```
+
+3. Vergleichen Sie den Wert unter „Hash“ mit der Zeile für `TermixExplorer.exe`. Groß- und Kleinschreibung spielen keine Rolle. Bei einer Abweichung die Datei nicht starten.
+4. Starten Sie die geprüfte Datei per Doppelklick. Die Testversion ist unsigniert. Falls SmartScreen warnt, wählen Sie „Weitere Informationen“ und „Trotzdem ausführen“, sofern Sie der Quelle vertrauen.
+
+- [ ] Der Explorer öffnet sich.
+
+**B: Explorer selbst bauen**
 
 Voraussetzungen auf dem Windows-PC (einmalig): [Go](https://go.dev/dl/) 1.26 oder neuer, [Node.js](https://nodejs.org/) (aktuelle LTS-Version), Git und Wails. Wails installieren Sie in einer PowerShell mit:
 
@@ -39,9 +60,22 @@ Hinweise:
 - Ist der Ordner schon vorhanden, reicht `git fetch` und `git checkout klaus/entwicklung`, danach `git pull` und der Bau-Befehl.
 - Gibt es den Zweig `klaus/entwicklung` im Repo noch nicht (er muss zuvor von Klaus bzw. dem Projektleiter hochgeladen werden), melden Sie das bitte, statt eine Alternative zu raten.
 - Der Befehl `wails doctor` zeigt, falls etwas fehlt (z. B. WebView2 – ist unter Windows 10/11 normalerweise vorhanden).
-- Ihre bestehende Installation wird dadurch nicht verändert. Die Testversion zeigt trotzdem die offizielle Versionsnummer; das ist gewollt. Bitte **keine** Update-Abfrage („Neue Version verfügbar“) bestätigen.
 
-**Der Sync-Container (nur für Teil B) – aus demselben Stand bauen**
+**Für beide Varianten gilt:** Ihre bestehende Installation wird dadurch nicht verändert. Die Testversion zeigt trotzdem die offizielle Versionsnummer; das ist gewollt. Bitte **keine** Update-Abfrage („Neue Version verfügbar“) bestätigen.
+
+#### Sync-Container (nur für Teil B der Abnahme)
+
+**A: fertiges Paket laden**
+
+Übertragen Sie aus demselben Ordner auf der Klaus-VM `termix-sync-test.tar.gz` und `SHA256SUMS.txt` auf den Docker-Rechner, der Termix erreicht. Prüfen Sie dort im Zielordner die Prüfsumme und laden Sie das Paket bei Übereinstimmung:
+
+```bash
+grep '  termix-sync-test.tar.gz$' SHA256SUMS.txt | sha256sum -c - && docker load < termix-sync-test.tar.gz
+```
+
+- [ ] Docker meldet das geladene Image `termix-sync-test:latest`.
+
+**B: Sync-Container selbst bauen**
 
 Auf dem Server, auf dem Termix läuft (oder einem Rechner mit Docker, der Termix erreicht):
 
