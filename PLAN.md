@@ -33,11 +33,11 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 ## Anmeldeprofile
 - [x] [erledigt] Umsetzung: Anmeldeprofile (Tier 0–3), Abschnitt „Anmeldung“ im Host-Dialog, Layout-Fix – a7b0d7c (Todo #1807); Nachbesserung: am Host gespeicherte Passwörter aller Protokolle werden entfernt, „Keine“ löscht das Passwort – 5ea377b
 - [x] [erledigt] Sicherheitsprüfung der Anmeldeprofile (#1820) samt Nacharbeiten zur Rückfrage (#1834, 2cbb4e3) und zu gemerkten Host-Passwörtern (#1836, e52f878)
-- [ ] [wartet] Test auf echtem Windows-PC (Todo #1818)
+- [x] [erledigt] Test auf echtem Windows-PC bestanden, Rückmeldung „Passt“ (Todo #1818); Bitwarden nicht einzeln bestätigt
 
 ## Meilenstein 3: Statusseite und Geräte mit Web-Oberfläche
 
-Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus – Anmeldeprofile (#1818), Statusseite unter Windows (#1866) und Erreichbarkeit von Geräten mit Web-Oberfläche (#1878).
+Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus – Anlegen von Hosts und Ordnern (#2102), Statusseite unter Windows (#1866) und Erreichbarkeit von Geräten mit Web-Oberfläche (#1878). Die Anmeldeprofile (#1818) sind bestanden.
 
 Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den internen Git-Server hochgeladen werden, sonst holt die Test-Anleitung am Windows-PC nichts. Das kann nur der User (Todo #1979, Branch `klaus/entwicklung`, kein Merge nach `main` nötig).
 
@@ -53,11 +53,13 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 ## Hosts und Ordner im Explorer anlegen (vor dem weiteren Testen von 2.13)
 - [x] [erledigt] Knöpfe „Neuer Host“ und „Neuer Ordner“, Ordner-Kontextmenü „Neuer Host hier…“ / „Unterordner anlegen…“; Anlegen über die Termix-Wege für Hosts und (leere) Ordner – b71ccc2 (Todo #2100)
 - [x] [erledigt] Test-EXE `testbuilds/2.13-b71ccc2`, Abnahme-Anleitung Teil D
-- [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung)
+- [x] [erledigt] Frisches, geprüftes Testprogramm mit allen Korrekturen: `testbuilds/2.13-6997063` samt neuem Sync-Paket (Todo #2113)
+- [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung, Todo #2102)
+- [ ] [wartet] Entscheidung des Users: Unterordner mit „ / “ wie Termix trennen? (Frage #2110, Umsetzung #2103). Bei „Ja“ muss das Testprogramm neu gebaut werden.
 
 ## Nach 2.13
 
-- [wartet] Entscheidung des Users: Woran sollen die Agenten arbeiten, solange die Tests am Windows-PC ausstehen? (Todo #1912). Vorschläge des Ideengebers:
+- [x] [erledigt] Entscheidung des Users (Frage #1912): „Erst einmal nichts Neues, bis 2.13 draußen ist“. Vorschläge des Ideengebers, zurückgestellt:
   - Vorab-Prüfungen vor einer Veröffentlichung mit einem Befehl ausführen
   - Versionsnummer und Update-Adressen vor dem Release automatisch gegenprüfen
   - Anmeldeprofile ohne Passwörter an Kollegen weitergeben

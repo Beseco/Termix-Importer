@@ -1,13 +1,13 @@
 # Windows-Abnahme für Version 2.13 – alles in einem Durchgang
 
-Diese Anleitung fasst vier Prüfungen zusammen, die nur an einem echten Windows-PC gehen:
+Diese Anleitung fasst vier Prüfungen zusammen, die nur an einem echten Windows-PC gehen. **Teil A ist bereits bestanden** (#1818, Rückmeldung „Passt“); offen sind B, C und D:
 
 | Teil | Thema | Ursprüngliches Todo |
 |---|---|---|
 | A | Anmeldeprofile („Tier 3“, „Tier 0“) | #1818 |
 | B | Karte „Letzter Server-Sync“ | #1866 |
 | C | Erreichbarkeit von Web-Geräten (Drucker, Switch, NAS) | #1878 |
-| D | Neuer Host und neuer Ordner direkt im Explorer | #2100 |
+| D | Neuer Host und neuer Ordner direkt im Explorer | #2102 |
 
 Planen Sie etwa 70–100 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das Kästchen abhaken oder notieren, was anders aussah. Gefundene Abweichungen bitte **nicht** selbst beheben, nur melden (siehe ganz unten).
 
@@ -21,11 +21,11 @@ Für alle Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fert
 
 **A: fertige Test-EXE**
 
-Die Dateien zum Stand `b71ccc2` (mit „Neuer Host“/„Neuer Ordner“) liegen auf der Klaus-VM unter
-`/srv/klaus/projects/termix-explorer-testbuilds/2.13-b71ccc2/`
-(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-b71ccc2/`).
-Der ältere Ordner `2.13-21a9b94` enthält Teil D noch nicht; bitte den neuen nehmen.
-Das Sync-Paket darin ist unverändert aus `2.13-21a9b94` übernommen.
+Die Dateien zum Stand `6997063` (mit allen Korrekturen beim Anlegen und Bearbeiten von Hosts) liegen auf der Klaus-VM unter
+`/srv/klaus/projects/termix-explorer-testbuilds/2.13-6997063/`
+(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-6997063/`).
+Die älteren Ordner `2.13-21a9b94` und `2.13-b71ccc2` bitte nicht mehr verwenden: Ihnen fehlen Korrekturen.
+Das Sync-Paket (`termix-sync-test.tar.gz`) in diesem Ordner ist aus dem aktuellen Stand neu gebaut; ein altes Image bitte ersetzen.
 
 1. Übertragen Sie `TermixExplorer.exe` und `SHA256SUMS.txt` in einen eigenen Ordner auf dem Windows-PC.
 2. Öffnen Sie dort PowerShell und geben Sie ein:
@@ -110,7 +110,9 @@ Sie brauchen einen **Test-Termix** (oder Ihr echtes Termix – dann Vorsicht, si
 
 ---
 
-## Teil A – Anmeldeprofile (#1818)
+## Teil A – Anmeldeprofile (#1818) – bestanden
+
+> Bereits bestanden: Rückmeldung „Passt“ (Todo #1818). Einzelschritte wie der Bitwarden-Agent wurden nicht einzeln gemeldet. Bei Zeitmangel kann Teil A entfallen.
 
 Ziel: Verbinden, „Passwort merken“ und (optional) Bitwarden-SSH-Agent funktionieren mit dem echten Termix.
 
@@ -245,7 +247,7 @@ Hinweis: Geprüft wird nur, ob die Verbindung zustande kommt – nicht, ob die S
 
 ---
 
-## Teil D – Neuer Host und neuer Ordner (#2100)
+## Teil D – Neuer Host und neuer Ordner (#2102)
 
 Ziel: Hosts und Ordner lassen sich direkt im Explorer anlegen und erscheinen danach auch in Termix.
 
@@ -284,6 +286,11 @@ Die Test-Einträge heißen alle „test-…“; am Ende löschen Sie sie wieder 
 - [ ] Unterordner angelegt
 - [ ] Host ohne Ordner angelegt
 
+**D5a. Host im Unterordner umbenennen**
+- Tun: Im Unterordner `unter` einen Host anlegen (oder `test-host-1` dorthin verschieben), dann bearbeiten und nur den Namen ändern (z. B. `test-host-1b`), „Speichern“.
+- Sehen: Der Host bleibt im Unterordner und springt nicht in einen anderen Ordner.
+- [ ] Host nach dem Umbenennen noch im Unterordner
+
 **D6. Pflichtfelder**
 - Tun: „Neuer Host“, nur einen Namen eingeben, Adresse leer lassen, „Anlegen“.
 - Sehen: Rote Meldung „Name, Adresse und Port sind Pflichtfelder“; es entsteht kein Host.
@@ -299,7 +306,7 @@ Die Test-Einträge heißen alle „test-…“; am Ende löschen Sie sie wieder 
 
 Bitte als Antwort in Klaus (oder in den jeweiligen Todos):
 
-1. **Todo-Nummer** je Teil: #1818 (A), #1866 (B), #1878 (C), #2100 (D) – jeweils „ok“ oder „Abweichung“.
+1. **Todo-Nummer** je Teil: #1818 (A), #1866 (B), #1878 (C), #2102 (D) – jeweils „ok“ oder „Abweichung“.
 2. Bei Abweichung: **Schritt** (z. B. „B4“), **was Sie gesehen haben** statt des Erwarteten, **Gerät/Host** (Name, Art, z. B. „Drucker HP, Web, HTTPS“) und der **angezeigte Hinweistext**.
 3. **Bildschirmfoto** (Windows-Taste + Umschalt + S) bei jeder Abweichung und je eines von B3 (grüne Karte) und B4 (rote Karte). Achten Sie darauf, dass keine Passwörter im Bild sind.
 4. Was Sie **nicht getestet** haben (z. B. A5, A8) mit kurzem Grund.
