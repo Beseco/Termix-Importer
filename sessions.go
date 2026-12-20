@@ -321,11 +321,12 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 		return err
 	}
 	err = a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
-		func() { runtime.EventsEmit(a.ctx, "rdp:attached", sid) },
+		func() {
+			// remember only once the session really came up, not when the helper starts
+			a.rememberer(h, termix.RDP, typed, remember)()
+			runtime.EventsEmit(a.ctx, "rdp:attached", sid)
+		},
 		func(msg string) { runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg) })
-	if err == nil {
-		a.rememberer(h, termix.RDP, typed, remember)()
-	}
 	return err
 }
 

@@ -110,6 +110,10 @@ export function SaveLoginProfiles(arg1:Array<logins.Profile>):Promise<Array<logi
 
 export function SaveHost(arg1:termix.Host,arg2:termix.AuthEdit):Promise<void>;
 
+export function CountRememberedHostPasswords():Promise<number>;
+
+export function ForgetRememberedHostPasswords():Promise<number>;
+
 export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;

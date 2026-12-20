@@ -32,6 +32,9 @@ func (a *App) GetLoginProfiles() ([]logins.Profile, error) {
 func (a *App) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error) {
 	saved, err := a.store.SaveLoginProfiles(list)
 	if err != nil {
+		if saved != nil { // saved, but an old password could not be deleted
+			return nil, errors.New("Die Profile sind gespeichert, aber: " + err.Error())
+		}
 		return nil, err
 	}
 	return logins.WithSecretFlags(saved, a.store.Secrets), nil
@@ -177,17 +180,29 @@ func (a *App) rememberer(h termix.Host, proto, password string, remember bool) f
 			_ = logins.Remember(list, name, password, a.store.Secrets) // refused when not allowed
 			return
 		}
-		_ = a.store.Secrets.Set(logins.HostSecretKey(h.ID, proto), password)
+		st, _ := a.store.Settings()
+		_ = a.hostVault().Remember(st.TermixURL, h.ID, proto, h.IP, h.Port, password)
 	}
 }
+
+// hostVault: passwords remembered for hosts without profile (bound to server and address).
+func (a *App) hostVault() *logins.HostVault {
+	return &logins.HostVault{Path: filepath.Join(a.store.Dir, "host_passwords.json"), Sec: a.store.Secrets}
+}
+
+// CountRememberedHostPasswords: how many host passwords are remembered without profile.
+func (a *App) CountRememberedHostPasswords() int { return a.hostVault().Count() }
+
+// ForgetRememberedHostPasswords removes all passwords remembered without profile.
+func (a *App) ForgetRememberedHostPasswords() (int, error) { return a.hostVault().ForgetAll() }
 
 // rememberedHostPassword is a password remembered for a host without profile.
 func (a *App) rememberedHostPassword(h termix.Host, proto string) string {
 	if logins.FromTags(h.Tags) != "" {
 		return ""
 	}
-	pw, _ := a.store.Secrets.Get(logins.HostSecretKey(h.ID, proto))
-	return pw
+	st, _ := a.store.Settings()
+	return a.hostVault().Get(st.TermixURL, h.ID, proto, h.IP, h.Port)
 }
 
 // profileHint names the profile in messages for jump hosts.

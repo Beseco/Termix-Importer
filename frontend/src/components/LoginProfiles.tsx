@@ -46,6 +46,18 @@ export default function LoginProfiles() {
     const [saved, setSaved] = useState('')
     const [busy, setBusy] = useState(false)
     const [pw, setPw] = useState<Record<string, string>>({})
+    const [hostPw, setHostPw] = useState(0)
+    useEffect(() => { App.CountRememberedHostPasswords().then(setHostPw).catch(() => setHostPw(0)) }, [])
+    const forgetHostPw = async () => {
+        try {
+            const n = await App.ForgetRememberedHostPasswords()
+            setHostPw(await App.CountRememberedHostPasswords())
+            notify('success', 'Gemerkte Host-Passwörter entfernt', `${n} Passwort(e)`)
+        } catch (e) {
+            notify('error', 'Nicht alle gemerkten Passwörter entfernt', errMsg(e))
+            setHostPw(await App.CountRememberedHostPasswords().catch(() => 0))
+        }
+    }
 
     const apply = (l: logins.Profile[]) => {
         setList(l)
@@ -153,6 +165,15 @@ export default function LoginProfiles() {
                 <Button icon={<Add20Regular/>} onClick={() => setList(l => [...(l ?? []), empty(suggest)])}>Profil hinzufügen</Button>
                 <Button appearance="primary" icon={busy ? <Spinner size="tiny"/> : <Save20Regular/>} disabled={!dirty || busy}
                         onClick={save}>Profile speichern</Button>
+            </div>
+            <div className={s.card}>
+                <div className={s.head}><strong className={s.grow}>Gemerkte Host-Passwörter (ohne Profil)</strong>
+                    <Badge appearance="tint">{hostPw} gemerkt</Badge></div>
+                <Caption1 className={s.dim}>
+                    „Passwort merken“ bei einem Host ohne Anmeldeprofil gilt nur für genau diesen Termix-Server mit dieser Adresse und diesem Port.
+                    Ändert sich eine davon, wird das Passwort nicht mehr verwendet.
+                </Caption1>
+                <div><Button disabled={hostPw === 0} icon={<Delete20Regular/>} onClick={forgetHostPw}>Gemerkte Host-Passwörter entfernen</Button></div>
             </div>
         </div>
     )

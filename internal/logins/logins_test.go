@@ -81,7 +81,7 @@ func TestSavingForbidden(t *testing.T) {
 		t.Fatalf("Remember „jedes Mal fragen“: %v", err)
 	}
 	// Saving the list removes what is no longer allowed.
-	Cleanup(nil, profiles(), sec)
+	_ = Cleanup(nil, profiles(), sec)
 	if len(sec.Data) != 0 {
 		t.Fatalf("Secret-Store nach Cleanup nicht leer: %v", sec.Data)
 	}
@@ -89,7 +89,7 @@ func TestSavingForbidden(t *testing.T) {
 		t.Fatalf("Tier 3 merken: %v %v", err, sec.Data)
 	}
 	// Removing a profile removes its password.
-	Cleanup(profiles(), profiles()[1:], sec)
+	_ = Cleanup(profiles(), profiles()[1:], sec)
 	if len(sec.Data) != 0 {
 		t.Fatalf("Passwort eines gelöschten Profils blieb: %v", sec.Data)
 	}

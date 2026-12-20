@@ -206,17 +206,25 @@ func Remember(list []Profile, name, password string, sec secrets.Store) error {
 
 // Cleanup deletes saved passwords that are no longer allowed: of profiles
 // that forbid saving and of profiles removed from the list (old names).
-func Cleanup(old, now []Profile, sec secrets.Store) {
+// A failed delete is reported (the first error), the rest is still tried.
+func Cleanup(old, now []Profile, sec secrets.Store) error {
+	var first error
+	del := func(name string) {
+		if err := sec.Delete(SecretKey(name)); err != nil && first == nil {
+			first = errors.New("Gespeichertes Passwort von „" + name + "“ ließ sich nicht aus dem Windows-Speicher löschen: " + err.Error())
+		}
+	}
 	for _, p := range now {
 		if !p.CanSave() {
-			_ = sec.Delete(SecretKey(p.Name))
+			del(p.Name)
 		}
 	}
 	for _, p := range old {
 		if _, ok := Find(now, p.Name); !ok {
-			_ = sec.Delete(SecretKey(p.Name))
+			del(p.Name)
 		}
 	}
+	return first
 }
 
 // WithSecretFlags fills HasSecret for the UI (the passwords themselves stay out).

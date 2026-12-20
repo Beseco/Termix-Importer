@@ -256,7 +256,13 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	if err != nil {
 		return err
 	}
-	return c.UpdateHost(h.ID, payload)
+	if err := c.UpdateHost(h.ID, payload); err != nil {
+		return err
+	}
+	if logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
+		_ = a.hostVault().ForgetHost(h.ID)
+	}
+	return nil
 }
 
 // MoveHosts puts hosts into a folder ("" = no folder).
@@ -303,6 +309,9 @@ func (a *App) DeleteHosts(ids []int) (int, error) {
 			continue
 		}
 		n++
+		if err := a.hostVault().ForgetHost(id); err != nil && first == nil {
+			first = errors.New("Host gelöscht, aber ein gemerktes Passwort blieb im Windows-Speicher: " + err.Error())
+		}
 	}
 	return n, first
 }

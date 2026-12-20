@@ -419,6 +419,8 @@ func (s *Store) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, erro
 	if err := s.writeJSON("logins.json", list); err != nil {
 		return nil, err
 	}
-	logins.Cleanup(old, list, s.Secrets)
+	if err := logins.Cleanup(old, list, s.Secrets); err != nil {
+		return list, err
+	}
 	return list, nil
 }

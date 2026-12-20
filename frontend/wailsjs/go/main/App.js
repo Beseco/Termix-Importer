@@ -206,6 +206,14 @@ export function SaveHost(arg1, arg2) {
   return window['go']['main']['App']['SaveHost'](arg1, arg2);
 }
 
+export function CountRememberedHostPasswords() {
+  return window['go']['main']['App']['CountRememberedHostPasswords']();
+}
+
+export function ForgetRememberedHostPasswords() {
+  return window['go']['main']['App']['ForgetRememberedHostPasswords']();
+}
+
 export function SetLoginPassword(arg1, arg2) {
   return window['go']['main']['App']['SetLoginPassword'](arg1, arg2);
 }
