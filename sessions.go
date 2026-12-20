@@ -130,7 +130,7 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 		if err != nil {
 			return nil, errors.New("Sprunghost (ID " + strconv.Itoa(id) + ") nicht gefunden — Liste aktualisieren")
 		}
-		jh := termix.Host{ID: j.ID, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
+		jh := termix.Host{ID: j.ID, Name: j.Name, IP: j.IP, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
 			OverrideCredentialUsername: j.OverrideCredentialUsername, ConnectionType: termix.SSH, Raw: j.Raw, Tags: j.Tags}
 		lg := a.login(jh)
 		port := j.Port

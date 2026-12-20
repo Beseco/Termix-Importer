@@ -82,3 +82,11 @@ So geht's:
 Prüfen in PowerShell: `ssh-add -L` listet die Schlüssel aus Bitwarden.
 
 Hinweis: Mit Schlüsseln geht nur SSH. Für Remote Desktop fragt der Explorer bei einem Agent-Profil das Passwort ab.
+
+## Sicherheit: Rückfrage vor dem ersten Senden
+
+Welches Profil ein Host nutzt, steht als Tag `anmeldung:<Name>` in Termix – für alle sichtbar und für jeden änderbar, der den Host dort bearbeiten darf. Auch die Adresse des Hosts lässt sich dort ändern. Damit niemand dein gespeichertes Passwort auf einen fremden Rechner umleiten kann, fragt der Explorer **einmal je Host, Adresse und Profil** nach, bevor er ein **gespeichertes** Passwort schickt („Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden?“). Deine Zustimmung wird nur auf diesem Rechner gemerkt (nur als Prüfsumme, ohne Passwort). Ändert sich die Adresse, fragt er erneut. Bei „Nein“ gibst du das Passwort selbst ein.
+
+Das gilt für SSH, Dateibrowser, Remote Desktop und Sprung-Hosts. Selbst eingetippte Passwörter und SSH-Agent sind davon nicht betroffen.
+
+Empfehlung: Passwörter hoher Stufen (Tier 0/1) gar nicht speichern („Speichern verboten“) oder den SSH-Agent nutzen. Prüfe die Adresse in der Rückfrage, bevor du mit „Ja“ bestätigst.

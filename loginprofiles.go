@@ -1,7 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
@@ -85,6 +92,11 @@ func (a *App) profileLogin(h termix.Host) (termix.Login, logins.Resolved, bool) 
 		return termix.Login{}, logins.Resolved{}, false
 	}
 	r := a.resolveProfile(name, true)
+	if r.Password != "" && !a.profileTrusted(h, name) {
+		// Not confirmed for this address: never send the saved password unasked.
+		r.Password = ""
+		r.Hint = "Das gespeicherte Passwort des Profils „" + name + "“ wurde für diesen Host (" + h.IP + ") nicht freigegeben – bitte Passwort eingeben."
+	}
 	user := r.User
 	if user == "" {
 		if h.ConnectionType == termix.RDP {
@@ -94,6 +106,51 @@ func (a *App) profileLogin(h termix.Host) (termix.Login, logins.Resolved, bool) 
 		}
 	}
 	return termix.Login{User: user, Domain: r.Domain, Password: r.Password, Source: "profile"}, r, true
+}
+
+// Confirmations of saved profile passwords, see logins.Trust. Refusals are only
+// remembered briefly so one connect attempt does not ask several times.
+var (
+	trustDenyMu sync.Mutex
+	trustDeny   = map[string]time.Time{}
+	// askTrust asks the user; replaced in tests.
+	askTrust = func(ctx context.Context, msg string) bool {
+		res, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type: runtime.QuestionDialog, Title: "Gespeichertes Passwort senden?", Message: msg,
+			Buttons: []string{"Ja, verwenden", "Nein"}, DefaultButton: "Nein", CancelButton: "Nein",
+		})
+		return err == nil && res == "Ja, verwenden"
+	}
+)
+
+// profileTrusted: may the saved password of profile name go to this host's
+// address? Asks once per (Termix server, host, address, profile) and remembers a yes.
+func (a *App) profileTrusted(h termix.Host, name string) bool {
+	s, _ := a.store.Settings()
+	trust := logins.NewTrust(filepath.Join(a.store.Dir, "profile_trust.json"))
+	key := logins.TrustKey(s.TermixURL, h.ID, h.IP, name)
+	if trust.Allowed(key) {
+		return true
+	}
+	trustDenyMu.Lock()
+	until, denied := trustDeny[key]
+	trustDenyMu.Unlock()
+	if denied && time.Now().Before(until) {
+		return false
+	}
+	label := firstNonEmpty(h.Name, "Host "+strconv.Itoa(h.ID))
+	msg := "Das Anmeldeprofil „" + name + "“ ist am Host „" + label + "“ (Adresse " + h.IP + ") eingetragen. " +
+		"Dieser Eintrag in Termix kann auch von anderen geändert worden sein.\n\n" +
+		"Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden? " +
+		"Die Frage kommt erneut, wenn sich die Adresse ändert."
+	if a.ctx == nil || !askTrust(a.ctx, msg) {
+		trustDenyMu.Lock()
+		trustDeny[key] = time.Now().Add(20 * time.Second)
+		trustDenyMu.Unlock()
+		return false
+	}
+	_ = trust.Allow(key)
+	return true
 }
 
 // needsPassword: connecting with this profile needs a password that is not there.
