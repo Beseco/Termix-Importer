@@ -114,3 +114,18 @@ func TestParseStatusBroken(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusHostNeedsMarks(t *testing.T) {
+	real := termix.Host{Name: "x", IP: "10.0.0.5", Port: 22, Username: "root", Tags: []string{StatusTag}}
+	if IsStatusHost(real) {
+		t.Fatal("echter Host mit Tag darf kein Statushost sein")
+	}
+	st := termix.Host{IP: "127.0.0.1", Port: 1, Username: "termix-sync-status", Tags: []string{StatusTag}}
+	if !IsStatusHost(st) {
+		t.Fatal("Statushost nicht erkannt")
+	}
+	st.Tags = nil
+	if IsStatusHost(st) {
+		t.Fatal("ohne Tag kein Statushost")
+	}
+}

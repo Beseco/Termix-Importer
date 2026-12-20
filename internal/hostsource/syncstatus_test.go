@@ -20,11 +20,12 @@ func statusNotes(t time.Time, failed int) string {
 func TestExtractSyncStatus(t *testing.T) {
 	s := Snapshot{Hosts: []termix.Host{
 		{ID: 1, Name: "a"},
-		{ID: 2, Name: "irgendwie anders", Tags: []string{serversync.StatusTag}, Notes: "N"},
+		{ID: 2, Name: "irgendwie anders", IP: "127.0.0.1", Port: 1, Username: "termix-sync-status", Tags: []string{serversync.StatusTag}, Notes: "N"},
 		{ID: 3, Name: "b", Tags: []string{"x"}},
+		{ID: 4, Name: "echter Host", IP: "10.0.0.5", Port: 22, Username: "root", Tags: []string{serversync.StatusTag}, Notes: "Meine Notizen"},
 	}}
 	extractSyncStatus(&s)
-	if len(s.Hosts) != 2 || s.Hosts[0].ID != 1 || s.Hosts[1].ID != 3 || s.SyncStatus != "N" {
+	if len(s.Hosts) != 3 || s.Hosts[0].ID != 1 || s.Hosts[1].ID != 3 || s.Hosts[2].ID != 4 || s.SyncStatus != "N" {
 		t.Fatalf("%+v", s)
 	}
 	none := Snapshot{Hosts: []termix.Host{{ID: 1}}}
@@ -35,7 +36,7 @@ func TestExtractSyncStatus(t *testing.T) {
 }
 
 func TestFromTermixHidesStatusHost(t *testing.T) {
-	r := &fakeRemote{hosts: []termix.Host{{ID: 1, Name: "a"}, {ID: 2, Name: "st", Tags: []string{serversync.StatusTag}, Notes: "N"}}}
+	r := &fakeRemote{hosts: []termix.Host{{ID: 1, Name: "a"}, {ID: 2, Name: "st", IP: "127.0.0.1", Port: 1, Username: "termix-sync-status", Tags: []string{serversync.StatusTag}, Notes: "N"}}}
 	dir := t.TempDir()
 	res, err := Load(Config{Source: ModeTermix, CacheDir: dir, Remote: r})
 	if err != nil || len(res.Hosts) != 1 || res.SyncStatus != "N" {
@@ -75,5 +76,23 @@ func TestBuildSyncStatus(t *testing.T) {
 	i = BuildSyncStatus(statusNotes(saved.Add(-time.Hour), 0), saved, now)
 	if i.State != SyncOK || !strings.HasPrefix(i.SavedAt, "2026-12-18") {
 		t.Fatalf("%+v", i)
+	}
+}
+
+func TestBuildSyncStatusLimits(t *testing.T) {
+	now := time.Now()
+	head := `{"kind":"termix-sync-status","version":1,"time":"` + now.Format(time.RFC3339) + `","results":[`
+	huge := head + `{"name":"` + strings.Repeat("a", 70000) + `"}]}`
+	if i := BuildSyncStatus(huge, time.Time{}, now); i.State != SyncBroken {
+		t.Fatalf("zu große Zeile: %+v", i)
+	}
+	many := head + strings.Repeat(`{"name":"x"},`, 150) + `{"name":"y"}]}`
+	if i := BuildSyncStatus(many, time.Time{}, now); i.State != SyncBroken {
+		t.Fatalf("zu viele Ergebnisse: %+v", i)
+	}
+	long := head + `{"name":"` + strings.Repeat("n", 1000) + `","error":"` + strings.Repeat("e", 1000) + `"}]}`
+	i := BuildSyncStatus(long, time.Time{}, now)
+	if i.State != SyncOK || len([]rune(i.Results[0].Name)) > 301 || len([]rune(i.Results[0].Error)) > 301 {
+		t.Fatalf("Texte nicht gekürzt: %d", len(i.Results[0].Name))
 	}
 }

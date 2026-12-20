@@ -20,6 +20,8 @@ const (
 	statusPort     = 1
 	statusUser     = "termix-sync-status"
 	maxErrorLength = 300
+	maxStatusLine  = 64 * 1024 // bytes of the JSON status line
+	maxResults     = 100
 )
 
 // Status is the machine-readable status line (first line of the host's notes).
@@ -44,8 +46,13 @@ type StatusProfile struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// IsStatusHost reports whether h is the status placeholder.
+// IsStatusHost reports whether h is the status placeholder: the tag alone is
+// not enough, the marks written by WriteStatus must match too. So nobody can
+// hide or overwrite a real host by tagging it.
 func IsStatusHost(h termix.Host) bool {
+	if h.IP != statusIP || h.Port != statusPort || h.Username != statusUser {
+		return false
+	}
 	for _, t := range h.Tags {
 		if strings.EqualFold(t, StatusTag) {
 			return true
@@ -58,13 +65,31 @@ func IsStatusHost(h termix.Host) bool {
 func ParseStatus(notes string) (Status, error) {
 	var s Status
 	line, _, _ := strings.Cut(notes, "\n")
+	if len(line) > maxStatusLine {
+		return s, fmt.Errorf("Statuszeile zu groß")
+	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &s); err != nil {
 		return s, fmt.Errorf("Statuszeile unlesbar: %w", err)
 	}
 	if s.Kind != "termix-sync-status" {
 		return s, fmt.Errorf("keine Statuszeile des Sync")
 	}
+	if len(s.Results) > maxResults {
+		return s, fmt.Errorf("Statuszeile enthält zu viele Ergebnisse")
+	}
+	for i := range s.Results {
+		s.Results[i].Name = clip(s.Results[i].Name)
+		s.Results[i].Source = clip(s.Results[i].Source)
+		s.Results[i].Error = clip(s.Results[i].Error)
+	}
 	return s, nil
+}
+
+func clip(v string) string {
+	if r := []rune(v); len(r) > maxErrorLength {
+		return string(r[:maxErrorLength]) + "…"
+	}
+	return v
 }
 
 var credsInURL = regexp.MustCompile(`://[^/\s@]*@`)
