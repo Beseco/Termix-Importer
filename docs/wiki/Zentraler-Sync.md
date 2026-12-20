@@ -140,9 +140,12 @@ Vor dieser Zeile steht je Profil eine Zeile `<Profilname>: verbinde mit <Host> (
 
 ## Statuseintrag in Termix
 
-Nach jedem Lauf schreibt der Sync eine kurze Statuszeile in einen eigenen Host in Termix: Name „Termix-Sync Status“, Tag `termix-sync:status`, Adresse `127.0.0.1`, keine Zugangsdaten. Der Host wird beim ersten Lauf angelegt und danach nur noch aktualisiert (gesucht wird über den Tag, es gibt immer nur einen). In der Notiz steht in der ersten Zeile ein JSON mit Zeitpunkt, Anzahl Profile, Fehlern je Profil und den Zahlen (neu/geändert/unverändert/markiert), darunter derselbe Stand als Text. Fehlertexte sind bereinigt (keine Passwörter, keine Zugangsdaten in Adressen, gekürzt). Der Explorer kann diesen Eintrag später anzeigen; so braucht der Container keinen offenen Port.
+Nach jedem Lauf schreibt der Sync eine kurze Statuszeile in einen eigenen Host in Termix: Name „Termix-Sync Status“, Tag `termix-sync:status`, Adresse `127.0.0.1`, Port `1`, Benutzer `termix-sync-status`, keine Zugangsdaten. Der Host wird beim ersten Lauf angelegt und danach nur noch aktualisiert (gesucht wird über den Tag und die festen Kennzeichen, es gibt immer nur einen). In der Notiz steht in der ersten Zeile ein JSON mit Zeitpunkt, Anzahl Profile, Fehlern je Profil und den Zahlen (neu/geändert/unverändert/markiert), darunter derselbe Stand als Text. Fehlertexte sind bereinigt (keine Passwörter, keine Zugangsdaten in Adressen, gekürzt). Der Explorer kann diesen Eintrag später anzeigen; so braucht der Container keinen offenen Port.
 
 - Der normale Abgleich fasst diesen Host nie an (kein Zuordnen, kein Markieren als „nicht in Quelle“).
+- Als Statuseintrag gilt ein Host nur, wenn alle Kennzeichen zusammen passen: Tag `termix-sync:status`, Adresse `127.0.0.1`, Port `1` und Benutzer `termix-sync-status`. Nur der Tag reicht nicht.
+- Ein echtes Gerät mit dem Tag `termix-sync:status` bleibt sichtbar und wird vom Sync nicht überschrieben.
+- Adresse, Port, Benutzer oder Tag des Statuseintrags nicht von Hand ändern. Der Sync erkennt den Eintrag dann nicht mehr und legt einen neuen an; der alte bleibt stehen.
 - Den Eintrag bitte nicht löschen oder bearbeiten; er wird beim nächsten Lauf überschrieben (bei Löschen: neu angelegt).
 - Klappt das Schreiben nicht, steht eine Warnung im Log; Ergebnis und Exit-Code des Sync ändern sich dadurch nicht.
 - Abschalten mit `SYNC_STATUS=0`. Dann legt der Sync den Host nicht an und schreibt nichts hinein (ein vorhandener Eintrag bleibt unverändert stehen).

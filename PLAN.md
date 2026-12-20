@@ -45,4 +45,5 @@ Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus –
   2. [x] [erledigt] Status nach jedem Lauf in Termix ablegen (Host mit Tag `termix-sync:status`, `SYNC_STATUS=0` schaltet ab)
   3. [x] [erledigt] Anzeige im Explorer (Karte auf der Sync-Seite, Statushost aus der Hostliste gefiltert; wartet auf Test unter Windows)
   4. [x] [erledigt] Anleitung im Wiki „Zentraler Sync“ (Abschnitt „Statuseintrag in Termix“) und Hinweis im Entwurf „Was ist neu in 2.13“
+  5. [x] [erledigt] Korrektur: Statuseintrag wird nur mit allen festen Kennzeichen erkannt (Tag, 127.0.0.1, Port 1, Benutzer termix-sync-status); Anleitung und Entwurf ergänzt – 9d3a9ce (Todo #1901, Todo #1910)
 - [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.
