@@ -149,3 +149,25 @@ func TestCreatePayloadWithAuth(t *testing.T) {
 		t.Fatal("unbekannte Anmeldeart muss abgelehnt werden")
 	}
 }
+
+func TestProfileDropsProtocolPasswords(t *testing.T) {
+	h := Host{ID: 5, Name: "x", IP: "10.0.0.1", Port: 22, ConnectionType: SSH,
+		ProtocolAuth: map[string]ProtocolLogin{
+			"rdp": {AuthType: "direct", Username: "u", HasPassword: true},
+			"vnc": {AuthType: "direct", HasPassword: false},
+		}, Raw: map[string]any{}}
+	for _, mode := range []string{AuthProfile, AuthNone} {
+		p, err := h.UpdatePayloadWithAuth(AuthEdit{Mode: mode, Profile: "Tier 3"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pa, _ := p["protocolAuth"].(map[string]any)
+		if len(pa) != 1 || pa["rdp"].(map[string]any)["authType"] != "none" {
+			t.Errorf("%s: protocolAuth %v", mode, p["protocolAuth"])
+		}
+	}
+	p, _ := h.UpdatePayloadWithAuth(AuthEdit{Mode: AuthKeep})
+	if _, ok := p["protocolAuth"]; ok {
+		t.Error("ohne Änderung der Anmeldung darf protocolAuth nicht gesendet werden")
+	}
+}

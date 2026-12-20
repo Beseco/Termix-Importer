@@ -286,9 +286,11 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 		p["authType"] = "none"
 		p["credentialId"] = nil
 		p["password"] = ""
+		h.dropProtocolPasswords(p)
 	case AuthProfile:
 		p["authType"] = "none"
 		p["credentialId"] = nil
+		h.dropProtocolPasswords(p)
 		// Nothing secret may stay at the host: empty values overwrite, because
 		// Termix keeps everything that is absent from the payload.
 		for _, k := range profileClearKeys {
@@ -313,6 +315,26 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 		return nil, errors.New("Unbekannte Anmeldeart: " + a.Mode)
 	}
 	return p, nil
+}
+
+// dropProtocolPasswords removes the saved logins of RDP/VNC/Telnet that hold a
+// password. Termix (26.12) ignores an empty "rdpPassword" ("empty keeps the
+// saved one"), so the only way to remove it is to set that protocol's login to
+// authType "none" via protocolAuth, which also drops its saved user name. The
+// login profile supplies the user at connect time.
+func (h Host) dropProtocolPasswords(p map[string]any) {
+	var drop map[string]any
+	for proto, l := range h.ProtocolAuth {
+		if l.HasPassword {
+			if drop == nil {
+				drop = map[string]any{}
+			}
+			drop[proto] = map[string]any{"authType": "none"}
+		}
+	}
+	if drop != nil {
+		p["protocolAuth"] = drop
+	}
 }
 
 // CreatePayloadWithAuth is the object for POST /host/db/host (a new host),
