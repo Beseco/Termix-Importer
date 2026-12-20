@@ -282,6 +282,7 @@ export namespace main {
 	    mode: string;
 	    savedAt: string;
 	    notice: string;
+	    oldFolders: termix.FolderRename[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HostsResult(source);
@@ -295,6 +296,7 @@ export namespace main {
 	        this.mode = source["mode"];
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
+	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -703,6 +705,26 @@ export namespace store {
 
 export namespace termix {
 	
+	export class FolderRename {
+	    old: string;
+	    new: string;
+	    parent: string;
+	    reason: string;
+	    failed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderRename(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.old = source["old"];
+	        this.new = source["new"];
+	        this.parent = source["parent"];
+	        this.reason = source["reason"];
+	        this.failed = source["failed"];
+	    }
+	}
 	export class AuthEdit {
 	    mode: string;
 	    password: string;

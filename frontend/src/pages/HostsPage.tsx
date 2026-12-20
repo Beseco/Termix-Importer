@@ -81,8 +81,15 @@ import QuickOpen from '../components/QuickOpen'
 import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
+import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
+
+/** The tree shows folders of both notations ("A\B", "A / B") under one path. */
+const inFolder = (folder: string, path: string) => {
+    const f = joinFolder(folder)
+    return f === path || f.startsWith(path + FOLDER_SEP)
+}
 
 const useStyles = makeStyles({
     page: {display: 'flex', height: '100%', minHeight: 0},
@@ -216,6 +223,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     // Folders created on a Termix without folder records: shown until a reload.
     const [localFolders, setLocalFolders] = useState<string[]>([])
     const [dissolving, setDissolving] = useState<string | null>(null)
+    // Folders in the old notation ("A\B"): renamed only after asking once.
+    const [oldFolders, setOldFolders] = useState<termix.FolderRename[]>([])
     const [sharing, setSharing] = useState<number[] | null>(null)
     const [tiering, setTiering] = useState<number[] | null>(null)
     // View of this PC: tier ("" = all) and "only reachable from this PC" (stored in the settings).
@@ -235,6 +244,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             const r = await App.LoadHosts()
             setHosts(r.hosts ?? [])
             setFolders(r.folders ?? [])
+            setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
             setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
@@ -248,6 +258,16 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         load()
     }, [load, p.reloadToken])
+
+    // Termix knows folders only by their stored name. A path that exists only in
+    // the old notation ("A\B") is renamed folder by folder; if both notations
+    // exist, the old ones stay (Termix would merge them without asking).
+    const renameFolder = async (path: string, to: string) => {
+        const stored = [...new Set([...folders, ...hosts.map(h => h.folder)])].filter(f => inFolder(f, path))
+        const old = stored.filter(f => f.includes('\\')).sort()
+        if (!old.length || old.length < stored.length) return App.RenameFolder(path, to)
+        for (const f of old) await App.RenameFolder(f, to + joinFolder(f).slice(path.length))
+    }
 
     // Reachability: right after loading and every 30 s while the page is visible.
     // Only the newest request may set the status: after a view change an older,
@@ -358,7 +378,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     }
 
     const visible = useMemo(() => shownHosts.filter(h => {
-        if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + FOLDER_SEP)) return false
+        if (selFolder && !inFolder(h.folder, selFolder)) return false
         if (typeFilter !== 'all' && h.connectionType !== typeFilter) return false
         return matches(h, query)
     }), [shownHosts, selFolder, query, typeFilter])
@@ -947,7 +967,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             <HostEditor host={editing} folders={allFolders} onClose={() => setEditing(null)} onSaved={hostSaved}/>
 
             <PromptDialog open={newFolder !== null} title="Neuer Ordner" label="Name des Ordners"
-                          hint="Unterordner mit \ trennen, z. B. Server\Linux. Der Ordner wird in Termix angelegt und bleibt auch leer erhalten."
+                          hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird in Termix angelegt und bleibt auch leer erhalten."
                           initial={newFolder ?? ''} confirmLabel="Anlegen"
                           onConfirm={createFolder} onClose={() => setNewFolder(null)}/>
 
@@ -978,7 +998,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           initial={renaming ?? ''} confirmLabel="Umbenennen"
                           onConfirm={async v => {
                               try {
-                                  await App.RenameFolder(renaming ?? '', v)
+                                  await renameFolder(renaming ?? '', v)
                                   notify('success', 'Ordner umbenannt', `${renaming} → ${v}`)
                                   if (selFolder === renaming) setSelFolder(v)
                                   await load()
@@ -988,13 +1008,15 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           }}
                           onClose={() => setRenaming(null)}/>
 
+            <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+
             <ConfirmDialog open={!!dissolving} title="Ordner auflösen?" confirmLabel="Auflösen"
                            onConfirm={() => {
-                               const ids = hosts.filter(h => h.folder === dissolving).map(h => h.id)
+                               const ids = hosts.filter(h => joinFolder(h.folder) === dissolving).map(h => h.id)
                                return ids.length ? move(ids, parentFolder(dissolving ?? '')) : load()
                            }}
                            onClose={() => setDissolving(null)}>
-                Die {hosts.filter(h => h.folder === dissolving).length} Host(s) direkt in „{dissolving}“ werden
+                Die {hosts.filter(h => joinFolder(h.folder) === dissolving).length} Host(s) direkt in „{dissolving}“ werden
                 {parentFolder(dissolving ?? '') ? ` nach „${parentFolder(dissolving ?? '')}“` : ' aus dem Ordner'} verschoben.
                 Unterordner bleiben erhalten.
             </ConfirmDialog>

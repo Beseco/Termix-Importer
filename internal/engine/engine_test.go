@@ -447,3 +447,15 @@ func TestNormalizeFolderUsesTermixSeparator(t *testing.T) {
 		}
 	}
 }
+
+// A host whose folder still has the old notation is in the right folder: the
+// sync must not rename it behind the user's back, its credential rule applies.
+func TestOldFolderNotationIsNoMove(t *testing.T) {
+	p, s := profile(), settings()
+	p.CredByFolder["Server / Linux"] = "FolderCred"
+	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	it := findItem(t, BuildPlan([]sources.Device{dev("k1", "web-neu", "10.0.0.1", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s), "k1")
+	if it.Desired.Folder != `Server\Linux` || len(it.Changes) != 1 || it.Changes[0].Field != "name" || it.Credential != "FolderCred" {
+		t.Fatalf("%+v %+v %q", it.Desired, it.Changes, it.Credential)
+	}
+}

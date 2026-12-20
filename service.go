@@ -24,6 +24,9 @@ func previewSync(ctx context.Context, st *store.Store, p store.Profile, progress
 	if err != nil {
 		return engine.Plan{}, err
 	}
+	if p.CredByFolder, err = store.NormalizeCredFolders(p.CredByFolder); err != nil {
+		return engine.Plan{}, err
+	}
 	progress(fmt.Sprintf("Frage %s ab…", p.Name), 0, 0)
 	devs, err := sources.Discover(ctx, p.SourceType, p.Source)
 	if err != nil {

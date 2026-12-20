@@ -367,3 +367,27 @@ func TestIntegrationSecretsRemoved(t *testing.T) {
 		t.Errorf("5 key: %q %v", k, g.Raw["hasKeyPassword"])
 	}
 }
+
+// Alte Ordnernamen ("A\B"): Termix prüft beim Umbenennen nicht, ob es den
+// Zielordner schon gibt, und führt beide zusammen (zwei gleichnamige Ordner-
+// Einträge mit eigenen Zugangsdaten). RenameOldFolders muss ihn überspringen.
+func TestIntegrationRenameOldFolders(t *testing.T) {
+	c := realClient(t)
+	mk := func(name, ip, folder string) int {
+		return newIntegrationHost(t, c, Host{Name: name, IP: ip, Port: 22, Username: "u", Folder: folder,
+			ConnectionType: SSH, EnableSSH: true, SSHPort: 22}, AuthEdit{Mode: AuthNone}, nil)
+	}
+	free, dup := mk("it-alt-1", "10.9.8.1", `IT-Alt\Frei`), mk("it-alt-2", "10.9.8.2", `IT-Alt\Doppelt`)
+	mk("it-alt-3", "10.9.8.3", "IT-Alt / Doppelt")
+	res, err := RenameOldFolders(c, []string{`IT-Alt\Frei`, `IT-Alt\Doppelt`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%+v", res)
+	if f := findHost(t, c, free).Folder; f != "IT-Alt / Frei" {
+		t.Errorf("nicht umbenannt: %q", f)
+	}
+	if f := findHost(t, c, dup).Folder; f != `IT-Alt\Doppelt` {
+		t.Errorf("zusammengelegt: %q", f)
+	}
+}

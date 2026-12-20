@@ -3,6 +3,7 @@ package serversync
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -238,5 +239,30 @@ func TestSafeHost(t *testing.T) {
 		if got := safeHost(in); got != want {
 			t.Errorf("safeHost(%q)=%q want %q", in, got, want)
 		}
+	}
+}
+
+// profiles.json exported by 2.12 names sub-folders "Server\Linux".
+func TestRunOnceOldFolderRules(t *testing.T) {
+	m, cfg := mockConfig(t)
+	m.Creds = append(m.Creds,
+		map[string]any{"id": 71, "name": "FolderCred", "username": "u"}, map[string]any{"id": 72, "name": "Standard", "username": "root"})
+	p := csvProfile(t, t.TempDir(), "name,ip,os,folder\nweb,10.0.0.1,linux,Server/Linux\n")
+	p.CredLinux = "Standard"
+	p.CredByFolder = map[string]string{`Server\Linux`: "FolderCred"}
+	var log bytes.Buffer
+	if n := RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{p}}, &log); n != 0 {
+		t.Fatalf("%d failed: %s", n, log.String())
+	}
+	if h := m.Host(1); m.Len() != 1 || fmt.Sprint(h["credentialId"]) != "71" || h["folder"] != "Server / Linux" {
+		t.Fatalf("wrong credential: %v", h)
+	}
+	p.CredByFolder["Server / Linux"] = "Standard"
+	log.Reset()
+	if n := RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{p}}, &log); n != 1 || !strings.Contains(log.String(), "zwei verschiedene Zugangsdaten") {
+		t.Fatalf("conflict must stop the profile: %d %s", n, log.String())
+	}
+	if _, _, warn := Export([]store.Profile{p}, Defaults{ShareRoles: []string{"Ops"}}); !strings.Contains(strings.Join(warn, "|"), "zwei verschiedene") {
+		t.Fatalf("export must warn: %v", warn)
 	}
 }

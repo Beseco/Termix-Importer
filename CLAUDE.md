@@ -17,6 +17,8 @@
 - **Go-Tests nur per Docker** (das Hauptpaket braucht Windows/WebKit und baut unter Linux nicht, nur `./internal/...`):
   `docker run --rm --volumes-from klaus -w /projects/termix-explorer golang:1.26 sh -c "mkdir -p frontend/dist && touch frontend/dist/index.html && go test ./internal/..."`
   `frontend/dist` danach nicht committen (steht in `.gitignore`).
+- **Tests des Hauptpakets** (`*_test.go` im Hauptordner) laufen unter Linux mit `CGO_ENABLED=0` und `go test -overlay`: im Overlay `updates.go` durch eine Kopie mit leerem `syscall.SysProcAttr{}` ersetzen (nur diese Zeile ist Windows-eigen). Sie laufen sonst erst bei der Veröffentlichung auf GitHub.
+- **Ordner in Termix** haben „ / “ als Trenner. Termix prüft beim Umbenennen nicht, ob das Ziel existiert, und legt Ordner zusammen (doppelte Einträge mit eigenen Zugangsdaten). Alte Namen mit `\` nie still umbenennen: `termix.PlanOldFolders`/`RenameOldFolders` nach Rückfrage; Entscheidungen stehen in `asked_folders.json`.
 
 ### Anmeldeprofile (Stand 2026-12-19)
 - Die Profilwahl am Host steht in Termix als **Tag `anmeldung:<Name>`** (Paket `internal/logins`). Bewusst ein Tag: Termix verwirft Tags beim Speichern nie (Explorer, Weboberfläche, Sync), und sie sind kein Geheimnis. Nicht in Notizen oder `Raw`-Felder verlegen.

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -123,9 +122,9 @@ var (
 	trustDenyMu sync.Mutex
 	trustDeny   = map[string]time.Time{}
 	// askTrust asks the user; replaced in tests.
-	askTrust = func(ctx context.Context, msg string) bool {
+	askTrust = func(ctx context.Context, title, msg string) bool {
 		res, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-			Type: runtime.QuestionDialog, Title: "Gespeichertes Passwort senden?", Message: msg,
+			Type: runtime.QuestionDialog, Title: title, Message: msg,
 			Buttons: []string{"Ja, verwenden", "Nein"}, DefaultButton: "Nein", CancelButton: "Nein",
 		})
 		return err == nil && res == "Ja, verwenden"
@@ -135,10 +134,31 @@ var (
 // profileTrusted: may the saved password of profile name go to this host's
 // address? Asks once per (Termix server, host, address, profile) and remembers a yes.
 func (a *App) profileTrusted(h termix.Host, name string) bool {
+	label := firstNonEmpty(h.Name, "Host "+strconv.Itoa(h.ID))
+	return a.confirmTrust(h, name, "Gespeichertes Passwort senden?",
+		"Das Anmeldeprofil „"+name+"“ ist am Host „"+label+"“ (Adresse "+h.IP+") eingetragen. "+
+			"Dieser Eintrag in Termix kann auch von anderen geändert worden sein.\n\n"+
+			"Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden? "+
+			"Die Frage kommt erneut, wenn sich die Adresse ändert.")
+}
+
+// typedTrusted: may the password typed for target also go to jump host j, which
+// names the same profile? Same confirmation as for a saved password, because
+// anyone who may edit the host in Termix can put a jump host in front of it.
+func (a *App) typedTrusted(target, j termix.Host, name string) bool {
+	label := firstNonEmpty(j.Name, "Host "+strconv.Itoa(j.ID))
+	return a.confirmTrust(j, name, "Passwort auch an den Sprung-Host senden?",
+		"Der Weg zu „"+target.Name+"“ führt über den Sprung-Host „"+label+"“ (Adresse "+j.IP+"). "+
+			"Dort ist dasselbe Anmeldeprofil „"+name+"“ eingetragen. "+
+			"Diese Einträge in Termix können auch von anderen geändert worden sein.\n\n"+
+			"Soll das Passwort dieses Profils – auch das gerade eingetippte – an diese Adresse geschickt werden? "+
+			"Die Frage kommt erneut, wenn sich die Adresse ändert.")
+}
+
+func (a *App) confirmTrust(h termix.Host, name, title, msg string) bool {
 	s, _ := a.store.Settings()
-	trust := logins.NewTrust(filepath.Join(a.store.Dir, "profile_trust.json"))
 	key := logins.TrustKey(s.TermixURL, h.ID, h.IP, name)
-	if trust.Allowed(key) {
+	if a.trust.Allowed(key) {
 		return true
 	}
 	trustDenyMu.Lock()
@@ -147,18 +167,13 @@ func (a *App) profileTrusted(h termix.Host, name string) bool {
 	if denied && time.Now().Before(until) {
 		return false
 	}
-	label := firstNonEmpty(h.Name, "Host "+strconv.Itoa(h.ID))
-	msg := "Das Anmeldeprofil „" + name + "“ ist am Host „" + label + "“ (Adresse " + h.IP + ") eingetragen. " +
-		"Dieser Eintrag in Termix kann auch von anderen geändert worden sein.\n\n" +
-		"Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden? " +
-		"Die Frage kommt erneut, wenn sich die Adresse ändert."
-	if a.ctx == nil || !askTrust(a.ctx, msg) {
+	if a.ctx == nil || !askTrust(a.ctx, title, msg) {
 		trustDenyMu.Lock()
 		trustDeny[key] = time.Now().Add(20 * time.Second)
 		trustDenyMu.Unlock()
 		return false
 	}
-	_ = trust.Allow(key)
+	_ = a.trust.Allow(key)
 	return true
 }
 
@@ -192,9 +207,7 @@ func (a *App) rememberer(h termix.Host, proto, password string, remember bool) f
 }
 
 // hostVault: passwords remembered for hosts without profile (bound to server and address).
-func (a *App) hostVault() *logins.HostVault {
-	return &logins.HostVault{Path: filepath.Join(a.store.Dir, "host_passwords.json"), Sec: a.store.Secrets}
-}
+func (a *App) hostVault() *logins.HostVault { return a.vault }
 
 // CountRememberedHostPasswords: how many host passwords are remembered without profile.
 func (a *App) CountRememberedHostPasswords() int { return a.hostVault().Count() }

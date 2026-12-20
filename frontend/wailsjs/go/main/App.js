@@ -110,6 +110,10 @@ export function Install() {
   return window['go']['main']['App']['Install']();
 }
 
+export function KeepOldFolders(arg1) {
+  return window['go']['main']['App']['KeepOldFolders'](arg1);
+}
+
 export function ListCredentials() {
   return window['go']['main']['App']['ListCredentials']();
 }
@@ -184,6 +188,10 @@ export function RDPOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) {
 
 export function RenameFolder(arg1, arg2) {
   return window['go']['main']['App']['RenameFolder'](arg1, arg2);
+}
+
+export function RenameOldFolders(arg1) {
+  return window['go']['main']['App']['RenameOldFolders'](arg1);
 }
 
 export function RunSync(arg1, arg2, arg3) {

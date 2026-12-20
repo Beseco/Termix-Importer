@@ -42,13 +42,19 @@ type App struct {
 	sess    *sessions
 	prober  *reach.Prober
 
+	// One instance each: their mutex guards the files behind them.
+	vault *logins.HostVault
+	trust *logins.Trust
+
 	lock     *applock.Lock
 	lockStop chan struct{}
 	cancel   context.CancelFunc
 }
 
 func NewApp(st *store.Store) *App {
-	return &App{store: st, hosts: map[int]termix.Host{}, mode: hostsource.ModeTermix, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
+	return &App{store: st, hosts: map[int]termix.Host{}, mode: hostsource.ModeTermix, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New(),
+		vault: &logins.HostVault{Path: filepath.Join(st.Dir, "host_passwords.json"), Sec: st.Secrets},
+		trust: logins.NewTrust(filepath.Join(st.Dir, "profile_trust.json"))}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -146,6 +152,8 @@ type HostsResult struct {
 	Mode    string        `json:"mode"`    // termix | cache | file
 	SavedAt string        `json:"savedAt"` // RFC3339: when the offline copy / file was written
 	Notice  string        `json:"notice"`  // why the offline copy is shown
+	// Folders in the old "\" notation the user was not asked about yet.
+	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
 
 func (a *App) LoadHosts() (HostsResult, error) {
@@ -163,11 +171,6 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	r, err := hostsource.Load(cfg)
 	if err != nil {
 		return HostsResult{}, err
-	}
-	if r.Mode == hostsource.ModeTermix && cfg.Remote != nil && migrateBackslashFolders(clientFor(s), r) {
-		if r2, err := hostsource.Load(cfg); err == nil {
-			r = r2
-		}
 	}
 	hosts := r.Hosts
 	folders := map[string]bool{}
@@ -195,37 +198,59 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	if r.Mode != hostsource.ModeTermix && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
+	res.OldFolders = []termix.FolderRename{}
+	if r.Mode == hostsource.ModeTermix {
+		asked := a.store.AskedFolders(s.TermixURL)
+		for _, f := range termix.PlanOldFolders(termix.FolderNames(hosts, r.Folders)) {
+			if !asked[f.Old] {
+				res.OldFolders = append(res.OldFolders, f)
+			}
+		}
+	}
 	if r.Mode == hostsource.ModeFile {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
 	}
 	return res, nil
 }
 
-// migrateBackslashFolders renames folders written by older explorer versions
-// ("Server\\Linux") to the notation of current Termix ("Server / Linux"), so
-// they nest there. Best effort: a folder that cannot be renamed stays as it is.
-// Reports whether anything was renamed.
-func migrateBackslashFolders(c interface{ RenameFolder(string, string) error }, r hostsource.Result) bool {
-	old := map[string]bool{}
-	for _, h := range r.Hosts {
-		if strings.Contains(h.Folder, `\`) {
-			old[h.Folder] = true
+// RenameOldFolders renames the folders the user confirmed ("Server\Linux" →
+// "Server / Linux") and reports every one of them. Folders that were skipped
+// are not offered again; after a Termix error the question comes back.
+func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return nil, err
+	}
+	res, err := termix.RenameOldFolders(c, folders)
+	if err != nil {
+		return nil, err
+	}
+	var done []string
+	for _, r := range res {
+		if !r.Failed {
+			done = append(done, r.Old)
 		}
 	}
-	for _, f := range r.Folders {
-		if strings.Contains(f, `\`) {
-			old[f] = true
-		}
+	return res, a.store.AddAskedFolders(s.TermixURL, done)
+}
+
+// KeepOldFolders: the user does not want these folders renamed, do not ask again.
+func (a *App) KeepOldFolders(folders []string) error {
+	if a.locked() {
+		return errLocked
 	}
-	names := keys(old)
-	sort.Strings(names)
-	done := false
-	for _, f := range names {
-		if n := engine.NormalizeFolder(f); n != "" && n != f && c.RenameFolder(f, n) == nil {
-			done = true
-		}
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
 	}
-	return done
+	return a.store.AddAskedFolders(s.TermixURL, folders)
 }
 
 // ServerSyncStatus tells when the Server-Sync (Docker container) last ran,

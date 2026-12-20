@@ -93,6 +93,9 @@ func Export(ps []store.Profile, d Defaults) (data []byte, envVars, warnings []st
 		if noCertCheck(p) {
 			warnings = append(warnings, fmt.Sprintf("%s: Zertifikatsprüfung ist abgeschaltet – Passwörter könnten im Netz abgefangen werden (im Profil „SSL prüfen“ einschalten)", p.Name))
 		}
+		if _, err := store.NormalizeCredFolders(p.CredByFolder); err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %v. Bis dahin überspringt der Server-Sync dieses Profil", p.Name, err))
+		}
 		if p.SourceType == "netscan" {
 			warnings = append(warnings, fmt.Sprintf("%s: Netzwerk-Scans laufen im Container nicht (kein nmap) – Profil nur am PC nutzen", p.Name))
 		}
@@ -229,6 +232,12 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 	if p.SourceType == "netscan" {
 		return fmt.Errorf("Netzwerk-Scans laufen im Container nicht (kein nmap)")
 	}
+	// Files exported by older versions name sub-folders with a backslash.
+	creds, err := store.NormalizeCredFolders(p.CredByFolder)
+	if err != nil {
+		return err
+	}
+	p.CredByFolder = creds
 	switch k := secretKind(p); k {
 	case "TOKEN", "PASSWORD":
 		name := EnvName(p.Name, k)

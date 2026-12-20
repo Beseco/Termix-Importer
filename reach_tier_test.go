@@ -19,9 +19,9 @@ import (
 func tierApp(t *testing.T, s store.Settings) (*App, *termixmock.Server, *[]string) {
 	t.Helper()
 	m := termixmock.New("tmx_test")
-	a0 := m.Add(map[string]any{"name": "dc01", "ip": "10.0.0.1", "port": 3389, "connectionType": "rdp", "tags": []any{"Tier 0", "ad"}})
-	a1 := m.Add(map[string]any{"name": "srv1", "ip": "10.0.0.2", "port": 22, "connectionType": "ssh", "tags": []any{"tier1"}})
-	a2 := m.Add(map[string]any{"name": "noip", "ip": "", "port": 22, "connectionType": "ssh", "tags": []any{"tier0"}})
+	a0 := m.Add(map[string]any{"name": "dc01", "ip": "10.0.0.1", "port": 3389, "connectionType": "rdp", "enableRdp": true, "tags": []any{"Tier 0", "ad"}})
+	a1 := m.Add(map[string]any{"name": "srv1", "ip": "10.0.0.2", "port": 22, "connectionType": "ssh", "enableSsh": true, "tags": []any{"tier1"}})
+	a2 := m.Add(map[string]any{"name": "noip", "ip": "", "port": 22, "connectionType": "ssh", "enableSsh": true, "tags": []any{"tier0"}})
 	m.Status = map[int]string{a0: "online", a1: "online", a2: "online"}
 	srv := httptest.NewServer(m)
 	t.Cleanup(srv.Close)

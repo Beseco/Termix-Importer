@@ -248,11 +248,19 @@ function RulesForm(p: {
     const target = (src: string) =>
         (pr.folderMapping?.[src] || pr.defaultFolder || src).split(/[\\/]/).map(x => x.trim()).filter(Boolean).join(FOLDER_SEP)
     const setCred = (folder: string, cred: string) => {
-        const next = {...pr.credByFolder}
+        // Also drops older spellings of the same folder ("A\B").
+        const next = Object.fromEntries(Object.entries(pr.credByFolder ?? {}).filter(([f]) => joinFolder(f) !== folder))
         if (cred) next[folder] = cred
-        else delete next[folder]
         p.onChange({credByFolder: next})
     }
+    // Contradicting rules of an older version: the sync refuses to run until one is chosen.
+    const conflicts = useMemo(() => {
+        const by = new Map<string, Set<string>>()
+        for (const [f, c] of Object.entries(pr.credByFolder ?? {})) {
+            if (c) by.set(joinFolder(f), (by.get(joinFolder(f)) ?? new Set()).add(c))
+        }
+        return [...by].filter(([, c]) => c.size > 1).map(([folder, c]) => ({folder, creds: [...c].sort()}))
+    }, [pr.credByFolder])
     const credBox = (value: string, onChange: (v: string) => void, placeholder: string) => (
         <Combobox freeform value={value} placeholder={placeholder}
                   onChange={e => onChange(e.target.value)} onOptionSelect={(_, d) => onChange(d.optionValue ?? '')}>
@@ -264,6 +272,18 @@ function RulesForm(p: {
     return (<>
         <Section title="Ordner-Zuordnung"
                  description="Wohin sollen Hosts aus den Ordnern der Quelle in Termix? Leer = Quellordner übernehmen.">
+            {conflicts.map(c => (
+                <MessageBar key={c.folder} intent="warning" layout="multiline">
+                    <MessageBarBody>
+                        <MessageBarTitle>Zugangsdaten für „{c.folder}“ sind nicht eindeutig</MessageBarTitle>
+                        Für diesen Ordner sind verschiedene Zugangsdaten hinterlegt. Bitte eine auswählen und das Profil
+                        speichern – vorher läuft der Sync dieses Profils nicht.
+                    </MessageBarBody>
+                    <MessageBarActions>
+                        {c.creds.map(x => <Button key={x} size="small" onClick={() => setCred(c.folder, x)}>{x}</Button>)}
+                    </MessageBarActions>
+                </MessageBar>
+            ))}
             {rows.length === 0 ? (
                 <Body1 className={s.dim}>Noch keine Quellordner bekannt — einmal „Vorschau“ ausführen.</Body1>
             ) : (

@@ -62,6 +62,8 @@ export function HostStatus():Promise<Record<number, main.HostState>>;
 
 export function Install():Promise<void>;
 
+export function KeepOldFolders(arg1:Array<string>):Promise<void>;
+
 export function ListCredentials():Promise<Array<termix.Credential>>;
 
 export function ListProfiles():Promise<Array<store.Profile>>;
@@ -99,6 +101,8 @@ export function RDPFocus(arg1:string):Promise<void>;
 export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string,arg8:boolean):Promise<void>;
 
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
+
+export function RenameOldFolders(arg1:Array<string>):Promise<Array<termix.FolderRename>>;
 
 export function RunSync(arg1:string,arg2:boolean,arg3:Array<string>):Promise<store.RunRecord>;
 

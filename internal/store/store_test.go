@@ -105,3 +105,47 @@ func TestDefaultHostSourceIsTermix(t *testing.T) {
 		t.Fatalf("empty host source must read as termix: %q", st.HostSource)
 	}
 }
+
+// Profiles of older versions name sub-folders "Server\Linux".
+func TestCredByFolderOldNotation(t *testing.T) {
+	s, _ := newStore(t)
+	write := func(rules string) Profile {
+		t.Helper()
+		_ = os.WriteFile(filepath.Join(s.Dir, "profiles.json"), []byte(`[{"id":"a","name":"P","credByFolder":`+rules+`}]`), 0o600)
+		p, err := s.Profile("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := write(`{"Server\\Linux":"FolderCred","Server / Linux":"FolderCred","Web":"W"}`)
+	if len(p.CredByFolder) != 2 || p.CredByFolder["Server / Linux"] != "FolderCred" || p.CredByFolder["Web"] != "W" {
+		t.Fatalf("%v", p.CredByFolder)
+	}
+	// contradicting rules: kept for the choice on the Sync page, reported by the sync
+	p = write(`{"Server\\Linux":"A","Server / Linux":"B"}`)
+	if len(p.CredByFolder) != 2 {
+		t.Fatalf("%v", p.CredByFolder)
+	}
+	if _, err := NormalizeCredFolders(p.CredByFolder); err == nil || !strings.Contains(err.Error(), "Server / Linux") {
+		t.Fatalf("conflict must be reported: %v", err)
+	}
+	if p = write(`null`); p.CredByFolder == nil {
+		t.Fatal("nil map")
+	}
+}
+
+func TestAskedFolders(t *testing.T) {
+	s, _ := newStore(t)
+	for _, f := range [][]string{{`A\B`}, {`A\B`, `C\D`}} {
+		if err := s.AddAskedFolders("https://T1/", f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := s.AskedFolders("https://t1"); len(a) != 2 || !a[`C\D`] {
+		t.Fatalf("%v", a)
+	}
+	if a := s.AskedFolders("https://t2"); len(a) != 0 {
+		t.Fatalf("other server: %v", a)
+	}
+}

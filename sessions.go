@@ -118,7 +118,7 @@ type SSHResult struct {
 
 // jumpChain resolves the host's Termix jump hosts with their own logins.
 // A hop that names the same login profile as the target also gets the
-// password typed for the target (typed).
+// password typed for the target (typed), once the user confirmed that.
 func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 	target := logins.FromTags(h.Tags)
 	var hops []sshterm.Hop
@@ -140,10 +140,15 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 		hop := sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
 			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
 		if _, r, ok := a.profileLogin(jh); ok {
-			if typed != "" && sameProfile(target, r.Profile) {
-				hop.Password = typed
-			}
 			hop.AuthHint = profileHint(r)
+			if typed != "" && sameProfile(target, r.Profile) {
+				if a.typedTrusted(h, jh, r.Profile) {
+					hop.Password = typed
+				} else {
+					hop.Password = ""
+					hop.AuthHint = "Profil „" + r.Profile + "“: Passwort wurde für diesen Sprung-Host (" + j.IP + ") nicht freigegeben"
+				}
+			}
 		} else if a.offline() { // no Termix passwords: only keys / ssh-agent work for hops
 			hop.AuthHint = "Anmeldung offline nur mit SSH-Schlüssel möglich"
 		}

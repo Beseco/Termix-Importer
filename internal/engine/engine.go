@@ -232,6 +232,9 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 				cw.Folder = NormalizeFolder(ex.Folder)
 				item.Credential = CredentialFor(cw, p, s)
 			}
+			if NormalizeFolder(ex.Folder) == want.Folder {
+				want.Folder = ex.Folder // same folder in the old "\" notation: renaming it is the user's choice
+			}
 			item.Changes = diff(*ex, want, d.Tags)
 			if len(item.Changes) > 0 {
 				item.Action = Update

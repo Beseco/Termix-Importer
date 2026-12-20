@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,6 +17,7 @@ import (
 
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
+	"termix-explorer/internal/termix"
 )
 
 // Settings are the global app settings.
@@ -199,12 +201,39 @@ func (s *Store) SaveSettings(st Settings) error {
 
 func secretKey(profileID, field string) string { return "profile/" + profileID + "/" + field }
 
+// NormalizeCredFolders converts the folder names of credential rules to today's
+// notation (older versions stored "Server\Linux" for "Server / Linux"). Two
+// rules for the same folder with different credentials are an error: guessing
+// could send the wrong password to a host.
+func NormalizeCredFolders(rules map[string]string) (map[string]string, error) {
+	out := make(map[string]string, len(rules))
+	names := make([]string, 0, len(rules))
+	for f := range rules {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		cred := rules[f]
+		if cred == "" {
+			continue
+		}
+		n := termix.JoinFolder(f)
+		if old, ok := out[n]; ok && old != cred {
+			return nil, fmt.Errorf("Für den Ordner „%s“ sind zwei verschiedene Zugangsdaten hinterlegt („%s“ und „%s“) – bitte im Sync-Profil unter „Ordner-Zuordnung“ eine auswählen und speichern", n, old, cred)
+		}
+		out[n] = cred
+	}
+	return out, nil
+}
+
 func normalizeProfile(p *Profile) {
+	// Contradicting rules stay as they are: the Sync page offers the choice and
+	// the sync refuses to run until it is made.
+	if c, err := NormalizeCredFolders(p.CredByFolder); err == nil {
+		p.CredByFolder = c
+	}
 	if p.FolderMapping == nil {
 		p.FolderMapping = map[string]string{}
-	}
-	if p.CredByFolder == nil {
-		p.CredByFolder = map[string]string{}
 	}
 	if p.Tags == nil {
 		p.Tags = []string{}
@@ -377,6 +406,48 @@ func (s *Store) AddHistory(r RunRecord) error {
 		h = h[:historyLimit]
 	}
 	return s.writeJSON("history.json", h)
+}
+
+// ── Old folder names (asked once) ─────────────────────────────────
+
+func serverKey(termixURL string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(termixURL), "/"))
+}
+
+// AskedFolders are the folders in the old "\" notation of a Termix server the
+// user has already decided about.
+func (s *Store) AskedFolders(termixURL string) map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all map[string][]string
+	_ = s.readJSON("asked_folders.json", &all) // unreadable: ask again
+	out := map[string]bool{}
+	for _, f := range all[serverKey(termixURL)] {
+		out[f] = true
+	}
+	return out
+}
+
+func (s *Store) AddAskedFolders(termixURL string, folders []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all map[string][]string
+	_ = s.readJSON("asked_folders.json", &all)
+	if all == nil {
+		all = map[string][]string{}
+	}
+	k := serverKey(termixURL)
+	have := map[string]bool{}
+	for _, f := range all[k] {
+		have[f] = true
+	}
+	for _, f := range folders {
+		if !have[f] {
+			have[f] = true
+			all[k] = append(all[k], f)
+		}
+	}
+	return s.writeJSON("asked_folders.json", all)
 }
 
 func newID() string {
