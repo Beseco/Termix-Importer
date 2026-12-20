@@ -21,10 +21,10 @@ Für alle Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fert
 
 **A: fertige Test-EXE**
 
-Die Dateien zum Stand `6997063` (mit allen Korrekturen beim Anlegen und Bearbeiten von Hosts) liegen auf der Klaus-VM unter
-`/srv/klaus/projects/termix-explorer-testbuilds/2.13-6997063/`
-(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-6997063/`).
-Die älteren Ordner `2.13-21a9b94` und `2.13-b71ccc2` bitte nicht mehr verwenden: Ihnen fehlen Korrekturen.
+Die Dateien zum Stand `b8e04b0` (mit allen Korrekturen, auch der Sicherheitsprüfung und dem Durchlauf am echten Termix) liegen auf der Klaus-VM unter
+`/srv/klaus/projects/termix-explorer-testbuilds/2.13-b8e04b0/`
+(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-b8e04b0/`).
+Die älteren Ordner `2.13-21a9b94`, `2.13-b71ccc2` und `2.13-6997063` bitte nicht mehr verwenden: Ihnen fehlen Korrekturen.
 Das Sync-Paket (`termix-sync-test.tar.gz`) in diesem Ordner ist aus dem aktuellen Stand neu gebaut; ein altes Image bitte ersetzen.
 
 1. Übertragen Sie `TermixExplorer.exe` und `SHA256SUMS.txt` in einen eigenen Ordner auf dem Windows-PC.
