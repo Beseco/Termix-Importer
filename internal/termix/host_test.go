@@ -129,8 +129,12 @@ func TestCreatePayloadWithAuth(t *testing.T) {
 		t.Fatalf("Passwort leer: %v", p)
 	}
 	p, _ = base.CreatePayloadWithAuth(AuthEdit{Mode: AuthPassword, Password: "pw"})
-	if p["password"] != "pw" {
-		t.Fatalf("Passwort: %v", p)
+	if p["rdpPassword"] != "pw" || p["password"] != nil {
+		t.Fatalf("Passwort bei Remote Desktop gehört an die Anmeldung des Protokolls: %v", p)
+	}
+	ssh := Host{Name: "s", IP: "10.0.0.21", Port: 22, ConnectionType: SSH, EnableSSH: true}
+	if p, _ = ssh.CreatePayloadWithAuth(AuthEdit{Mode: AuthPassword, Password: "pw"}); p["password"] != "pw" {
+		t.Fatalf("SSH-Passwort: %v", p)
 	}
 
 	// Credential and none.
@@ -169,5 +173,67 @@ func TestProfileDropsProtocolPasswords(t *testing.T) {
 	p, _ := h.UpdatePayloadWithAuth(AuthEdit{Mode: AuthKeep})
 	if _, ok := p["protocolAuth"]; ok {
 		t.Error("ohne Änderung der Anmeldung darf protocolAuth nicht gesendet werden")
+	}
+}
+
+// Termix 26.11+: RDP/VNC/Telnet "an", Ports and "Zertifikat ignorieren" are
+// settings of the Remote Desktop plugin, not host columns.
+func TestHostFromAPIReadsRemoteDesktopPlugin(t *testing.T) {
+	var m map[string]any
+	_ = json.Unmarshal([]byte(`{"id":3,"ip":"x","connectionType":"rdp","pluginSettings":{"remote-desktop":
+		{"enableRdp":true,"enableVnc":false,"enableTelnet":true,"rdpPort":3390,"vncPort":5901,"telnetPort":2323,"rdpIgnoreCert":true}}}`), &m)
+	h := HostFromAPI(m)
+	if !h.EnableRDP || h.EnableVNC || !h.EnableTelnet || h.RDPPort != 3390 || h.VNCPort != 5901 || h.TelnetPort != 2323 || !h.RDPIgnoreCert {
+		t.Fatalf("%+v", h)
+	}
+	// older Termix: top-level fields
+	m = nil
+	_ = json.Unmarshal([]byte(`{"id":4,"ip":"x","enableRdp":true,"rdpPort":3389}`), &m)
+	if h = HostFromAPI(m); !h.EnableRDP || h.RDPPort != 3389 {
+		t.Fatalf("alt: %+v", h)
+	}
+}
+
+func TestRemoteDesktopSettings(t *testing.T) {
+	ssh := Host{Name: "s", IP: "1", Port: 22, ConnectionType: SSH, EnableSSH: true}.ImportPayload()
+	if _, ok := remoteDesktopSettings(ssh); ok {
+		t.Fatal("reiner SSH-Host braucht keine Plugin-Einstellung")
+	}
+	rdp := Host{Name: "r", IP: "1", Port: 3390, ConnectionType: RDP, RDPPort: 3390, RDPIgnoreCert: true}.ImportPayload()
+	b, ok := remoteDesktopSettings(rdp)
+	if !ok || b["enableRdp"] != true || b["rdpPort"] != 3390 || b["rdpIgnoreCert"] != true {
+		t.Fatalf("%v", b)
+	}
+}
+
+func TestClearFirstPayload(t *testing.T) {
+	ssh := Host{ID: 1, Name: "s", IP: "1", Port: 22, ConnectionType: SSH, AuthType: "password",
+		Raw: map[string]any{"hasPassword": true}}
+	pre, ok := ssh.clearFirstPayload(AuthEdit{Mode: AuthPassword, ClearPassword: true})
+	if !ok || pre["authType"] != "none" || pre["connectionType"] != "ssh" {
+		t.Fatalf("SSH: %v", pre)
+	}
+	if _, ok := ssh.clearFirstPayload(AuthEdit{Mode: AuthPassword, Password: "neu"}); ok {
+		t.Fatal("neues Passwort braucht keinen Vorschritt")
+	}
+	if _, ok := ssh.clearFirstPayload(AuthEdit{Mode: AuthNone}); ok {
+		t.Fatal("SSH + Keine braucht keinen Vorschritt")
+	}
+	empty := ssh
+	empty.Raw = map[string]any{"hasPassword": false, "hasKey": false}
+	if _, ok := empty.clearFirstPayload(AuthEdit{Mode: AuthPassword, ClearPassword: true}); ok {
+		t.Fatal("nichts gespeichert")
+	}
+	rdp := Host{ID: 2, Name: "r", IP: "1", Port: 3389, ConnectionType: RDP, AuthType: "password",
+		Raw:          map[string]any{"hasPassword": true},
+		ProtocolAuth: map[string]ProtocolLogin{"rdp": {AuthType: "direct", Username: "ru", HasPassword: true, Fields: map[string]string{"domain": "D"}}}}
+	pre, ok = rdp.clearFirstPayload(AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if !ok || pre["connectionType"] != "ssh" || pre["authType"] != "none" {
+		t.Fatalf("RDP: %v", pre)
+	}
+	fin, _ := rdp.UpdatePayloadWithAuth(AuthEdit{Mode: AuthPassword, ClearPassword: true})
+	keep, _ := fin["protocolAuth"].(map[string]any)["rdp"].(map[string]any)
+	if fin["authType"] != "password" || fin["connectionType"] != RDP || keep["username"] != "ru" || keep["authType"] != "direct" {
+		t.Fatalf("RDP-Endzustand: %v", fin)
 	}
 }

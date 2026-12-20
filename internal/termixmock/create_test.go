@@ -48,7 +48,7 @@ func TestCreateHostPasswordAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Secrets[created.ID]["password"] != "geheim" || created.Folder != "" || created.ConnectionType != termix.RDP {
+	if m.Secrets[created.ID]["proto:rdp"] != "geheim" || created.Folder != "" || created.ConnectionType != termix.RDP {
 		t.Fatalf("%+v %v", created, m.Secrets[created.ID])
 	}
 	if _, err := c.CreateHost(map[string]any{"name": "ohne", "ip": "", "port": 22}); err == nil {

@@ -240,11 +240,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 			}
 		}
 	}
-	payload, err := h.UpdatePayloadWithAuth(auth)
-	if err != nil {
-		return err
-	}
-	if err := c.UpdateHost(h.ID, payload); err != nil {
+	if err := c.UpdateHostWithAuth(h, auth); err != nil {
 		return err
 	}
 	if logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host

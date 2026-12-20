@@ -54,6 +54,7 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Knöpfe „Neuer Host“ und „Neuer Ordner“, Ordner-Kontextmenü „Neuer Host hier…“ / „Unterordner anlegen…“; Anlegen über die Termix-Wege für Hosts und (leere) Ordner – b71ccc2 (Todo #2100)
 - [x] [erledigt] Test-EXE `testbuilds/2.13-b71ccc2`, Abnahme-Anleitung Teil D
 - [x] [erledigt] Frisches, geprüftes Testprogramm mit allen Korrekturen: `testbuilds/2.13-6997063` samt neuem Sync-Paket (Todo #2113)
+- [x] [erledigt] Am echten Termix geklärt und behoben: Neue Remote-Desktop-/VNC-/Telnet-Hosts werden jetzt dort wirklich eingeschaltet (vorher stand der Schalter auf „aus“), ihr Passwort liegt dort, wo Termix es beim Verbinden sucht, und „Passwort entfernen“ sowie der Wechsel auf „Keine“/Anmeldeprofil löschen Passwörter und Schlüssel jetzt wirklich (Todo #2119)
 - [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung, Todo #2102)
 - [ ] [wartet] Entscheidung des Users: Unterordner mit „ / “ wie Termix trennen? (Frage #2110, Umsetzung #2103). Bei „Ja“ muss das Testprogramm neu gebaut werden.
 

@@ -212,3 +212,147 @@ func TestIntegrationRenameKeepsSubfolder(t *testing.T) {
 		t.Errorf("5: %+v", g)
 	}
 }
+
+func secrets(t *testing.T, c *Client, id int) (ssh, key, rdp, vnc, telnet string, h Host) {
+	t.Helper()
+	h = findHost(t, c, id)
+	ssh, _ = c.HostSecret(id, "password", "")
+	key, _ = c.HostSecret(id, "key", "")
+	rdp, _ = c.HostSecret(id, "", "rdp")
+	vnc, _ = c.HostSecret(id, "", "vnc")
+	telnet, _ = c.HostSecret(id, "", "telnet")
+	return
+}
+
+func newIntegrationHost(t *testing.T, c *Client, h Host, a AuthEdit, extra map[string]any) int {
+	t.Helper()
+	p, err := h.CreatePayloadWithAuth(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range extra {
+		p[k] = v
+	}
+	created, err := c.CreateHost(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.DeleteHost(created.ID) })
+	return created.ID
+}
+
+// Neue Hosts für Remote Desktop müssen in Termix eingeschaltet sein (Plugin-
+// Einstellung), und ihr Passwort muss auffindbar sein.
+func TestIntegrationRemoteDesktopHosts(t *testing.T) {
+	c := realClient(t)
+	for _, tc := range []struct {
+		ct   string
+		port int
+	}{{RDP, 3389}, {VNC, 5900}, {Telnet, 23}} {
+		h := Host{Name: "it-rd-" + tc.ct, IP: "10.7.0.1", Port: tc.port, Username: "u", ConnectionType: tc.ct, RDPIgnoreCert: tc.ct == RDP}
+		switch tc.ct {
+		case RDP:
+			h.EnableRDP, h.RDPPort = true, tc.port
+		case VNC:
+			h.EnableVNC, h.VNCPort = true, tc.port
+		case Telnet:
+			h.EnableTelnet, h.TelnetPort = true, tc.port
+		}
+		id := newIntegrationHost(t, c, h, AuthEdit{Mode: AuthPassword, Password: "PW-" + tc.ct}, nil)
+		_, _, rdp, vnc, tel, got := secrets(t, c, id)
+		t.Logf("%s: enable rdp/vnc/telnet=%v/%v/%v ignoreCert=%v pw rdp/vnc/telnet=%q/%q/%q", tc.ct, got.EnableRDP, got.EnableVNC, got.EnableTelnet, got.RDPIgnoreCert, rdp, vnc, tel)
+		on := map[string]bool{RDP: got.EnableRDP, VNC: got.EnableVNC, Telnet: got.EnableTelnet}
+		if !on[tc.ct] || (tc.ct == RDP && !got.RDPIgnoreCert) {
+			t.Errorf("%s: Remote Desktop in Termix nicht eingeschaltet: %+v", tc.ct, got)
+		}
+		pw := map[string]string{RDP: rdp, VNC: vnc, Telnet: tel}[tc.ct]
+		if pw != "PW-"+tc.ct {
+			t.Errorf("%s: Passwort nicht auffindbar: %q", tc.ct, pw)
+		}
+		if tc.ct == RDP {
+			if l := c.ResolveLogin(got, RDP); l.Password != "PW-rdp" {
+				t.Errorf("rdp: ResolveLogin findet das Passwort nicht: %+v", l)
+			}
+			// Speichern ohne Änderung darf den Schalter nicht verlieren
+			up, _ := got.UpdatePayloadWithAuth(AuthEdit{Mode: AuthKeep})
+			if err := c.UpdateHost(id, up); err != nil {
+				t.Fatal(err)
+			}
+			if g := findHost(t, c, id); !g.EnableRDP || !g.RDPIgnoreCert {
+				t.Errorf("rdp: Schalter nach Speichern weg: %+v", g)
+			}
+		}
+	}
+}
+
+// „Passwort entfernen“, „Keine“ und Profilwechsel müssen alle Geheimnisse wirklich löschen.
+func TestIntegrationSecretsRemoved(t *testing.T) {
+	c := realClient(t)
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+	update := func(id int, a AuthEdit) Host {
+		h := findHost(t, c, id)
+		if err := c.UpdateHostWithAuth(h, a); err != nil {
+			t.Fatal(err)
+		}
+		return findHost(t, c, id)
+	}
+	ssh := func(name string) Host {
+		return Host{Name: name, IP: "10.7.1.1", Port: 22, Username: "u", ConnectionType: SSH, EnableSSH: true, SSHPort: 22}
+	}
+
+	// 3a. SSH: Passwort entfernen
+	id := newIntegrationHost(t, c, ssh("it-clear-ssh"), AuthEdit{Mode: AuthPassword, Password: "PW-SSH"}, nil)
+	g := update(id, AuthEdit{Mode: AuthPassword, ClearPassword: true})
+	if s, _, _, _, _, _ := secrets(t, c, id); s != "" || g.AuthType != "password" {
+		t.Errorf("3a: SSH-Passwort noch da (%q) oder Art %q", s, g.AuthType)
+	}
+	// 3b. RDP: Passwort entfernen, Benutzer bleibt
+	rdp := Host{Name: "it-clear-rdp", IP: "10.7.1.2", Port: 3389, Username: "u", ConnectionType: RDP, EnableRDP: true, RDPPort: 3389, RDPUser: "ru"}
+	id = newIntegrationHost(t, c, rdp, AuthEdit{Mode: AuthPassword, Password: "PW-RDP"}, nil)
+	if _, _, r, _, _, _ := secrets(t, c, id); r != "PW-RDP" {
+		t.Fatalf("3b: Ausgang: %q", r)
+	}
+	g = update(id, AuthEdit{Mode: AuthPassword, ClearPassword: true})
+	s, _, r, _, _, g := secrets(t, c, id)
+	if s != "" || r != "" || g.ProtocolAuth["rdp"].HasPassword || g.ProtocolAuth["rdp"].Username != "ru" || g.ConnectionType != RDP || !g.EnableRDP {
+		t.Errorf("3b: ssh=%q rdp=%q pa=%+v conn=%s enable=%v", s, r, g.ProtocolAuth, g.ConnectionType, g.EnableRDP)
+	}
+	// 3c. RDP-Host eines älteren Explorers: Passwort steckt im Hostpasswort
+	id = newIntegrationHost(t, c, Host{Name: "it-alt-rdp", IP: "10.7.1.3", Port: 3389, ConnectionType: RDP, EnableRDP: true, RDPPort: 3389}, AuthEdit{Mode: AuthNone}, map[string]any{"authType": "password", "password": "PW-ALT"})
+	update(id, AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if s, _, _, _, _, g := secrets(t, c, id); s != "" || g.ConnectionType != RDP || !g.EnableRDP {
+		t.Errorf("3c: Altes Hostpasswort bleibt: %q conn=%s", s, g.ConnectionType)
+	}
+
+	// 4. „Keine“ bei SSH-Passwort und SSH-Schlüssel
+	id = newIntegrationHost(t, c, ssh("it-none-pw"), AuthEdit{Mode: AuthPassword, Password: "PW-N"}, nil)
+	update(id, AuthEdit{Mode: AuthNone})
+	if s, _, _, _, _, g := secrets(t, c, id); s != "" || g.AuthType != "none" {
+		t.Errorf("4: Passwort bleibt: %q", s)
+	}
+	id = newIntegrationHost(t, c, ssh("it-none-key"), AuthEdit{Mode: AuthNone}, map[string]any{"authType": "key", "key": key, "keyPassword": "KP"})
+	if _, k, _, _, _, _ := secrets(t, c, id); k == "" {
+		t.Fatal("4: Schlüssel nicht gespeichert")
+	}
+	update(id, AuthEdit{Mode: AuthNone})
+	if _, k, _, _, _, g := secrets(t, c, id); k != "" || g.AuthType != "none" {
+		t.Errorf("4: Schlüssel bleibt: %q", k)
+	}
+
+	// 5. Profilwechsel bei VNC, Telnet, SSH-Schlüssel
+	id = newIntegrationHost(t, c, Host{Name: "it-p-vnc", IP: "10.7.1.4", Port: 5900, ConnectionType: VNC, EnableVNC: true, VNCPort: 5900}, AuthEdit{Mode: AuthNone}, map[string]any{"vncPassword": "PW-V"})
+	update(id, AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if s, _, _, v, _, g := secrets(t, c, id); s != "" || v != "" || g.ConnectionType != VNC || !g.EnableVNC {
+		t.Errorf("5 vnc: %q %q %s", s, v, g.ConnectionType)
+	}
+	id = newIntegrationHost(t, c, Host{Name: "it-p-tel", IP: "10.7.1.5", Port: 23, ConnectionType: Telnet, EnableTelnet: true, TelnetPort: 23}, AuthEdit{Mode: AuthNone}, map[string]any{"telnetPassword": "PW-T"})
+	update(id, AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if s, _, _, _, tl, g := secrets(t, c, id); s != "" || tl != "" || g.ConnectionType != Telnet || !g.EnableTelnet {
+		t.Errorf("5 telnet: %q %q %s", s, tl, g.ConnectionType)
+	}
+	id = newIntegrationHost(t, c, ssh("it-p-key"), AuthEdit{Mode: AuthNone}, map[string]any{"authType": "key", "key": key, "keyPassword": "KP"})
+	update(id, AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if _, k, _, _, _, g := secrets(t, c, id); k != "" || g.AuthType != "none" || g.Raw["hasKeyPassword"] == true {
+		t.Errorf("5 key: %q %v", k, g.Raw["hasKeyPassword"])
+	}
+}

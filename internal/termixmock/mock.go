@@ -40,6 +40,8 @@ type Server struct {
 	NoFolderRecords bool
 	// LastCreate is the last body of POST /host/db/host (secrets included).
 	LastCreate map[string]any
+	// LastRemoteDesktop is the last body of PUT /plugins/remote-desktop/settings/host/:id.
+	LastRemoteDesktop map[string]any
 }
 
 func New(apiKey string) *Server {
@@ -93,6 +95,17 @@ func (s *Server) addLocked(h map[string]any) int {
 		if v, ok := c[p+"Password"].(string); ok {
 			sec["proto:"+p] = v
 			delete(c, p+"Password")
+		}
+	}
+	// Termix lists a login for every protocol that has a saved password.
+	pa, _ := c["protocolAuth"].(map[string]any)
+	for _, p := range []string{"rdp", "vnc", "telnet"} {
+		if sec["proto:"+p] != "" && pa[p] == nil {
+			if pa == nil {
+				pa = map[string]any{}
+				c["protocolAuth"] = pa
+			}
+			pa[p] = map[string]any{"authType": "direct", "username": "", "hasPassword": true, "fields": map[string]any{}}
 		}
 	}
 	s.Secrets[id] = sec
@@ -150,7 +163,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sort.Ints(ids)
 		out := make([]map[string]any, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, s.hosts[id])
+			h := s.hosts[id]
+			sec := s.Secrets[id]
+			h["hasPassword"], h["hasKey"], h["hasKeyPassword"] = sec["password"] != "", sec["key"] != "", sec["keyPassword"] != ""
+			out = append(out, h)
 		}
 		writeJSON(w, 200, out)
 	case r.Method == "GET" && p == "/host/folders":
@@ -206,6 +222,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if str(body["folder"]) == "" {
 			body["folder"] = nil
 		}
+		retiredToPlugin(body)
 		id := s.addLocked(body)
 		writeJSON(w, 200, s.hosts[id])
 	case r.Method == "GET" && p == "/host/status":
@@ -244,6 +261,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"username": user, "authType": h["authType"],
 			"password": s.secret(id, "password", ""), "key": nil, "keyPassword": nil, "keyType": nil})
+	case r.Method == "PUT" && strings.HasPrefix(p, "/plugins/remote-desktop/settings/host/"):
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/plugins/remote-desktop/settings/host/"))
+		h := s.hosts[id]
+		if h == nil {
+			writeJSON(w, 403, map[string]string{"error": "Access denied to host"})
+			return
+		}
+		ps, _ := h["pluginSettings"].(map[string]any)
+		if ps == nil {
+			ps = map[string]any{}
+		}
+		rd, _ := ps["remote-desktop"].(map[string]any)
+		if rd == nil { // the plugin's defaults, as Termix reports them
+			rd = map[string]any{"enableRdp": false, "enableVnc": false, "enableTelnet": false,
+				"rdpPort": float64(3389), "vncPort": float64(5900), "telnetPort": float64(23), "rdpIgnoreCert": false}
+		}
+		for k, v := range body {
+			rd[k] = v
+		}
+		ps["remote-desktop"] = rd
+		h["pluginSettings"] = ps
+		s.LastRemoteDesktop = body
+		writeJSON(w, 200, map[string]any{"id": "remote-desktop", "hostId": id, "values": rd})
 	case r.Method == "PUT" && strings.HasPrefix(p, "/plugins/web-endpoint/settings/host/"):
 		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/plugins/web-endpoint/settings/host/"))
 		h := s.hosts[id]
@@ -305,22 +345,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body["id"] = float64(id)
-		// Secrets: present = overwrite (empty = remove), absent = keep.
-		sec := s.Secrets[id]
-		if sec == nil {
-			sec = map[string]string{}
-			s.Secrets[id] = sec
-		}
-		for k, name := range map[string]string{"password": "password", "key": "key", "keyPassword": "keyPassword",
-			"rdpPassword": "proto:rdp", "vncPassword": "proto:vnc", "telnetPassword": "proto:telnet"} {
-			if v, ok := body[k].(string); ok {
-				if v == "" {
-					delete(sec, name)
-				} else {
-					sec[name] = v
-				}
+		pa := deriveProtocolAuth(old, body)
+		s.updateSecrets(id, body)
+		for proto, v := range pa { // hasPassword follows the secrets that are left
+			if m, ok := v.(map[string]any); ok && m["authType"] == "direct" {
+				m["hasPassword"] = s.Secrets[id]["proto:"+proto] != ""
 			}
-			delete(body, k)
+		}
+		body["protocolAuth"] = pa
+		retiredToPlugin(body)
+		if ps := old["pluginSettings"]; ps != nil && body["pluginSettings"] == nil {
+			body["pluginSettings"] = ps // plugin settings survive a host save
 		}
 		s.hosts[id] = body
 		writeJSON(w, 200, body)
@@ -363,6 +398,110 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"message": "shared"})
 	default:
 		writeJSON(w, 404, map[string]string{"error": "Not found"})
+	}
+}
+
+// deriveProtocolAuth is the protocol login summary after a host save: the old
+// entries, changed by the protocolAuth the body carries.
+func deriveProtocolAuth(old, body map[string]any) map[string]any {
+	pa := map[string]any{}
+	if o, ok := old["protocolAuth"].(map[string]any); ok {
+		for k, v := range o {
+			pa[k] = v
+		}
+	}
+	if in, ok := body["protocolAuth"].(map[string]any); ok {
+		for proto, v := range in {
+			l, _ := v.(map[string]any)
+			if l == nil || (str(l["authType"]) != "" && str(l["authType"]) != "direct") {
+				pa[proto] = map[string]any{"authType": "none", "username": "", "hasPassword": false, "fields": map[string]any{}}
+				continue
+			}
+			f, _ := l["fields"].(map[string]any)
+			if f == nil {
+				f = map[string]any{}
+			}
+			pa[proto] = map[string]any{"authType": "direct", "username": str(l["username"]), "hasPassword": false, "fields": f}
+		}
+	}
+	return pa
+}
+
+// retiredToPlugin drops the host fields Termix 26.11+ no longer stores in the
+// host itself (they are Remote Desktop plugin settings): a host save that
+// carries them changes nothing.
+func retiredToPlugin(body map[string]any) {
+	for _, k := range []string{"enableRdp", "enableVnc", "enableTelnet", "rdpPort", "vncPort", "telnetPort", "rdpIgnoreCert"} {
+		delete(body, k)
+	}
+}
+
+// updateSecrets applies the secret rules of a real Termix host save:
+//   - SSH host, authType password: a password only when given (empty = keep);
+//     authType key: the key only when given; none/agent: everything removed.
+//   - other main protocol (rdp/vnc/telnet): "password" only when given and
+//     NEVER removed by an empty one.
+//   - protocol logins (rdpPassword & co.): empty keeps; a protocolAuth entry
+//     with authType other than "direct" (or null) removes that login's password.
+func (s *Server) updateSecrets(id int, body map[string]any) {
+	sec := s.Secrets[id]
+	if sec == nil {
+		sec = map[string]string{}
+		s.Secrets[id] = sec
+	}
+	given := func(k string) string { v, _ := body[k].(string); return v }
+	ct := str(body["connectionType"])
+	if ct == "" {
+		ct = "ssh"
+	}
+	switch {
+	case ct != "ssh":
+		if v := given("password"); v != "" {
+			sec["password"] = v
+		}
+		delete(sec, "key")
+		delete(sec, "keyPassword")
+	case body["authType"] == "password":
+		if v := given("password"); v != "" {
+			sec["password"] = v
+		}
+		delete(sec, "key")
+		delete(sec, "keyPassword")
+	case body["authType"] == "key":
+		if v := given("key"); v != "" {
+			sec["key"] = v
+		}
+		if _, ok := body["keyPassword"]; ok {
+			if v := given("keyPassword"); v != "" {
+				sec["keyPassword"] = v
+			} else {
+				delete(sec, "keyPassword")
+			}
+		}
+		delete(sec, "password")
+	case body["authType"] == "credential":
+		delete(sec, "key")
+		delete(sec, "keyPassword")
+	default:
+		delete(sec, "password")
+		delete(sec, "key")
+		delete(sec, "keyPassword")
+	}
+	for _, p := range []string{"rdp", "vnc", "telnet"} {
+		if v := given(p + "Password"); v != "" {
+			sec["proto:"+p] = v
+		}
+	}
+	if pa, ok := body["protocolAuth"].(map[string]any); ok {
+		for proto, v := range pa {
+			l, _ := v.(map[string]any)
+			if l == nil || (str(l["authType"]) != "" && str(l["authType"]) != "direct") {
+				delete(sec, "proto:"+proto)
+			}
+		}
+	}
+	for _, k := range []string{"password", "key", "keyPassword", "rdpPassword", "vncPassword", "telnetPassword"} {
+		delete(body, k)
 	}
 }
 

@@ -96,6 +96,10 @@ func (c *Client) protocolLogin(h Host, protocol string) Login {
 			l.Password = pw
 		}
 	}
+	if l.Password == "" && l.Source == "host" && h.AuthType == "password" && protocolPasswordKey(h.ConnectionType) == protocol+"Password" {
+		// hosts saved by older Explorer versions kept the password at the host itself
+		l.Password, _ = c.HostSecret(h.ID, "password", "")
+	}
 	if l.User == "" {
 		l.User = h.Username
 	}

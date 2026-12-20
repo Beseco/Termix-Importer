@@ -115,6 +115,7 @@ func HostFromAPI(m map[string]any) Host {
 			}
 		}
 	}
+	h.applyRemoteDesktop(m)
 	if on, eps := webEndpointsFrom(m); on {
 		h.WebEndpoints = eps
 	} else {
@@ -299,9 +300,18 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 	case AuthPassword:
 		p["authType"] = "password"
 		p["credentialId"] = nil
-		if a.ClearPassword {
+		pk := protocolPasswordKey(h.ConnectionType)
+		switch {
+		case a.ClearPassword:
 			p["password"] = ""
-		} else if a.Password != "" {
+			// The stored passwords go in a first step (UpdateHostWithAuth),
+			// which also drops the saved user names: put them back.
+			if keep := h.keepProtocolLogins(); keep != nil {
+				p["protocolAuth"] = keep
+			}
+		case a.Password != "" && pk != "":
+			p[pk] = a.Password // Termix keeps a "password" of an RDP/VNC/Telnet host for good
+		case a.Password != "":
 			p["password"] = a.Password
 		}
 	case AuthCredential:
@@ -337,6 +347,85 @@ func (h Host) dropProtocolPasswords(p map[string]any) {
 	}
 }
 
+// protocolPasswordKey is the host field that carries the password of a host
+// whose main protocol is not SSH. Termix never lets the plain "password" of
+// such a host be removed again (an empty value is ignored for good), and
+// connects with the protocol's own login, so the secret belongs there.
+func protocolPasswordKey(connectionType string) string {
+	switch connectionType {
+	case RDP:
+		return "rdpPassword"
+	case VNC:
+		return "vncPassword"
+	case Telnet:
+		return "telnetPassword"
+	}
+	return ""
+}
+
+// keepProtocolLogins re-creates the logins of RDP/VNC/Telnet that had a saved
+// password — without the password, but with user name and fields.
+func (h Host) keepProtocolLogins() map[string]any {
+	var keep map[string]any
+	for proto, l := range h.ProtocolAuth {
+		if !l.HasPassword || (l.AuthType != "direct" && l.AuthType != "") {
+			continue
+		}
+		if keep == nil {
+			keep = map[string]any{}
+		}
+		fields := map[string]any{}
+		for k, v := range l.Fields {
+			fields[k] = v
+		}
+		keep[proto] = map[string]any{"authType": "direct", "username": l.Username, "fields": fields}
+	}
+	return keep
+}
+
+// hasStoredSecret reports whether Termix holds a password or key at the host
+// itself (unknown, e.g. on an older Termix, counts as yes).
+func (h Host) hasStoredSecret() bool {
+	known := false
+	for _, k := range []string{"hasPassword", "hasKey", "hasKeyPassword"} {
+		if v, ok := h.Raw[k]; ok {
+			known = true
+			if asBool(v) {
+				return true
+			}
+		}
+	}
+	return !known
+}
+
+// clearFirstPayload is the update that has to come BEFORE the login edit when
+// Termix would otherwise keep a secret that the edit means to remove:
+//   - SSH host, "Passwort entfernen": with authType "password" an empty
+//     password means "keep", so the host goes to authType "none" first.
+//   - RDP/VNC/Telnet host, "Keine"/profile/"Passwort entfernen": Termix ignores
+//     an empty password there. Only an SSH-type save wipes it, so the host
+//     briefly becomes an SSH host; the second step sets everything right.
+func (h Host) clearFirstPayload(a AuthEdit) (map[string]any, bool) {
+	nonSSH := protocolPasswordKey(h.ConnectionType) != ""
+	switch {
+	case a.Mode == AuthPassword && a.ClearPassword:
+	case nonSSH && (a.Mode == AuthNone || a.Mode == AuthProfile || a.Mode == AuthCredential):
+	default:
+		return nil, false
+	}
+	if !h.hasStoredSecret() && len(h.keepProtocolLogins()) == 0 {
+		return nil, false
+	}
+	p, err := h.UpdatePayloadWithAuth(AuthEdit{Mode: AuthNone})
+	if err != nil {
+		return nil, false
+	}
+	if nonSSH {
+		p["connectionType"] = SSH
+	}
+	return p, true
+}
+
 // CreatePayloadWithAuth is the object for POST /host/db/host (a new host),
 // with the same login rules as UpdatePayloadWithAuth: a login profile is only
 // the tag "anmeldung:<Name>" with authType "none", so no secret reaches
@@ -362,7 +451,11 @@ func (h Host) CreatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 	case AuthPassword:
 		p["authType"] = "password"
 		if a.Password != "" {
-			p["password"] = a.Password
+			if pk := protocolPasswordKey(h.ConnectionType); pk != "" {
+				p[pk] = a.Password
+			} else {
+				p["password"] = a.Password
+			}
 		}
 	case AuthCredential:
 		p["authType"] = "credential"
@@ -373,6 +466,61 @@ func (h Host) CreatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 		return nil, errors.New("Unbekannte Anmeldeart: " + a.Mode)
 	}
 	return p, nil
+}
+
+// remoteDesktopPlugin is the id of Termix' Remote Desktop plugin. Since the
+// plugin split (26.11) the switches "RDP/VNC/Telnet enabled", their ports and
+// "ignore certificate" are no longer host columns: the list reports them under
+// pluginSettings["remote-desktop"], and a host is only openable by RDP when
+// enableRdp is set there (connectionType alone is not enough).
+const remoteDesktopPlugin = "remote-desktop"
+
+// applyRemoteDesktop reads the Remote Desktop plugin's settings of a host from
+// the API object (older Termix versions have them at the top level).
+func (h *Host) applyRemoteDesktop(m map[string]any) {
+	ps, _ := m["pluginSettings"].(map[string]any)
+	rd, _ := ps[remoteDesktopPlugin].(map[string]any)
+	if rd == nil {
+		return
+	}
+	h.EnableRDP, h.EnableVNC, h.EnableTelnet = asBool(rd["enableRdp"]), asBool(rd["enableVnc"]), asBool(rd["enableTelnet"])
+	h.RDPPort, h.VNCPort, h.TelnetPort = asInt(rd["rdpPort"]), asInt(rd["vncPort"]), asInt(rd["telnetPort"])
+	h.RDPIgnoreCert = asBool(rd["rdpIgnoreCert"])
+}
+
+// remoteDesktopSettings is the body for PUT /plugins/remote-desktop/settings/host/:id
+// taken from a host payload; ok is false when the host has nothing to do with
+// remote desktop (an SSH host without these switches).
+func remoteDesktopSettings(payload map[string]any) (map[string]any, bool) {
+	on := asBool(payload["enableRdp"]) || asBool(payload["enableVnc"]) || asBool(payload["enableTelnet"])
+	if ct := asString(payload["connectionType"]); ct == RDP || ct == VNC || ct == Telnet {
+		on = true
+	}
+	if !on {
+		return nil, false
+	}
+	body := map[string]any{
+		"enableRdp":    asBool(payload["enableRdp"]),
+		"enableVnc":    asBool(payload["enableVnc"]),
+		"enableTelnet": asBool(payload["enableTelnet"]),
+	}
+	switch asString(payload["connectionType"]) {
+	case RDP:
+		body["enableRdp"] = true
+	case VNC:
+		body["enableVnc"] = true
+	case Telnet:
+		body["enableTelnet"] = true
+	}
+	for _, k := range []string{"rdpPort", "vncPort", "telnetPort"} {
+		if n := asInt(payload[k]); n > 0 {
+			body[k] = n
+		}
+	}
+	if _, ok := payload["rdpIgnoreCert"]; ok {
+		body["rdpIgnoreCert"] = asBool(payload["rdpIgnoreCert"])
+	}
+	return body, true
 }
 
 // ── lenient conversions ───────────────────────────────────────────
