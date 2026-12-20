@@ -50,6 +50,11 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
   5. [x] [erledigt] Korrektur: Statuseintrag wird nur mit allen festen Kennzeichen erkannt (Tag, 127.0.0.1, Port 1, Benutzer termix-sync-status); Anleitung und Entwurf ergänzt – 9d3a9ce (Todo #1901, Todo #1910)
 - [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.
 
+## Hosts und Ordner im Explorer anlegen (vor dem weiteren Testen von 2.13)
+- [x] [erledigt] Knöpfe „Neuer Host“ und „Neuer Ordner“, Ordner-Kontextmenü „Neuer Host hier…“ / „Unterordner anlegen…“; Anlegen über die Termix-Wege für Hosts und (leere) Ordner – b71ccc2 (Todo #2100)
+- [x] [erledigt] Test-EXE `testbuilds/2.13-b71ccc2`, Abnahme-Anleitung Teil D
+- [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung)
+
 ## Nach 2.13
 
 - [wartet] Entscheidung des Users: Woran sollen die Agenten arbeiten, solange die Tests am Windows-PC ausstehen? (Todo #1912). Vorschläge des Ideengebers:

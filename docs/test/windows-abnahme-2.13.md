@@ -1,28 +1,31 @@
 # Windows-Abnahme für Version 2.13 – alles in einem Durchgang
 
-Diese Anleitung fasst drei Prüfungen zusammen, die nur an einem echten Windows-PC gehen:
+Diese Anleitung fasst vier Prüfungen zusammen, die nur an einem echten Windows-PC gehen:
 
 | Teil | Thema | Ursprüngliches Todo |
 |---|---|---|
 | A | Anmeldeprofile („Tier 3“, „Tier 0“) | #1818 |
 | B | Karte „Letzter Server-Sync“ | #1866 |
 | C | Erreichbarkeit von Web-Geräten (Drucker, Switch, NAS) | #1878 |
+| D | Neuer Host und neuer Ordner direkt im Explorer | #2100 |
 
-Planen Sie etwa 60–90 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das Kästchen abhaken oder notieren, was anders aussah. Gefundene Abweichungen bitte **nicht** selbst beheben, nur melden (siehe ganz unten).
+Planen Sie etwa 70–100 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das Kästchen abhaken oder notieren, was anders aussah. Gefundene Abweichungen bitte **nicht** selbst beheben, nur melden (siehe ganz unten).
 
 ---
 
-## 0. Vorbereitung (einmal für alle drei Teile)
+## 0. Vorbereitung (einmal für alle Teile)
 
 ### 0.1 Testprogramm besorgen
 
-Für alle drei Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fertigen Dateien haben, sparen Sie mit A die Installation der Bauwerkzeuge. Mit B können Sie das Programm selbst bauen.
+Für alle Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fertigen Dateien haben, sparen Sie mit A die Installation der Bauwerkzeuge. Mit B können Sie das Programm selbst bauen.
 
 **A: fertige Test-EXE**
 
-Die Dateien zum Stand `21a9b94` liegen auf der Klaus-VM unter
-`/srv/klaus/projects/termix-explorer-testbuilds/2.13-21a9b94/`
-(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-21a9b94/`).
+Die Dateien zum Stand `b71ccc2` (mit „Neuer Host“/„Neuer Ordner“) liegen auf der Klaus-VM unter
+`/srv/klaus/projects/termix-explorer-testbuilds/2.13-b71ccc2/`
+(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-b71ccc2/`).
+Der ältere Ordner `2.13-21a9b94` enthält Teil D noch nicht; bitte den neuen nehmen.
+Das Sync-Paket darin ist unverändert aus `2.13-21a9b94` übernommen.
 
 1. Übertragen Sie `TermixExplorer.exe` und `SHA256SUMS.txt` in einen eigenen Ordner auf dem Windows-PC.
 2. Öffnen Sie dort PowerShell und geben Sie ein:
@@ -242,11 +245,61 @@ Hinweis: Geprüft wird nur, ob die Verbindung zustande kommt – nicht, ob die S
 
 ---
 
+## Teil D – Neuer Host und neuer Ordner (#2100)
+
+Ziel: Hosts und Ordner lassen sich direkt im Explorer anlegen und erscheinen danach auch in Termix.
+
+Vorbereitung: Explorer mit Termix verbunden (nicht offline). Für D3 ein Anmeldeprofil, z. B. „Tier 3“ (siehe Teil A).
+Die Test-Einträge heißen alle „test-…“; am Ende löschen Sie sie wieder (D7).
+
+**D1. Knöpfe sichtbar**
+- Sehen: In der Übersicht über der Tabelle stehen die Knöpfe „Neuer Host“ und „Neuer Ordner“.
+- [ ] beide Knöpfe sichtbar
+
+**D2. Neuen Ordner anlegen**
+- Tun: „Neuer Ordner“ klicken, Namen `test-ordner` eingeben, „Anlegen“.
+- Sehen: Meldung „Ordner angelegt“; der Ordner steht links im Baum (mit 0 Hosts) und ist ausgewählt.
+- Tun: Oben links auf „Aktualisieren“ (Kreispfeil) klicken.
+- Sehen: Der leere Ordner ist immer noch da.
+- [ ] Ordner angelegt und nach dem Aktualisieren noch sichtbar
+- Falls stattdessen die gelbe Meldung „Ordner nur vorläufig angelegt“ erscheint: notieren. Dann kann Ihr Termix keine leeren Ordner speichern; der Ordner bleibt, sobald ein Host darin liegt (D3).
+
+**D3. Neuen Host im Ordner anlegen (mit Anmeldeprofil)**
+- Tun: Rechtsklick auf `test-ordner` → „Neuer Host hier…“.
+- Sehen: Der Dialog heißt „Neuer Host“, im Feld „Ordner“ steht schon `test-ordner`.
+- Tun: Name `test-host-1`, Adresse `192.0.2.10`, Port 22 lassen. Unter „Anmeldung“ → „Anmeldeprofil“ → `Tier 3`. „Anlegen“.
+- Sehen: Meldung „Host angelegt“; `test-host-1` steht im Ordner und ist markiert.
+- [ ] Host angelegt, im richtigen Ordner
+
+**D4. In Termix nachsehen**
+- Tun: Termix im Browser öffnen (Knopf oben links „Termix im Browser öffnen“) und den Host `test-host-1` ansehen.
+- Sehen: Host und Ordner `test-ordner` sind vorhanden. Am Host steht das Tag `anmeldung:Tier 3`; ein Passwort ist **nicht** gespeichert.
+- [ ] in Termix vorhanden, Tag gesetzt, kein Passwort
+
+**D5. Unterordner und Host ohne Ordner**
+- Tun: Rechtsklick auf `test-ordner` → „Unterordner anlegen…“. Im Feld steht schon `test-ordner\`; dahinter `unter` ergänzen, „Anlegen“.
+- Sehen: `unter` erscheint unterhalb von `test-ordner`.
+- Tun: „Neuer Host“ klicken. Ist links ein Ordner markiert, steht er im Feld „Ordner“ – das Feld leeren. Name `test-host-2`, Adresse `192.0.2.11`, Verbindungstyp „Remote Desktop“ (Port springt auf 3389), Anmeldung „Keine“. „Anlegen“.
+- Sehen: `test-host-2` steht ohne Ordner in der Liste.
+- [ ] Unterordner angelegt
+- [ ] Host ohne Ordner angelegt
+
+**D6. Pflichtfelder**
+- Tun: „Neuer Host“, nur einen Namen eingeben, Adresse leer lassen, „Anlegen“.
+- Sehen: Rote Meldung „Name, Adresse und Port sind Pflichtfelder“; es entsteht kein Host.
+- [ ] Meldung erscheint, kein Host angelegt
+
+**D7. Aufräumen**
+- Tun: `test-host-1` und `test-host-2` markieren und löschen. Leere Test-Ordner bitte in der Termix-Weboberfläche löschen (im Explorer gibt es dafür noch keinen Knopf).
+- [ ] aufgeräumt
+
+---
+
 ## Was melden
 
 Bitte als Antwort in Klaus (oder in den jeweiligen Todos):
 
-1. **Todo-Nummer** je Teil: #1818 (A), #1866 (B), #1878 (C) – jeweils „ok“ oder „Abweichung“.
+1. **Todo-Nummer** je Teil: #1818 (A), #1866 (B), #1878 (C), #2100 (D) – jeweils „ok“ oder „Abweichung“.
 2. Bei Abweichung: **Schritt** (z. B. „B4“), **was Sie gesehen haben** statt des Erwarteten, **Gerät/Host** (Name, Art, z. B. „Drucker HP, Web, HTTPS“) und der **angezeigte Hinweistext**.
 3. **Bildschirmfoto** (Windows-Taste + Umschalt + S) bei jeder Abweichung und je eines von B3 (grüne Karte) und B4 (rote Karte). Achten Sie darauf, dass keine Passwörter im Bild sind.
 4. Was Sie **nicht getestet** haben (z. B. A5, A8) mit kurzem Grund.
