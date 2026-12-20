@@ -230,8 +230,10 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 			cp := *ex
 			item.Existing = &cp
 			if p.FolderOnCreate {
-				want.Folder = NormalizeFolder(ex.Folder)
-				item.Credential = CredentialFor(want, p, s)
+				want.Folder = ex.Folder // verbatim: an untouched folder must not be rewritten
+				cw := want
+				cw.Folder = NormalizeFolder(ex.Folder)
+				item.Credential = CredentialFor(cw, p, s)
 			}
 			item.Changes = diff(*ex, want, d.Tags)
 			if len(item.Changes) > 0 {
@@ -293,7 +295,9 @@ func diff(old, want termix.Host, srcTags []string) []Change {
 	}
 	add("name", old.Name, want.Name)
 	add("ip", old.IP, want.IP)
-	add("folder", NormalizeFolder(old.Folder), want.Folder)
+	if old.Folder != want.Folder {
+		add("folder", NormalizeFolder(old.Folder), want.Folder)
+	}
 	add("connectionType", old.ConnectionType, want.ConnectionType)
 	add("port", fmt.Sprint(old.Port), fmt.Sprint(want.Port))
 	if nt := wantTags(old.Tags, srcTags, srcTags); !sameTags(nt, old.Tags) {

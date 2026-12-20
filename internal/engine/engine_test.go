@@ -422,3 +422,20 @@ func TestLoginProfileTag(t *testing.T) {
 		t.Fatalf("vorhandenes Profil muss bleiben: %s", got)
 	}
 }
+
+func TestFolderOnCreateKeepsSlashFolderVerbatim(t *testing.T) {
+	p, s := profile(), settings()
+	p.FolderMapping = map[string]string{}
+	p.FolderOnCreate = true
+	existing := []termix.Host{existingHost(1, "web", "10.0.0.1", "Server / Linux", termix.SSH)}
+	devs := []sources.Device{dev("k1", "web2", "10.0.0.1", "linux", "Quelle")}
+	it := findItem(t, BuildPlan(devs, existing, map[string]int{"k1": 1}, p, s), "k1")
+	if it.Desired.Folder != "Server / Linux" {
+		t.Fatalf("folder must stay verbatim: %q", it.Desired.Folder)
+	}
+	for _, c := range it.Changes {
+		if c.Field == "folder" {
+			t.Fatalf("no sham folder change: %+v", it.Changes)
+		}
+	}
+}

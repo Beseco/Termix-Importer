@@ -80,35 +80,92 @@ func CleanTags(tags []string) ([]string, error) {
 	return out, nil
 }
 
-// CleanHostEdit validates and cleans the text fields of the host dialog.
+// CleanHostEdit validates and cleans the text fields of the host dialog for
+// a new host: everything is checked.
 func CleanHostEdit(edit Host) (Host, error) {
+	return CleanHostEditFrom(Host{}, edit)
+}
+
+// CleanHostEditFrom is CleanHostEdit for editing the stored host orig: a
+// field that is unchanged keeps its stored value untouched (and unchecked), so
+// existing data that breaks today's limits or was written by Termix itself
+// (folder "A / B", long notes, long tags) never blocks saving something else.
+// Only changed fields and new tags are validated.
+func CleanHostEditFrom(orig, edit Host) (Host, error) {
 	var err error
-	if edit.Name, err = CleanText("Name", edit.Name, maxNameLen); err != nil {
+	text := func(label string, cur *string, old string, max int) error {
+		if *cur == old {
+			return nil
+		}
+		*cur, err = CleanText(label, *cur, max)
+		return err
+	}
+	if err = text("Name", &edit.Name, orig.Name, maxNameLen); err != nil {
 		return edit, err
 	}
-	if edit.IP, err = CleanText("Adresse", edit.IP, maxAddrLen); err != nil {
+	if err = text("Adresse", &edit.IP, orig.IP, maxAddrLen); err != nil {
 		return edit, err
 	}
-	if edit.Name == "" || edit.IP == "" || edit.Port <= 0 || edit.Port > 65535 {
+	if strings.TrimSpace(edit.Name) == "" || strings.TrimSpace(edit.IP) == "" || edit.Port <= 0 || edit.Port > 65535 {
 		return edit, errors.New("Name, Adresse und Port sind Pflichtfelder")
 	}
-	if edit.Username, err = CleanText("Benutzer", edit.Username, maxUserLen); err != nil {
+	if err = text("Benutzer", &edit.Username, orig.Username, maxUserLen); err != nil {
 		return edit, err
 	}
-	if edit.RDPUser, err = CleanText("RDP-Benutzer", edit.RDPUser, maxUserLen); err != nil {
+	if err = text("RDP-Benutzer", &edit.RDPUser, orig.RDPUser, maxUserLen); err != nil {
 		return edit, err
 	}
-	if edit.RDPDomain, err = CleanText("RDP-Domäne", edit.RDPDomain, maxUserLen); err != nil {
+	if err = text("RDP-Domäne", &edit.RDPDomain, orig.RDPDomain, maxUserLen); err != nil {
 		return edit, err
 	}
-	if edit.Folder, err = CleanFolder(edit.Folder); err != nil {
-		return edit, err
+	if edit.Folder != orig.Folder {
+		if edit.Folder, err = CleanFolder(edit.Folder); err != nil {
+			return edit, err
+		}
 	}
-	if edit.Tags, err = CleanTags(edit.Tags); err != nil {
-		return edit, err
+	if !sameList(edit.Tags, orig.Tags) {
+		known := map[string]bool{}
+		for _, t := range orig.Tags {
+			known[t] = true
+		}
+		var out []string
+		seen := map[string]bool{}
+		for _, t := range edit.Tags {
+			if !known[t] {
+				c, err := CleanTags([]string{t})
+				if err != nil {
+					return edit, err
+				}
+				if len(c) == 0 {
+					continue
+				}
+				t = c[0]
+			}
+			if seen[t] {
+				continue
+			}
+			seen[t] = true
+			out = append(out, t)
+		}
+		if len(out) > maxTags && len(out) > len(orig.Tags) {
+			return edit, errors.New("Tags: zu viele")
+		}
+		edit.Tags = out
 	}
-	if hasControl(edit.Notes, true) || utf8.RuneCountInString(edit.Notes) > maxNotesLen {
+	if edit.Notes != orig.Notes && (hasControl(edit.Notes, true) || utf8.RuneCountInString(edit.Notes) > maxNotesLen) {
 		return edit, errors.New("Notizen: zu lang oder ungültige Zeichen")
 	}
 	return edit, nil
+}
+
+func sameList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

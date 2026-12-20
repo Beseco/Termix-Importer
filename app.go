@@ -256,7 +256,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 // applyHostEdit puts the fields of the host dialog onto h (the stored host,
 // or an empty one for a new host). Name, address and port are required.
 func applyHostEdit(h termix.Host, edit termix.Host) (termix.Host, error) {
-	edit, err := termix.CleanHostEdit(edit)
+	edit, err := termix.CleanHostEditFrom(h, edit)
 	if err != nil {
 		return h, err
 	}
@@ -343,6 +343,9 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 
 // MoveHosts puts hosts into a folder ("" = no folder).
 func (a *App) MoveHosts(ids []int, folder string) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -371,6 +374,9 @@ func (a *App) MoveHosts(ids []int, folder string) error {
 }
 
 func (a *App) DeleteHosts(ids []int) (int, error) {
+	if a.locked() {
+		return 0, errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return 0, err
@@ -393,6 +399,9 @@ func (a *App) DeleteHosts(ids []int) (int, error) {
 }
 
 func (a *App) RenameFolder(oldName, newName string) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
