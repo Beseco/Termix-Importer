@@ -217,6 +217,9 @@ func (a *App) cached(id int) (termix.Host, error) {
 // "Anmeldung" section: a new host password only when typed (write-only), the
 // profile choice as host tag; see termix.Host.UpdatePayloadWithAuth.
 func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -253,11 +256,12 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 // applyHostEdit puts the fields of the host dialog onto h (the stored host,
 // or an empty one for a new host). Name, address and port are required.
 func applyHostEdit(h termix.Host, edit termix.Host) (termix.Host, error) {
-	if strings.TrimSpace(edit.Name) == "" || strings.TrimSpace(edit.IP) == "" || edit.Port <= 0 || edit.Port > 65535 {
-		return h, errors.New("Name, Adresse und Port sind Pflichtfelder")
+	edit, err := termix.CleanHostEdit(edit)
+	if err != nil {
+		return h, err
 	}
-	h.Name, h.IP, h.Port, h.Username = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.IP), edit.Port, edit.Username
-	h.Folder, h.Tags, h.Notes = engine.NormalizeFolder(edit.Folder), edit.Tags, edit.Notes
+	h.Name, h.IP, h.Port, h.Username = edit.Name, edit.IP, edit.Port, edit.Username
+	h.Folder, h.Tags, h.Notes = edit.Folder, edit.Tags, edit.Notes
 	h.ConnectionType = edit.ConnectionType
 	if h.ConnectionType == "" {
 		h.ConnectionType = termix.SSH
@@ -281,6 +285,9 @@ func applyHostEdit(h termix.Host, edit termix.Host) (termix.Host, error) {
 // follows the same rules as SaveHost: a login profile is only the host tag
 // (no password in Termix), a host password only when typed.
 func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, error) {
+	if a.locked() {
+		return termix.Host{}, errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return termix.Host{}, err
@@ -297,6 +304,7 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 	if err != nil {
 		return termix.Host{}, err
 	}
+	_ = a.hostVault().ForgetHost(created.ID) // a reused ID must not inherit an old remembered password
 	a.mu.Lock()
 	if a.hosts != nil {
 		a.hosts[created.ID] = created
@@ -310,11 +318,17 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 // explorer then shows the folder only until the next reload, unless a host
 // is put into it first.
 func (a *App) CreateFolder(name string) (stored bool, err error) {
+	if a.locked() {
+		return false, errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return false, err
 	}
-	name = engine.NormalizeFolder(name)
+	name, err = termix.CleanFolder(name)
+	if err != nil {
+		return false, err
+	}
 	if name == "" {
 		return false, errors.New("Ordnername fehlt")
 	}
