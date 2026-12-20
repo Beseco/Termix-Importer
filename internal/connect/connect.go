@@ -39,7 +39,8 @@ func SSHArgs(t Target) []string {
 	if t.User != "" {
 		dest = t.User + "@" + t.Address
 	}
-	return append(args, dest)
+	// "--": whatever follows is the destination, never an option.
+	return append(args, "--", dest)
 }
 
 // RDPOptions control the session window.
@@ -119,7 +120,11 @@ func TerminalCommand(terminal, wtPath, sshPath, title string, sshArgs []string) 
 	}
 }
 
-func quotePS(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+// PowerShell treats the typographic single quotes like the straight one.
+var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019",
+	"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+func quotePS(s string) string { return "'" + psQuotes.Replace(s) + "'" }
 
 func quoteAllPS(in []string) []string {
 	out := make([]string, len(in))
@@ -131,8 +136,8 @@ func quoteAllPS(in []string) []string {
 
 // OpenSSH starts an interactive ssh session in a terminal window.
 func OpenSSH(t Target, opt Options) error {
-	if t.Address == "" {
-		return errors.New("Host hat keine Adresse")
+	if err := checkTarget(t, opt.Terminal); err != nil {
+		return err
 	}
 	sshPath, err := findSSH()
 	if err != nil {
@@ -146,11 +151,7 @@ func OpenSSH(t Target, opt Options) error {
 			return errors.New("Windows Terminal ist nicht installiert — in den Einstellungen ein anderes Terminal wählen")
 		}
 	}
-	title := t.Name
-	if title == "" {
-		title = t.Address
-	}
-	exe, args, newConsole := TerminalCommand(opt.Terminal, wt, sshPath, title, SSHArgs(t))
+	exe, args, newConsole := TerminalCommand(opt.Terminal, wt, sshPath, windowTitle(t), SSHArgs(t))
 	return start(exec.Command(exe, args...), newConsole)
 }
 

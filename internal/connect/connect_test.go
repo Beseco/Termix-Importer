@@ -6,10 +6,10 @@ import (
 )
 
 func TestSSHArgs(t *testing.T) {
-	if got := fmt.Sprint(SSHArgs(Target{Address: "10.0.0.1", Port: 22, User: "root"})); got != "[root@10.0.0.1]" {
+	if got := fmt.Sprint(SSHArgs(Target{Address: "10.0.0.1", Port: 22, User: "root"})); got != "[-- root@10.0.0.1]" {
 		t.Fatal(got)
 	}
-	if got := fmt.Sprint(SSHArgs(Target{Address: "srv", Port: 2222})); got != "[-p 2222 srv]" {
+	if got := fmt.Sprint(SSHArgs(Target{Address: "srv", Port: 2222})); got != "[-p 2222 -- srv]" {
 		t.Fatal(got)
 	}
 }
