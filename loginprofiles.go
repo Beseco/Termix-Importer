@@ -30,6 +30,9 @@ func (a *App) GetLoginProfiles() ([]logins.Profile, error) {
 // SaveLoginProfiles replaces the list (saved passwords that are no longer
 // allowed are deleted).
 func (a *App) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
 	saved, err := a.store.SaveLoginProfiles(list)
 	if err != nil {
 		if saved != nil { // saved, but an old password could not be deleted
@@ -42,6 +45,9 @@ func (a *App) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error)
 
 // SetLoginPassword saves (or with "" deletes) the password of a saved profile.
 func (a *App) SetLoginPassword(name, password string) error {
+	if a.locked() {
+		return errLocked
+	}
 	list, err := a.store.LoginProfiles()
 	if err != nil {
 		return err
@@ -194,7 +200,12 @@ func (a *App) hostVault() *logins.HostVault {
 func (a *App) CountRememberedHostPasswords() int { return a.hostVault().Count() }
 
 // ForgetRememberedHostPasswords removes all passwords remembered without profile.
-func (a *App) ForgetRememberedHostPasswords() (int, error) { return a.hostVault().ForgetAll() }
+func (a *App) ForgetRememberedHostPasswords() (int, error) {
+	if a.locked() {
+		return 0, errLocked
+	}
+	return a.hostVault().ForgetAll()
+}
 
 // rememberedHostPassword is a password remembered for a host without profile.
 func (a *App) rememberedHostPassword(h termix.Host, proto string) string {

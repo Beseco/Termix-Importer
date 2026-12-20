@@ -12,7 +12,7 @@ import {
     Star16Regular,
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
-import {folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
+import {FOLDER_SEP, folderSegments, Host, HostState, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 
 /** Tree node: folder or host. */
 interface FolderNode {
@@ -38,14 +38,14 @@ function buildTree(hosts: Host[], folders: string[]): FolderNode {
         const hit = index.get(path)
         if (hit) return hit
         const segs = folderSegments(path)
-        const parent = ensure(segs.slice(0, -1).join('\\'))
+        const parent = ensure(segs.slice(0, -1).join(FOLDER_SEP))
         const node: FolderNode = {kind: 'folder', path, name: segs[segs.length - 1], folders: [], hosts: [], total: 0}
         parent.folders.push(node)
         index.set(path, node)
         return node
     }
-    for (const f of folders) ensure(folderSegments(f).join('\\'))
-    for (const h of hosts) ensure(folderSegments(h.folder ?? '').join('\\')).hosts.push(h)
+    for (const f of folders) ensure(folderSegments(f).join(FOLDER_SEP))
+    for (const h of hosts) ensure(folderSegments(h.folder ?? '').join(FOLDER_SEP)).hosts.push(h)
     const finish = (n: FolderNode): number => {
         n.folders.sort((a, b) => natural(a.name, b.name))
         n.hosts.sort((a, b) => natural(a.name, b.name))
@@ -246,8 +246,8 @@ export default function NavTree(p: NavTreeProps) {
                 else if (cur?.kind === 'host' && cur.open) toggleHost(cur.host.id, false)
                 else if (cur?.kind === 'web') select({kind: 'host', host: cur.host, depth: 0, open: true})
                 else if (cur) {
-                    const parent = cur.kind === 'host' ? folderSegments(cur.host.folder).join('\\') :
-                        folderSegments(cur.node.path).slice(0, -1).join('\\')
+                    const parent = cur.kind === 'host' ? folderSegments(cur.host.folder).join(FOLDER_SEP) :
+                        folderSegments(cur.node.path).slice(0, -1).join(FOLDER_SEP)
                     if (parent) p.onSelectFolder(parent)
                 }
                 break

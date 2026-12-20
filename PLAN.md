@@ -58,7 +58,7 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Sicherheitslücke geschlossen: Manipulierte Hostnamen, Adressen oder Benutzernamen aus Termix können beim Öffnen im eigenen Terminal-Fenster keine fremden Befehle mehr starten; der Explorer bricht dann mit einer verständlichen Meldung ab (Todo #2122). Braucht ein neues Testprogramm (#2120)
 - [x] [erledigt] Beim Wechsel auf ein Anmeldeprofil bleibt kein Passwort des Hosts mehr in Termix: auch das Sudo-Passwort wird entfernt (am echten Termix geprüft), verknüpfte Zugangsdaten bei Remote-Desktop/VNC/Telnet werden gelöst und ein auf dem PC gemerktes Passwort wird gleich beim ersten Wechsel vergessen. Das Autostart-Passwort gibt es in Termix nicht mehr (Todo #2123)
 - [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung, Todo #2102)
-- [ ] [wartet] Entscheidung des Users: Unterordner mit „ / “ wie Termix trennen? (Frage #2110, Umsetzung #2103). Bei „Ja“ muss das Testprogramm neu gebaut werden.
+- [x] [erledigt] Unterordner werden jetzt wie im aktuellen Termix mit „ / “ getrennt („Server / Linux“); mit „\“ oder „/“ Eingetipptes wird umgewandelt, ältere Ordner mit „\“ werden beim Laden in Termix automatisch umbenannt, damit sie dort verschachtelt erscheinen (Todo #2103). Braucht ein neues Testprogramm.
 
 ## Nach 2.13
 

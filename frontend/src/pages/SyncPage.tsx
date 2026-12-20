@@ -55,7 +55,7 @@ import {
     ServerMultiple20Regular,
     WifiSettings20Regular,
 } from '@fluentui/react-icons'
-import {App, engine, errMsg, EventsOn, formatDate, hostsource, main, Profile, relativeTime, splitTags, store, termix} from '../api'
+import {App, engine, errMsg, EventsOn, FOLDER_SEP, formatDate, hostsource, joinFolder, main, Profile, relativeTime, splitTags, store, termix} from '../api'
 import {Card, Page, Section, useFormStyles} from '../components/layout'
 import {ConfirmDialog, FolderCombobox} from '../components/dialogs'
 import {useNotify} from '../components/notify'
@@ -246,7 +246,7 @@ function RulesForm(p: {
     const setMap = (src: string, target: string) => p.onChange({folderMapping: {...pr.folderMapping, [src]: target}})
     // Same rule as the engine: mapped folder, else default folder, else source folder.
     const target = (src: string) =>
-        (pr.folderMapping?.[src] || pr.defaultFolder || src).split(/[\\/]/).map(x => x.trim()).filter(Boolean).join('\\')
+        (pr.folderMapping?.[src] || pr.defaultFolder || src).split(/[\\/]/).map(x => x.trim()).filter(Boolean).join(FOLDER_SEP)
     const setCred = (folder: string, cred: string) => {
         const next = {...pr.credByFolder}
         if (cred) next[folder] = cred
@@ -283,7 +283,7 @@ function RulesForm(p: {
                                 <TableCell><ArrowRight16Regular/></TableCell>
                                 <TableCell>
                                     <FolderCombobox value={pr.folderMapping?.[r] ?? ''} folders={p.termixFolders}
-                                                    placeholder={r.replace(/\//g, '\\')} onChange={v => setMap(r, v)}/>
+                                                    placeholder={joinFolder(r)} onChange={v => setMap(r, v)}/>
                                 </TableCell>
                                 <TableCell>
                                     {credBox(pr.credByFolder?.[target(r)] ?? '', v => setCred(target(r), v), 'Standard')}

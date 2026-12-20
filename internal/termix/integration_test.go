@@ -12,7 +12,8 @@ import (
 //	TERMIX_TEST_URL=http://host.docker.internal:18480 TERMIX_TEST_KEY=tmx_... go test ./internal/termix -run Integration -v
 //
 // Der Schlüssel braucht den Umfang „full“. Es werden Hosts mit Namen „it-…“
-// angelegt und am Ende wieder gelöscht.
+// angelegt und am Ende wieder gelöscht. Ausnahme: der leere Ordner „IT-Leer“
+// (TestIntegrationFolders) bleibt stehen, weil es keine Ordner-Löschfunktion gibt.
 func realClient(t *testing.T) *Client {
 	t.Helper()
 	u, k := os.Getenv("TERMIX_TEST_URL"), os.Getenv("TERMIX_TEST_KEY")

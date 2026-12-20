@@ -39,11 +39,8 @@ type API interface {
 	ShareHostWithRole(hostID, roleID int) error
 }
 
-// NormalizeFolder converts source paths to Termix' backslash separators.
-func NormalizeFolder(f string) string {
-	f = strings.TrimSpace(strings.ReplaceAll(f, "/", `\`))
-	return strings.Trim(f, `\`)
-}
+// NormalizeFolder converts source paths to Termix' " / " sub-folder notation.
+func NormalizeFolder(f string) string { return termix.JoinFolder(f) }
 
 // TargetFolder applies the profile's folder mapping to a source folder.
 func TargetFolder(p store.Profile, sourceFolder string) string {

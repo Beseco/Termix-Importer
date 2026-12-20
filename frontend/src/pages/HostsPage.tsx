@@ -70,7 +70,7 @@ import {
     WindowConsole20Regular,
     WindowNew20Regular,
 } from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, Host, HostState, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
+import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
 import HostEditor, {newHost} from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
@@ -358,7 +358,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     }
 
     const visible = useMemo(() => shownHosts.filter(h => {
-        if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + '\\')) return false
+        if (selFolder && h.folder !== selFolder && !h.folder.startsWith(selFolder + FOLDER_SEP)) return false
         if (typeFilter !== 'all' && h.connectionType !== typeFilter) return false
         return matches(h, query)
     }), [shownHosts, selFolder, query, typeFilter])
@@ -448,7 +448,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     }
 
     const createFolder = async (value: string) => {
-        const name = value.replace(/\//g, '\\').split('\\').map(x => x.trim()).filter(Boolean).join('\\')
+        const name = joinFolder(value)
         if (!name) {
             notify('error', 'Ordner nicht angelegt', 'Bitte einen Namen eingeben.')
             return
@@ -694,7 +694,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                          className={mergeClasses(s.tab, activeTab === 'overview' && s.tabActive)}
                          onClick={() => setActiveTab('overview')}>
                         <Grid20Regular/>
-                        <span className={s.tabLabel}>{selFolder ? selFolder.split('\\').pop() : 'Übersicht'}</span>
+                        <span className={s.tabLabel}>{selFolder ? folderSegments(selFolder).pop() : 'Übersicht'}</span>
                     </div>
                     {sessions.map(x => (
                         <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={`${x.host.name} — ${x.host.ip}`}
@@ -771,7 +771,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <Tooltip content={offline ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
                                  relationship="description">
                             <Button icon={<FolderAdd20Regular/>} disabled={offline}
-                                    onClick={() => setNewFolder(selFolder ? `${selFolder}\\` : '')}>Neuer Ordner</Button>
+                                    onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
                         </Tooltip>
                         <Toolbar size="small">
                             <Tooltip content={selectedIds.length && selectedIds.every(id => favorites.includes(id))
@@ -929,7 +929,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <MenuItem icon={<Add20Regular/>} disabled={offline}
                                   onClick={() => setEditing(newHost(folderMenu?.path ?? ''))}>Neuer Host hier…</MenuItem>
                         <MenuItem icon={<FolderAdd20Regular/>} disabled={offline}
-                                  onClick={() => setNewFolder(folderMenu?.path ? `${folderMenu.path}\\` : '')}>Unterordner anlegen…</MenuItem>
+                                  onClick={() => setNewFolder(folderMenu?.path ? `${folderMenu.path}${FOLDER_SEP}` : '')}>Unterordner anlegen…</MenuItem>
                         <MenuDivider/>
                         <MenuItem icon={<Edit20Regular/>} disabled={offline} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
                         <MenuItem icon={<FolderProhibited20Regular/>} disabled={offline} onClick={() => setDissolving(folderMenu?.path ?? null)}>

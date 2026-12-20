@@ -39,15 +39,23 @@ export const CONNECTION_LABEL: Record<string, string> = {
     telnet: 'Telnet',
 }
 
-/** Split a Termix folder path ("A\B\C") into segments. */
+/** Sub-folders are separated like in Termix: "A / B / C". */
+export const FOLDER_SEP = ' / '
+
+/** Split a Termix folder path ("A / B / C") into segments. */
 export function folderSegments(f: string): string[] {
     return f.split(/[\\/]/).map(s => s.trim()).filter(Boolean)
+}
+
+/** Typed path ("A\B", "A/B") in Termix notation ("A / B"). */
+export function joinFolder(f: string): string {
+    return folderSegments(f).join(FOLDER_SEP)
 }
 
 export function parentFolder(f: string): string {
     const s = folderSegments(f)
     s.pop()
-    return s.join('\\')
+    return s.join(FOLDER_SEP)
 }
 
 export function formatDate(iso: string): string {

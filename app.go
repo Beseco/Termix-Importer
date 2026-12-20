@@ -105,7 +105,12 @@ func (a *App) StartPage() string { return os.Getenv("TERMIX_EXPLORER_PAGE") }
 
 func (a *App) GetSettings() (store.Settings, error) { return a.store.Settings() }
 
-func (a *App) SaveSettings(s store.Settings) error { return a.store.SaveSettings(s) }
+func (a *App) SaveSettings(s store.Settings) error {
+	if a.locked() {
+		return errLocked
+	}
+	return a.store.SaveSettings(s)
+}
 
 // TestConnection checks unsaved settings and returns the number of hosts.
 func (a *App) TestConnection(s store.Settings) (string, error) {
@@ -159,6 +164,11 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	if err != nil {
 		return HostsResult{}, err
 	}
+	if r.Mode == hostsource.ModeTermix && cfg.Remote != nil && migrateBackslashFolders(clientFor(s), r) {
+		if r2, err := hostsource.Load(cfg); err == nil {
+			r = r2
+		}
+	}
 	hosts := r.Hosts
 	folders := map[string]bool{}
 	cache := make(map[int]termix.Host, len(hosts))
@@ -189,6 +199,33 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
 	}
 	return res, nil
+}
+
+// migrateBackslashFolders renames folders written by older explorer versions
+// ("Server\\Linux") to the notation of current Termix ("Server / Linux"), so
+// they nest there. Best effort: a folder that cannot be renamed stays as it is.
+// Reports whether anything was renamed.
+func migrateBackslashFolders(c interface{ RenameFolder(string, string) error }, r hostsource.Result) bool {
+	old := map[string]bool{}
+	for _, h := range r.Hosts {
+		if strings.Contains(h.Folder, `\`) {
+			old[h.Folder] = true
+		}
+	}
+	for _, f := range r.Folders {
+		if strings.Contains(f, `\`) {
+			old[f] = true
+		}
+	}
+	names := keys(old)
+	sort.Strings(names)
+	done := false
+	for _, f := range names {
+		if n := engine.NormalizeFolder(f); n != "" && n != f && c.RenameFolder(f, n) == nil {
+			done = true
+		}
+	}
+	return done
 }
 
 // ServerSyncStatus tells when the Server-Sync (Docker container) last ran,
@@ -541,9 +578,17 @@ func (a *App) SourceTypes() []SourceType {
 
 func (a *App) ListProfiles() ([]store.Profile, error) { return a.store.Profiles() }
 
-func (a *App) SaveProfile(p store.Profile) (store.Profile, error) { return a.store.SaveProfile(p) }
+func (a *App) SaveProfile(p store.Profile) (store.Profile, error) {
+	if a.locked() {
+		return store.Profile{}, errLocked
+	}
+	return a.store.SaveProfile(p)
+}
 
 func (a *App) DeleteProfile(id string) error {
+	if a.locked() {
+		return errLocked
+	}
 	a.mu.Lock()
 	delete(a.plans, id)
 	a.mu.Unlock()
@@ -559,6 +604,9 @@ func (a *App) PickFile(title, pattern string) (string, error) {
 
 // PreviewSync discovers the source and returns the plan (nothing is changed).
 func (a *App) PreviewSync(profileID string) (engine.Plan, error) {
+	if a.locked() {
+		return engine.Plan{}, errLocked
+	}
 	p, err := a.store.Profile(profileID)
 	if err != nil {
 		return engine.Plan{}, err
@@ -592,6 +640,9 @@ func (a *App) CancelPreview() {
 // RunSync executes the last previewed plan. skipKeys excludes plan items
 // the user unticked in the preview.
 func (a *App) RunSync(profileID string, deleteOrphans bool, skipKeys []string) (store.RunRecord, error) {
+	if a.locked() {
+		return store.RunRecord{}, errLocked
+	}
 	p, err := a.store.Profile(profileID)
 	if err != nil {
 		return store.RunRecord{}, err

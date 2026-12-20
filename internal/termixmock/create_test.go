@@ -12,7 +12,7 @@ import (
 func TestCreateHostWithProfile(t *testing.T) {
 	m, c := setup(t)
 	h := termix.Host{Name: "neu-srv", IP: "10.1.2.3", Port: 22, Username: "root", ConnectionType: termix.SSH,
-		EnableSSH: true, SSHPort: 22, Folder: `Server\Linux`, Tags: []string{"linux"}}
+		EnableSSH: true, SSHPort: 22, Folder: `Server / Linux`, Tags: []string{"linux"}}
 	p, err := h.CreatePayloadWithAuth(termix.AuthEdit{Mode: termix.AuthProfile, Profile: "Tier 3"})
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestCreateHostWithProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ID == 0 || created.Name != "neu-srv" || created.Folder != `Server\Linux` || logins.FromTags(created.Tags) != "Tier 3" {
+	if created.ID == 0 || created.Name != "neu-srv" || created.Folder != `Server / Linux` || logins.FromTags(created.Tags) != "Tier 3" {
 		t.Fatalf("angelegt: %+v", created)
 	}
 	if _, ok := m.LastCreate["password"]; ok || m.LastCreate["authType"] != "none" {
@@ -35,7 +35,7 @@ func TestCreateHostWithProfile(t *testing.T) {
 		t.Fatalf("Liste: %+v", hosts)
 	}
 	folders, _ := c.ListFolders()
-	if strings.Join(folders, "|") != `Server\Linux` {
+	if strings.Join(folders, "|") != `Server / Linux` {
 		t.Fatalf("Ordner: %v", folders)
 	}
 }
@@ -58,21 +58,37 @@ func TestCreateHostPasswordAndErrors(t *testing.T) {
 
 func TestCreateEmptyFolder(t *testing.T) {
 	m, c := setup(t)
-	if err := c.CreateFolder(`Neu\Leer`); err != nil {
+	if err := c.CreateFolder(`Neu / Leer`); err != nil {
 		t.Fatal(err)
 	}
 	folders, err := c.ListFolders()
-	if err != nil || strings.Join(folders, "|") != `Neu\Leer` {
+	if err != nil || strings.Join(folders, "|") != `Neu / Leer` {
 		t.Fatalf("leerer Ordner fehlt: %v %v", folders, err)
 	}
 	if err := c.RenameFolder("Neu", "Alt"); err != nil {
 		t.Fatal(err)
 	}
-	if folders, _ = c.ListFolders(); strings.Join(folders, "|") != `Alt\Leer` {
+	if folders, _ = c.ListFolders(); strings.Join(folders, "|") != `Alt / Leer` {
 		t.Fatalf("nach Umbenennen: %v", folders)
 	}
 	m.NoFolderRecords = true
 	if err := c.CreateFolder("X"); !errors.Is(err, termix.ErrNotFound) {
 		t.Fatalf("altes Termix: %v", err)
+	}
+}
+
+// Ordner aus älteren Explorer-Versionen ("A\B") werden zu "A / B" umbenannt
+// und verschachteln sich dann wie im aktuellen Termix.
+func TestRenameBackslashFolderToTermixNotation(t *testing.T) {
+	_, c := setup(t)
+	if err := c.CreateFolder(`Alt\Leer`); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RenameFolder(`Alt\Leer`, "Alt / Leer"); err != nil {
+		t.Fatal(err)
+	}
+	folders, err := c.ListFolders()
+	if err != nil || strings.Join(folders, "|") != `Alt / Leer` {
+		t.Fatalf("%v %v", folders, err)
 	}
 }

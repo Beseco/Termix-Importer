@@ -211,8 +211,8 @@ export default function HostEditor(p: {
                             <Input value={h.username} onChange={(_, d) => set({username: d.value})}/>
                         </Field>
                     </div>
-                    <Field label="Ordner" hint={isNew ? 'Leer lassen = ohne Ordner. Unterordner mit \\ trennen, z. B. Server\\Linux'
-                        : 'Unterordner mit \\ trennen, z. B. Server\\Linux'}>
+                    <Field label="Ordner" hint={isNew ? 'Leer lassen = ohne Ordner. Unterordner mit \\ oder / trennen, z. B. Server / Linux'
+                        : 'Unterordner mit \\ oder / trennen, z. B. Server / Linux'}>
                         <FolderCombobox value={h.folder} folders={p.folders} onChange={v => set({folder: v})}/>
                     </Field>
                     <Field label="Tags" hint="Kommagetrennt">

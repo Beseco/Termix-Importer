@@ -372,14 +372,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		n := 0
 		for _, h := range s.hosts {
 			f := str(h["folder"])
-			if f == oldName || strings.HasPrefix(f, oldName+`\`) {
+			if f == oldName || strings.HasPrefix(f, oldName+" / ") {
 				h["folder"] = newName + strings.TrimPrefix(f, oldName)
 				n++
 			}
 		}
 		var renamed []string
 		for f := range s.Folders {
-			if f == oldName || strings.HasPrefix(f, oldName+`\`) {
+			if f == oldName || strings.HasPrefix(f, oldName+" / ") {
 				renamed = append(renamed, f)
 			}
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 func TestCleanFolder(t *testing.T) {
-	for in, want := range map[string]string{`a\\b`: `a\b`, ` a / b/ `: `a\b`, `\\`: ``, "": ``} {
+	for in, want := range map[string]string{`a\\b`: `a / b`, ` a / b/ `: `a / b`, `x\y/z`: `x / y / z`, `\\`: ``, "": ``} {
 		if got, err := CleanFolder(in); err != nil || got != want {
 			t.Errorf("%q -> %q, %v; want %q", in, got, err, want)
 		}
@@ -80,7 +80,7 @@ func TestEditChecksNewValues(t *testing.T) {
 	}
 	e = orig
 	e.Folder = "A/B"
-	if got, err := CleanHostEditFrom(orig, e); err != nil || got.Folder != `A\B` {
+	if got, err := CleanHostEditFrom(orig, e); err != nil || got.Folder != `A / B` {
 		t.Fatalf("changed folder is normalized: %v %q", err, got.Folder)
 	}
 	if _, err := CleanHostEdit(Host{Name: "a", IP: "i", Port: 22, Notes: strings.Repeat("n", 10001)}); err == nil {

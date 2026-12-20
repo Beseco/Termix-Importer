@@ -43,16 +43,26 @@ func CleanText(label, s string, max int) (string, error) {
 	return s, nil
 }
 
-// CleanFolder normalizes a folder path: "/" becomes "\", every part is
-// trimmed, empty parts (doubled backslashes) are dropped.
-func CleanFolder(s string) (string, error) {
+// FolderSep separates sub-folders in Termix ("Server / Linux"). A plain
+// backslash or slash is just a character in a Termix folder name.
+const FolderSep = " / "
+
+// JoinFolder turns a typed path ("a\\b", "a/b", " a / b ") into Termix'
+// notation: every part trimmed, empty parts dropped, joined with " / ".
+func JoinFolder(s string) string {
 	var parts []string
 	for _, p := range strings.Split(strings.ReplaceAll(s, "/", `\`), `\`) {
 		if p = strings.TrimSpace(p); p != "" {
 			parts = append(parts, p)
 		}
 	}
-	return CleanText("Ordner", strings.Join(parts, `\`), maxFolderLen)
+	return strings.Join(parts, FolderSep)
+}
+
+// CleanFolder normalizes a folder path ("\" and "/" become " / ", every
+// part is trimmed, empty parts are dropped) and checks the text.
+func CleanFolder(s string) (string, error) {
+	return CleanText("Ordner", JoinFolder(s), maxFolderLen)
 }
 
 // CleanTags trims tags, drops empty and duplicate ones and rejects commas

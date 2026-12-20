@@ -13,7 +13,7 @@ import (
 func profile() store.Profile {
 	return store.Profile{
 		ID: "p1", Name: "VMware Prod", SourceType: "vmware",
-		FolderMapping: map[string]string{"DC/Linux": `Server\Linux`},
+		FolderMapping: map[string]string{"DC/Linux": `Server / Linux`},
 		CredByFolder:  map[string]string{},
 		CredLinux:     "LinuxAdmin",
 		Tags:          []string{"prod"},
@@ -31,14 +31,14 @@ func dev(key, name, ip, os, folder string) sources.Device {
 func TestBuildHostMapsFolderAndType(t *testing.T) {
 	p, s := profile(), settings()
 	h := BuildHost(dev("k", "web", "10.0.0.1", "Ubuntu Linux", "DC/Linux"), p, s)
-	if h.Folder != `Server\Linux` || h.ConnectionType != termix.SSH || h.Port != 22 || h.Username != "root" {
+	if h.Folder != `Server / Linux` || h.ConnectionType != termix.SSH || h.Port != 22 || h.Username != "root" {
 		t.Fatalf("linux host wrong: %+v", h)
 	}
 	if fmt.Sprint(h.Tags) != "[vmware linux prod]" {
 		t.Fatalf("tags: %v", h.Tags)
 	}
 	w := BuildHost(dev("k2", "dc01", "10.0.0.2", "Microsoft Windows Server 2022", "DC/Other/Sub"), p, s)
-	if w.ConnectionType != termix.RDP || w.Port != 3389 || w.RDPDomain != "LRA" || w.Folder != `DC\Other\Sub` {
+	if w.ConnectionType != termix.RDP || w.Port != 3389 || w.RDPDomain != "LRA" || w.Folder != `DC / Other / Sub` {
 		t.Fatalf("windows host wrong: %+v", w)
 	}
 	p.DefaultFolder = "Import"
@@ -50,7 +50,7 @@ func TestBuildHostMapsFolderAndType(t *testing.T) {
 func TestCredentialPriority(t *testing.T) {
 	p, s := profile(), settings()
 	s.CredentialName = "Global"
-	p.CredByFolder[`Server\Linux`] = "FolderCred"
+	p.CredByFolder[`Server / Linux`] = "FolderCred"
 	lin := BuildHost(dev("a", "a", "1", "linux", "DC/Linux"), p, s)
 	if c := CredentialFor(lin, p, s); c != "FolderCred" {
 		t.Fatal(c)
@@ -87,10 +87,10 @@ func TestBuildPlanMatchesByStateThenIP(t *testing.T) {
 		dev("vm-moved", "app", "10.0.0.3", "linux", "DC/Linux"),
 	}
 	existing := []termix.Host{
-		existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH),
-		existingHost(2, "db", "10.0.0.2", `Server\Linux`, termix.SSH),
+		existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH),
+		existingHost(2, "db", "10.0.0.2", `Server / Linux`, termix.SSH),
 		existingHost(3, "app", "10.0.0.3", `Alt`, termix.SSH),
-		existingHost(4, "gone", "10.0.0.4", `Server\Linux`, termix.SSH),
+		existingHost(4, "gone", "10.0.0.4", `Server / Linux`, termix.SSH),
 	}
 	state := map[string]int{"vm-renamed": 1, "vm-gone": 4, "vm-deleted-in-termix": 99}
 	plan := BuildPlan(devs, existing, state, p, s)
@@ -170,9 +170,9 @@ func TestExecute(t *testing.T) {
 	p.ShareRoles = []string{"Ops"}
 	p.OrphanPolicy = "delete"
 	existing := []termix.Host{
-		existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH),
+		existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH),
 		existingHost(3, "app", "10.0.0.3", `Alt`, termix.SSH),
-		existingHost(4, "gone", "10.0.0.4", `Server\Linux`, termix.SSH),
+		existingHost(4, "gone", "10.0.0.4", `Server / Linux`, termix.SSH),
 	}
 	devs := []sources.Device{
 		dev("n1", "new1", "10.0.0.8", "linux", "DC/Linux"),
@@ -198,7 +198,7 @@ func TestExecute(t *testing.T) {
 	if api.credLoads != 1 {
 		t.Fatalf("credentials loaded %d times", api.credLoads)
 	}
-	if fmt.Sprint(api.moved) != `map[Server\Linux:[3]]` {
+	if fmt.Sprint(api.moved) != `map[Server / Linux:[3]]` {
 		t.Fatalf("moved %v", api.moved)
 	}
 	up := api.updated[1]
@@ -237,7 +237,7 @@ func TestExecuteKeepsOrphansAndFallsBackToPut(t *testing.T) {
 	api.moveErr = fmt.Errorf("PATCH: %w", termix.ErrNotFound)
 
 	rec, st := Execute(api, plan, p, s, Options{DeleteOrphans: true})
-	if rec.Updated != 1 || api.updated[3]["folder"] != `Server\Linux` {
+	if rec.Updated != 1 || api.updated[3]["folder"] != `Server / Linux` {
 		t.Fatalf("fallback PUT missing: %+v %v", rec, api.updated)
 	}
 	if len(api.deleted) != 0 || st["gone"] != 4 {
@@ -274,7 +274,7 @@ func TestFolderOnCreateKeepsManualFolder(t *testing.T) {
 
 func TestSourceTagsMergedAndTierReplaced(t *testing.T) {
 	p, s := profile(), settings()
-	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex := existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH)
 	ex.Tags = []string{"proxmox", "linux", "tier1", "eigen"}
 	d := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")
 	d.Tags = []string{"tier2", "db"}
@@ -293,7 +293,7 @@ func TestSourceTagsMergedAndTierReplaced(t *testing.T) {
 
 func TestLegacyKeyMatches(t *testing.T) {
 	p, s := profile(), settings()
-	ex := existingHost(7, "web", "10.9.9.9", `Server\Linux`, termix.SSH)
+	ex := existingHost(7, "web", "10.9.9.9", `Server / Linux`, termix.SSH)
 	d := dev("proxmox:clu:100", "web", "10.0.0.5", "linux", "DC/Linux")
 	d.Meta["legacyKey"] = "proxmox:10.0.0.5:100"
 	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"proxmox:10.0.0.5:100": 7}, p, s)
@@ -312,7 +312,7 @@ func TestLegacyKeyMatches(t *testing.T) {
 func TestMarkOrphans(t *testing.T) {
 	p, s := profile(), settings()
 	p.OrphanPolicy = "mark"
-	ex := existingHost(4, "gone", "10.0.0.4", `Server\Linux`, termix.SSH)
+	ex := existingHost(4, "gone", "10.0.0.4", `Server / Linux`, termix.SSH)
 	ex.Tags = []string{"vmware"}
 	plan := BuildPlan(nil, []termix.Host{ex}, map[string]int{"gone": 4}, p, s)
 	api := newFake([]termix.Host{ex})
@@ -338,7 +338,7 @@ func TestMarkOrphans(t *testing.T) {
 
 func TestReappearedHostLosesOrphanTag(t *testing.T) {
 	p, s := profile(), settings()
-	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex := existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH)
 	ex.Tags = []string{"vmware", "linux", OrphanTag}
 	plan := BuildPlan([]sources.Device{dev("k1", "web", "10.0.0.1", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
 	if it := findItem(t, plan, "k1"); it.Action != Update {
@@ -354,7 +354,7 @@ func TestReappearedHostLosesOrphanTag(t *testing.T) {
 func TestSkippedDeviceIsNotOrphan(t *testing.T) {
 	p, s := profile(), settings()
 	p.OrphanPolicy = "mark"
-	ex := existingHost(4, "off", "10.0.0.4", `Server\Linux`, termix.SSH)
+	ex := existingHost(4, "off", "10.0.0.4", `Server / Linux`, termix.SSH)
 	d := sources.Device{Key: "k", Name: "off", Skipped: true}
 	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k": 4}, p, s)
 	if plan.Counts[Orphan] != 0 || plan.Counts[Create] != 0 {
@@ -375,7 +375,7 @@ func TestProfileTierDoesNotFightSourceTier(t *testing.T) {
 	if h := BuildHost(d, p, s); fmt.Sprint(h.Tags) != "[vmware linux tier1 prod]" {
 		t.Fatalf("new host tags: %v", h.Tags)
 	}
-	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex := existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH)
 	ex.Tags = []string{"vmware", "linux"}
 	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
 	api := newFake([]termix.Host{ex})
@@ -411,7 +411,7 @@ func TestLoginProfileTag(t *testing.T) {
 	if !hasTag(h.Tags, "anmeldung:Tier 3") {
 		t.Fatalf("Profil-Tag fehlt: %v", h.Tags)
 	}
-	ex := existingHost(1, "web", "10.0.0.1", `Server\Linux`, termix.SSH)
+	ex := existingHost(1, "web", "10.0.0.1", `Server / Linux`, termix.SSH)
 	ex.Tags = []string{"anmeldung:Tier 0"}
 	d.Tags = []string{"db"}
 	plan := BuildPlan([]sources.Device{d}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s)
@@ -436,6 +436,14 @@ func TestFolderOnCreateKeepsSlashFolderVerbatim(t *testing.T) {
 	for _, c := range it.Changes {
 		if c.Field == "folder" {
 			t.Fatalf("no sham folder change: %+v", it.Changes)
+		}
+	}
+}
+
+func TestNormalizeFolderUsesTermixSeparator(t *testing.T) {
+	for in, want := range map[string]string{`Server\Linux`: "Server / Linux", "A/B/C": "A / B / C", " Server / Linux ": "Server / Linux", `\x\`: "x", "": ""} {
+		if got := NormalizeFolder(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
 		}
 	}
 }
