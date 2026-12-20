@@ -39,6 +39,8 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 
 Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus – Anmeldeprofile (#1818), Statusseite unter Windows (#1866) und Erreichbarkeit von Geräten mit Web-Oberfläche (#1878).
 
+Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den internen Git-Server hochgeladen werden, sonst holt die Test-Anleitung am Windows-PC nichts. Das kann nur der User (Todo #1979, Branch `klaus/entwicklung`, kein Merge nach `main` nötig).
+
 - Entscheidung des Users (Frage #1637): „Beides, Statusseite zuerst“. Reihenfolge: erst die Statusseite, danach Geräte mit Web-Oberfläche.
 - [x] [erledigt] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
   1. [x] [erledigt] Sync-Ergebnis je Profil erfassen
@@ -47,3 +49,11 @@ Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus –
   4. [x] [erledigt] Anleitung im Wiki „Zentraler Sync“ (Abschnitt „Statuseintrag in Termix“) und Hinweis im Entwurf „Was ist neu in 2.13“
   5. [x] [erledigt] Korrektur: Statuseintrag wird nur mit allen festen Kennzeichen erkannt (Tag, 127.0.0.1, Port 1, Benutzer termix-sync-status); Anleitung und Entwurf ergänzt – 9d3a9ce (Todo #1901, Todo #1910)
 - [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.
+
+## Nach 2.13
+
+- [wartet] Entscheidung des Users: Woran sollen die Agenten arbeiten, solange die Tests am Windows-PC ausstehen? (Todo #1912). Vorschläge des Ideengebers:
+  - Vorab-Prüfungen vor einer Veröffentlichung mit einem Befehl ausführen
+  - Versionsnummer und Update-Adressen vor dem Release automatisch gegenprüfen
+  - Anmeldeprofile ohne Passwörter an Kollegen weitergeben
+  - Programm schneller starten, weil Seiten erst bei Bedarf geladen werden
