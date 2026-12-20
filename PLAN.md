@@ -32,14 +32,17 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 
 ## Anmeldeprofile
 - [x] [erledigt] Umsetzung: Anmeldeprofile (Tier 0–3), Abschnitt „Anmeldung“ im Host-Dialog, Layout-Fix – a7b0d7c (Todo #1807); Nachbesserung: am Host gespeicherte Passwörter aller Protokolle werden entfernt, „Keine“ löscht das Passwort – 5ea377b
-- [ ] [offen] Sicherheitsprüfung der Anmeldeprofile
+- [x] [erledigt] Sicherheitsprüfung der Anmeldeprofile (#1820) samt Nacharbeiten zur Rückfrage (#1834, 2cbb4e3) und zu gemerkten Host-Passwörtern (#1836, e52f878)
 - [ ] [wartet] Test auf echtem Windows-PC (Todo #1818)
 
-## Meilenstein 3: Ideen für später
+## Meilenstein 3: Statusseite und Geräte mit Web-Oberfläche
+
+Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus – Anmeldeprofile (#1818), Statusseite unter Windows (#1866) und Erreichbarkeit von Geräten mit Web-Oberfläche (#1878).
+
 - Entscheidung des Users (Frage #1637): „Beides, Statusseite zuerst“. Reihenfolge: erst die Statusseite, danach Geräte mit Web-Oberfläche.
-- [ ] [offen] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
+- [x] [erledigt] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
   1. [x] [erledigt] Sync-Ergebnis je Profil erfassen
   2. [x] [erledigt] Status nach jedem Lauf in Termix ablegen (Host mit Tag `termix-sync:status`, `SYNC_STATUS=0` schaltet ab)
   3. [x] [erledigt] Anzeige im Explorer (Karte auf der Sync-Seite, Statushost aus der Hostliste gefiltert; wartet auf Test unter Windows)
-  4. Doku
+  4. [x] [erledigt] Anleitung im Wiki „Zentraler Sync“ (Abschnitt „Statuseintrag in Termix“) und Hinweis im Entwurf „Was ist neu in 2.13“
 - [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.

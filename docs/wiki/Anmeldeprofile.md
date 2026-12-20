@@ -64,6 +64,10 @@ Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hos
 
 Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`TermixExplorer/hostlogin/<ssh|rdp>/<Host-ID>`).
 
+Bei Remote Desktop (RDP) merkt sich der Explorer das Passwort erst nach erfolgreicher Verbindung. Er verwendet es nur, solange Termix-Server, Host-Adresse und Port gleich bleiben. Wenn du den Host im Explorer löschst oder sein Anmeldeprofil wechselst, entfernt der Explorer das gemerkte Passwort.
+
+Unter **„Anmeldeprofile“** kannst du mit **„Gemerkte Host-Passwörter entfernen“** alle ohne Profil gemerkten Passwörter auf diesem Rechner auf einmal löschen. Gespeicherte Profil-Passwörter bleiben erhalten.
+
 ## Sprung-Hosts
 
 Ein Sprung-Host mit eigenem Anmeldeprofil nutzt das Profil gleichen Namens. Ist dessen Passwort nicht gespeichert (z. B. Tier 0), geht der Sprung nur mit SSH-Schlüssel – **oder** wenn Ziel und Sprung-Host dasselbe Profil haben: dann gilt das eingetippte Passwort für beide.
