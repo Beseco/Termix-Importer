@@ -225,24 +225,9 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(edit.Name) == "" || strings.TrimSpace(edit.IP) == "" || edit.Port <= 0 {
-		return errors.New("Name, Adresse und Port sind Pflichtfelder")
-	}
-	h := orig
-	h.Name, h.IP, h.Port, h.Username = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.IP), edit.Port, edit.Username
-	h.Folder, h.Tags, h.Notes = engine.NormalizeFolder(edit.Folder), edit.Tags, edit.Notes
-	h.ConnectionType = edit.ConnectionType
-	h.EnableSSH, h.EnableRDP, h.EnableVNC, h.EnableTelnet = edit.EnableSSH, edit.EnableRDP, edit.EnableVNC, edit.EnableTelnet
-	h.RDPUser, h.RDPDomain, h.RDPIgnoreCert = edit.RDPUser, edit.RDPDomain, edit.RDPIgnoreCert
-	switch h.ConnectionType {
-	case termix.SSH:
-		h.EnableSSH, h.SSHPort = true, h.Port
-	case termix.RDP:
-		h.EnableRDP, h.RDPPort = true, h.Port
-	case termix.VNC:
-		h.EnableVNC, h.VNCPort = true, h.Port
-	case termix.Telnet:
-		h.EnableTelnet, h.TelnetPort = true, h.Port
+	h, err := applyHostEdit(orig, edit)
+	if err != nil {
+		return err
 	}
 	if auth.Mode == termix.AuthPassword {
 		if name := logins.FromTags(orig.Tags); name != "" {
@@ -263,6 +248,83 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 		_ = a.hostVault().ForgetHost(h.ID)
 	}
 	return nil
+}
+
+// applyHostEdit puts the fields of the host dialog onto h (the stored host,
+// or an empty one for a new host). Name, address and port are required.
+func applyHostEdit(h termix.Host, edit termix.Host) (termix.Host, error) {
+	if strings.TrimSpace(edit.Name) == "" || strings.TrimSpace(edit.IP) == "" || edit.Port <= 0 || edit.Port > 65535 {
+		return h, errors.New("Name, Adresse und Port sind Pflichtfelder")
+	}
+	h.Name, h.IP, h.Port, h.Username = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.IP), edit.Port, edit.Username
+	h.Folder, h.Tags, h.Notes = engine.NormalizeFolder(edit.Folder), edit.Tags, edit.Notes
+	h.ConnectionType = edit.ConnectionType
+	if h.ConnectionType == "" {
+		h.ConnectionType = termix.SSH
+	}
+	h.EnableSSH, h.EnableRDP, h.EnableVNC, h.EnableTelnet = edit.EnableSSH, edit.EnableRDP, edit.EnableVNC, edit.EnableTelnet
+	h.RDPUser, h.RDPDomain, h.RDPIgnoreCert = edit.RDPUser, edit.RDPDomain, edit.RDPIgnoreCert
+	switch h.ConnectionType {
+	case termix.SSH:
+		h.EnableSSH, h.SSHPort = true, h.Port
+	case termix.RDP:
+		h.EnableRDP, h.RDPPort = true, h.Port
+	case termix.VNC:
+		h.EnableVNC, h.VNCPort = true, h.Port
+	case termix.Telnet:
+		h.EnableTelnet, h.TelnetPort = true, h.Port
+	}
+	return h, nil
+}
+
+// CreateHost adds a new host to Termix from the host dialog. The login
+// follows the same rules as SaveHost: a login profile is only the host tag
+// (no password in Termix), a host password only when typed.
+func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, error) {
+	c, err := a.client()
+	if err != nil {
+		return termix.Host{}, err
+	}
+	h, err := applyHostEdit(termix.Host{}, edit)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	payload, err := h.CreatePayloadWithAuth(auth)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	created, err := c.CreateHost(payload)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	a.mu.Lock()
+	if a.hosts != nil {
+		a.hosts[created.ID] = created
+	}
+	a.mu.Unlock()
+	return created, nil
+}
+
+// CreateFolder adds a folder to the host list. Termix keeps empty folders
+// as folder records; stored is false on an older Termix without them — the
+// explorer then shows the folder only until the next reload, unless a host
+// is put into it first.
+func (a *App) CreateFolder(name string) (stored bool, err error) {
+	c, err := a.client()
+	if err != nil {
+		return false, err
+	}
+	name = engine.NormalizeFolder(name)
+	if name == "" {
+		return false, errors.New("Ordnername fehlt")
+	}
+	if err := c.CreateFolder(name); err != nil {
+		if errors.Is(err, termix.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // MoveHosts puts hosts into a folder ("" = no folder).

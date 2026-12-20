@@ -34,6 +34,12 @@ type Server struct {
 	Status map[int]string
 	// ShareDenied: hosts whose share request fails (owned by someone else).
 	ShareDenied map[int]bool
+	// Folders: folder records, also empty ones (PUT /host/folders/metadata).
+	Folders map[string]bool
+	// NoFolderRecords simulates an older Termix without folder records.
+	NoFolderRecords bool
+	// LastCreate is the last body of POST /host/db/host (secrets included).
+	LastCreate map[string]any
 }
 
 func New(apiKey string) *Server {
@@ -43,6 +49,7 @@ func New(apiKey string) *Server {
 		Secrets:          map[int]map[string]string{},
 		FolderCredential: map[string]int{},
 		Status:           map[int]string{},
+		Folders:          map[string]bool{},
 		nextID:           1,
 		Creds:            []map[string]any{{"id": 7, "name": "Mein_Admin", "username": "admin", "password": "geheim"}},
 		Roles:            []map[string]any{{"id": 3, "name": "ops", "displayName": "Betrieb"}, {"id": 4, "name": "helpdesk", "displayName": "Helpdesk"}},
@@ -147,15 +154,60 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, out)
 	case r.Method == "GET" && p == "/host/folders":
+		// Like Termix: the folder records (created with a host or on their own).
 		seen := map[string]bool{}
-		out := []map[string]any{}
+		for f := range s.Folders {
+			seen[f] = true
+		}
 		for _, h := range s.hosts {
-			if f := str(h["folder"]); f != "" && !seen[f] {
+			if f := str(h["folder"]); f != "" {
 				seen[f] = true
-				out = append(out, map[string]any{"name": f})
 			}
 		}
+		names := make([]string, 0, len(seen))
+		for f := range seen {
+			names = append(names, f)
+		}
+		sort.Strings(names)
+		out := []map[string]any{}
+		for _, f := range names {
+			out = append(out, map[string]any{"name": f})
+		}
 		writeJSON(w, 200, out)
+	case r.Method == "PUT" && p == "/host/folders/metadata":
+		if s.NoFolderRecords {
+			writeJSON(w, 404, map[string]string{"error": "Not found"})
+			return
+		}
+		name := str(body["name"])
+		if name == "" {
+			writeJSON(w, 400, map[string]string{"error": "Folder name is required"})
+			return
+		}
+		s.Folders[name] = true
+		writeJSON(w, 200, map[string]string{"message": "Folder metadata updated successfully"})
+	case r.Method == "POST" && p == "/host/db/host":
+		s.LastCreate = map[string]any{}
+		for k, v := range body {
+			s.LastCreate[k] = v
+		}
+		port, _ := body["port"].(float64)
+		if str(body["ip"]) == "" || port < 1 || port > 65535 {
+			writeJSON(w, 400, map[string]string{"error": "Invalid SSH data"})
+			return
+		}
+		if t, ok := body["tags"].([]any); ok { // Termix stores tags comma-separated
+			parts := make([]string, 0, len(t))
+			for _, x := range t {
+				parts = append(parts, str(x))
+			}
+			body["tags"] = strings.Join(parts, ",")
+		}
+		if str(body["folder"]) == "" {
+			body["folder"] = nil
+		}
+		id := s.addLocked(body)
+		writeJSON(w, 200, s.hosts[id])
 	case r.Method == "GET" && p == "/host/status":
 		out := map[string]any{}
 		for id, st := range s.Status {
@@ -289,6 +341,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h["folder"] = newName + strings.TrimPrefix(f, oldName)
 				n++
 			}
+		}
+		var renamed []string
+		for f := range s.Folders {
+			if f == oldName || strings.HasPrefix(f, oldName+`\`) {
+				renamed = append(renamed, f)
+			}
+		}
+		for _, f := range renamed {
+			delete(s.Folders, f)
+			s.Folders[newName+strings.TrimPrefix(f, oldName)] = true
 		}
 		writeJSON(w, 200, map[string]any{"message": "Folder renamed successfully", "updatedHosts": n})
 	case r.Method == "POST" && strings.HasPrefix(p, "/rbac/host/") && strings.HasSuffix(p, "/share"):

@@ -22,6 +22,14 @@ export function ConnectHost(arg1) {
   return window['go']['main']['App']['ConnectHost'](arg1);
 }
 
+export function CreateFolder(arg1) {
+  return window['go']['main']['App']['CreateFolder'](arg1);
+}
+
+export function CreateHost(arg1, arg2) {
+  return window['go']['main']['App']['CreateHost'](arg1, arg2);
+}
+
 export function DeleteHosts(arg1) {
   return window['go']['main']['App']['DeleteHosts'](arg1);
 }

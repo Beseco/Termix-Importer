@@ -172,6 +172,20 @@ func (c *Client) BulkImport(payloads []map[string]any, overwrite bool, progress 
 	return total, nil
 }
 
+// CreateHost adds one host (POST /host/db/host) and returns it as Termix
+// stored it. Use Host.CreatePayloadWithAuth.
+func (c *Client) CreateHost(payload map[string]any) (Host, error) {
+	var raw map[string]any
+	if err := c.do("POST", "/host/db/host", payload, &raw); err != nil {
+		return Host{}, err
+	}
+	h := HostFromAPI(raw)
+	if h.ID == 0 {
+		return h, errors.New("Termix hat den neuen Host ohne Nummer zurückgegeben – bitte die Liste aktualisieren")
+	}
+	return h, nil
+}
+
 // UpdateHost replaces a host (PUT /host/db/host/:id). Use Host.UpdatePayload.
 func (c *Client) UpdateHost(id int, payload map[string]any) error {
 	return c.do("PUT", fmt.Sprintf("/host/db/host/%d", id), payload, nil)
@@ -214,6 +228,13 @@ func (c *Client) ListFolders() ([]string, error) {
 
 func (c *Client) RenameFolder(oldName, newName string) error {
 	return c.do("PUT", "/host/folders/rename", map[string]string{"oldName": oldName, "newName": newName}, nil)
+}
+
+// CreateFolder stores a folder in Termix even while no host is in it
+// (PUT /host/folders/metadata creates the folder record when missing).
+// Returns ErrNotFound on older servers without folder records.
+func (c *Client) CreateFolder(name string) error {
+	return c.do("PUT", "/host/folders/metadata", map[string]any{"name": name}, nil)
 }
 
 // ── Credentials & roles ───────────────────────────────────────────

@@ -100,3 +100,52 @@ func TestProfileModeClearsHostSecrets(t *testing.T) {
 		t.Fatalf("Credential: %v", p)
 	}
 }
+
+func TestCreatePayloadWithAuth(t *testing.T) {
+	base := Host{Name: "neu", IP: "10.0.0.20", Port: 3389, ConnectionType: RDP, EnableRDP: true, RDPPort: 3389,
+		Folder: `Server\Windows`, Tags: []string{"win", "anmeldung:Alt"}}
+
+	// Login profile: only the tag, authType none, no secret at all.
+	p, err := base.CreatePayloadWithAuth(AuthEdit{Mode: AuthProfile, Profile: "Tier 1", Password: "darf-nicht-mit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := p["tags"].([]string)
+	if p["authType"] != "none" || strings.Join(tags, ",") != "win,anmeldung:Tier 1" || p["folder"] != `Server\Windows` {
+		t.Fatalf("Profil: %v", p)
+	}
+	for _, k := range secretKeys {
+		if _, ok := p[k]; ok {
+			t.Fatalf("Profil: %s darf nicht mitgeschickt werden: %v", k, p)
+		}
+	}
+	if _, ok := p["credentialId"]; ok {
+		t.Fatalf("Profil: credentialId: %v", p)
+	}
+
+	// Password only when typed; the profile tag is removed.
+	p, _ = base.CreatePayloadWithAuth(AuthEdit{Mode: AuthPassword})
+	if _, ok := p["password"]; ok || p["authType"] != "password" || strings.Contains(strings.Join(p["tags"].([]string), ","), "anmeldung:") {
+		t.Fatalf("Passwort leer: %v", p)
+	}
+	p, _ = base.CreatePayloadWithAuth(AuthEdit{Mode: AuthPassword, Password: "pw"})
+	if p["password"] != "pw" {
+		t.Fatalf("Passwort: %v", p)
+	}
+
+	// Credential and none.
+	p, _ = base.CreatePayloadWithAuth(AuthEdit{Mode: AuthCredential, CredentialID: 7})
+	if p["authType"] != "credential" || p["credentialId"] != 7 {
+		t.Fatalf("Credential: %v", p)
+	}
+	p, _ = Host{Name: "x", IP: "1.2.3.4", Port: 22}.CreatePayloadWithAuth(AuthEdit{Mode: AuthKeep})
+	if p["authType"] != "none" || p["folder"] != "" || p["connectionType"] != SSH {
+		t.Fatalf("Keine: %v", p)
+	}
+	if _, err := base.CreatePayloadWithAuth(AuthEdit{Mode: AuthProfile}); err == nil {
+		t.Fatal("Profil ohne Namen muss abgelehnt werden")
+	}
+	if _, err := base.CreatePayloadWithAuth(AuthEdit{Mode: "key"}); err == nil {
+		t.Fatal("unbekannte Anmeldeart muss abgelehnt werden")
+	}
+}

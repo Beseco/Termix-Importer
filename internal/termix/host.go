@@ -315,6 +315,44 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 	return p, nil
 }
 
+// CreatePayloadWithAuth is the object for POST /host/db/host (a new host),
+// with the same login rules as UpdatePayloadWithAuth: a login profile is only
+// the tag "anmeldung:<Name>" with authType "none", so no secret reaches
+// Termix; a host password is sent only when one was typed.
+func (h Host) CreatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
+	profile := ""
+	if a.Mode == AuthProfile {
+		profile = strings.TrimSpace(a.Profile)
+		if profile == "" {
+			return nil, errors.New("Bitte ein Anmeldeprofil auswählen")
+		}
+		if strings.Contains(profile, ",") {
+			return nil, errors.New("Der Profilname darf kein Komma enthalten")
+		}
+	}
+	h.Tags = logins.SetTag(h.Tags, profile)
+	h.AuthType, h.CredentialID = "none", 0
+	p := h.ImportPayload()
+	p["folder"] = h.Folder // "" = no folder; Termix stores null
+	switch a.Mode {
+	case AuthKeep, AuthNone, AuthProfile:
+		p["authType"] = "none"
+	case AuthPassword:
+		p["authType"] = "password"
+		if a.Password != "" {
+			p["password"] = a.Password
+		}
+	case AuthCredential:
+		p["authType"] = "credential"
+		if a.CredentialID > 0 {
+			p["credentialId"] = a.CredentialID
+		}
+	default:
+		return nil, errors.New("Unbekannte Anmeldeart: " + a.Mode)
+	}
+	return p, nil
+}
+
 // ── lenient conversions ───────────────────────────────────────────
 
 func asString(v any) string {

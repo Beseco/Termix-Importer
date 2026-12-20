@@ -61,6 +61,17 @@ const AUTH_LABEL: Record<string, string> = {
     profile: 'Anmeldeprofil',
 }
 
+/** An empty host for "Neuer Host" (id 0 = not yet in Termix). */
+export function newHost(folder = ''): Host {
+    return termix.Host.createFrom({
+        id: 0, name: '', ip: '', port: DEFAULT_PORT.ssh, username: '', folder, tags: [], connectionType: 'ssh',
+        authType: 'none', credentialId: 0, notes: '', pin: false,
+        enableSsh: true, enableRdp: false, enableVnc: false, enableTelnet: false,
+        sshPort: 0, rdpPort: 0, vncPort: 0, telnetPort: 0, rdpUser: '', rdpDomain: '', rdpIgnoreCert: false,
+        overrideCredentialUsername: false, protocolAuth: {}, statusCheckEnabled: true, jumpHostIds: [], webEndpoints: [],
+    })
+}
+
 function authModeOf(h: Host): string {
     if (loginProfileOf(h.tags)) return 'profile'
     return h.authType === 'password' || h.authType === 'credential' || h.authType === 'key' ? h.authType : 'none'
@@ -70,7 +81,8 @@ export default function HostEditor(p: {
     host: Host | null
     folders: string[]
     onClose: () => void
-    onSaved: () => void
+    /** created: the new host when one was added ("Neuer Host"). */
+    onSaved: (created?: Host) => void
 }) {
     const s = useStyles()
     const notify = useNotify()
@@ -82,6 +94,7 @@ export default function HostEditor(p: {
     const [creds, setCreds] = useState<termix.Credential[]>([])
     const [profiles, setProfiles] = useState<logins.Profile[]>([])
     const [authStart, setAuthStart] = useState('')
+    const isNew = !!p.host && !p.host.id
 
     useEffect(() => {
         setH(p.host ? termix.Host.createFrom(p.host) : null)
@@ -93,7 +106,7 @@ export default function HostEditor(p: {
                 credentialId: p.host.credentialId || 0, profile: loginProfileOf(p.host.tags),
             })
             setAuth(a)
-            setAuthStart(JSON.stringify(a))
+            setAuthStart(p.host.id ? JSON.stringify(a) : '') // a new host always sends its login
             App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => setCreds([]))
             App.GetLoginProfiles().then(l => setProfiles(l ?? [])).catch(() => setProfiles([]))
         }
@@ -105,6 +118,21 @@ export default function HostEditor(p: {
     const save = async () => {
         setBusy(true)
         try {
+            if (isNew) {
+                const created = await App.CreateHost(termix.Host.createFrom({...h, tags: splitTags(tags)}),
+                    auth.mode === 'key' ? termix.AuthEdit.createFrom({...auth, mode: 'none'}) : auth)
+                if (eps.length) {
+                    try {
+                        await App.SaveWebEndpoints(created.id, eps)
+                    } catch (e) {
+                        notify('warning', 'Host angelegt, Web-Oberflächen nicht gespeichert', errMsg(e))
+                    }
+                }
+                notify('success', 'Host angelegt', `${created.name}${created.folder ? ` in ${created.folder}` : ''}`)
+                p.onSaved(created)
+                p.onClose()
+                return
+            }
             // Untouched login (or a key stored in Termix): mode "" keeps it exactly as it is.
             const keep = JSON.stringify(auth) === authStart || auth.mode === 'key'
             const tagList = splitTags(tags)
@@ -138,9 +166,11 @@ export default function HostEditor(p: {
                 <DrawerHeaderTitle action={
                     <Button appearance="subtle" icon={<Dismiss24Regular/>} onClick={p.onClose} aria-label="Schließen"/>
                 }>
-                    Host bearbeiten
+                    {isNew ? 'Neuer Host' : 'Host bearbeiten'}
                 </DrawerHeaderTitle>
-                <div className={s.meta}>
+                {isNew ? <Caption1 className={s.dim}>
+                    Wird in Termix angelegt und ist danach für alle sichtbar, die Termix-Hosts sehen dürfen.
+                </Caption1> : <div className={s.meta}>
                     <Badge appearance="tint">ID {h.id}</Badge>
                     <Badge appearance="tint" color="informative">Anmeldung: {authLabel}</Badge>
                     <Button size="small" appearance="transparent" icon={<PlugConnected20Regular/>}
@@ -149,12 +179,12 @@ export default function HostEditor(p: {
                     </Button>
                     <Button size="small" appearance="transparent" icon={<Open20Regular/>}
                             onClick={() => App.OpenInTermix(h.id)}>Webterminal</Button>
-                </div>
+                </div>}
             </DrawerHeader>
             <DrawerBody>
                 <div className={s.body}>
                     <Field label="Name" required>
-                        <Input value={h.name} onChange={(_, d) => set({name: d.value})}/>
+                        <Input value={h.name} autoFocus={isNew} onChange={(_, d) => set({name: d.value})}/>
                     </Field>
                     <div className={s.two}>
                         <Field label="Adresse (IP oder DNS)" required>
@@ -181,7 +211,8 @@ export default function HostEditor(p: {
                             <Input value={h.username} onChange={(_, d) => set({username: d.value})}/>
                         </Field>
                     </div>
-                    <Field label="Ordner" hint="Unterordner mit \ trennen, z. B. Server\Linux">
+                    <Field label="Ordner" hint={isNew ? 'Leer lassen = ohne Ordner. Unterordner mit \\ trennen, z. B. Server\\Linux'
+                        : 'Unterordner mit \\ trennen, z. B. Server\\Linux'}>
                         <FolderCombobox value={h.folder} folders={p.folders} onChange={v => set({folder: v})}/>
                     </Field>
                     <Field label="Tags" hint="Kommagetrennt">
@@ -205,15 +236,16 @@ export default function HostEditor(p: {
                         </Dropdown>
                     </Field>
                     {auth.mode === 'password' && <div className={s.pwRow}>
-                        <Field label="Neues Passwort"
-                               hint={auth.clearPassword ? 'Das gespeicherte Passwort wird beim Speichern entfernt.'
+                        <Field label={isNew ? 'Passwort' : 'Neues Passwort'}
+                               hint={isNew ? 'Wird in Termix am Host gespeichert. Leer lassen = beim Verbinden fragen.'
+                                   : auth.clearPassword ? 'Das gespeicherte Passwort wird beim Speichern entfernt.'
                                    : 'Leer lassen = gespeichertes Passwort bleibt unverändert.'}>
                             <Input type="password" value={auth.password} disabled={auth.clearPassword} autoComplete="new-password"
                                    onChange={(_, d) => setA({password: d.value})}/>
                         </Field>
-                        <Button onClick={() => setA({clearPassword: !auth.clearPassword, password: ''})}>
+                        {!isNew && <Button onClick={() => setA({clearPassword: !auth.clearPassword, password: ''})}>
                             {auth.clearPassword ? 'Doch behalten' : 'Passwort entfernen'}
-                        </Button>
+                        </Button>}
                     </div>}
                     {auth.mode === 'credential' &&
                         <Field label="Termix-Anmeldung">
@@ -293,15 +325,15 @@ export default function HostEditor(p: {
                             </div>
                         )
                     })}
-                    <Caption1 className={s.dim}>
+                    {!isNew && <Caption1 className={s.dim}>
                         Gespeicherte Passwörter und Schlüssel werden nie angezeigt und bleiben beim Speichern unverändert,
                         solange oben nichts Neues eingegeben wird. Weitere Termix-Einstellungen (Jump-Hosts, Proxy …) bleiben erhalten.
-                    </Caption1>
+                    </Caption1>}
                 </div>
             </DrawerBody>
             <DrawerFooter>
                 <Button appearance="primary" onClick={save} disabled={busy}
-                        icon={busy ? <Spinner size="tiny"/> : undefined}>Speichern</Button>
+                        icon={busy ? <Spinner size="tiny"/> : undefined}>{isNew ? 'Anlegen' : 'Speichern'}</Button>
                 <Button onClick={p.onClose} disabled={busy}>Abbrechen</Button>
             </DrawerFooter>
         </OverlayDrawer>
