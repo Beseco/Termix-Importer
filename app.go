@@ -243,7 +243,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	if err := c.UpdateHostWithAuth(h, auth); err != nil {
 		return err
 	}
-	if logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
+	if auth.Mode == termix.AuthProfile || logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
 		_ = a.hostVault().ForgetHost(h.ID)
 	}
 	return nil

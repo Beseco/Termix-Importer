@@ -116,12 +116,17 @@ func TestIntegrationCreateAndLogins(t *testing.T) {
 		t.Fatal(err)
 	}
 	p["rdpPassword"] = "GEHEIM-RDP-456" // wie ihn die Weboberfläche setzen kann
+	p["sudoPassword"] = "GEHEIM-SUDO-789"
 	pc, err := c.CreateHost(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ids = append(ids, pc.ID)
 	before := findHost(t, c, pc.ID)
+	sudoBefore, _ := c.HostSecret(pc.ID, "sudoPassword", "")
+	if sudoBefore != "GEHEIM-SUDO-789" {
+		t.Fatalf("4: Sudo-Passwort wurde gar nicht gespeichert: %q", sudoBefore)
+	}
 	sshBefore, e1 := c.HostSecret(pc.ID, "password", "")
 	rdpBefore, e2 := c.HostSecret(pc.ID, "password", "rdp")
 	t.Logf("4 vorher: auth=%q ssh=%q(%v) rdp=%q(%v) protocolAuth=%v", before.AuthType, sshBefore, e1, rdpBefore, e2, before.ProtocolAuth)
@@ -138,6 +143,11 @@ func TestIntegrationCreateAndLogins(t *testing.T) {
 	t.Logf("4 nachher: auth=%q tags=%v ssh=%q(%v) rdp=%q(%v) protocolAuth=%v", after.AuthType, after.Tags, sshAfter, e3, rdpAfter, e4, after.ProtocolAuth)
 	if sshAfter != "" || rdpAfter != "" {
 		t.Errorf("4: Passwort noch da")
+	}
+	sudoAfter, _ := c.HostSecret(pc.ID, "sudoPassword", "")
+	t.Logf("4 Sudo: vorher %q, hasSudoPassword nachher=%v", sudoBefore, after.Raw["hasSudoPassword"])
+	if sudoAfter != "" || after.Raw["hasSudoPassword"] == true {
+		t.Errorf("4: Sudo-Passwort noch da")
 	}
 	if after.AuthType != "none" {
 		t.Errorf("4: authType %q", after.AuthType)

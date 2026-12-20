@@ -183,8 +183,12 @@ var secretKeys = []string{
 	"rdpPassword", "vncPassword", "telnetPassword", "autostartPassword",
 }
 
-// profileClearKeys are emptied when a login profile is chosen (or "none").
-var profileClearKeys = []string{"password", "key", "keyPassword", "rdpPassword", "vncPassword", "telnetPassword"}
+// profileClearKeys are emptied when a login profile is chosen. Termix 26.12
+// treats an empty "sudoPassword" as "remove" (checked against a real Termix).
+// "autostartPassword" is a retired column there, the field no longer exists.
+// "socks5Password" stays on purpose: it belongs to the proxy, not to the login
+// at the host.
+var profileClearKeys = []string{"password", "key", "keyPassword", "sudoPassword", "rdpPassword", "vncPassword", "telnetPassword"}
 
 // UpdatePayload is the full object for PUT /host/db/host/:id — the original
 // API object with this host's editable fields applied on top.
@@ -292,6 +296,7 @@ func (h Host) UpdatePayloadWithAuth(a AuthEdit) (map[string]any, error) {
 		p["authType"] = "none"
 		p["credentialId"] = nil
 		h.dropProtocolPasswords(p)
+		h.dropProtocolCredentials(p)
 		// Nothing secret may stay at the host: empty values overwrite, because
 		// Termix keeps everything that is absent from the payload.
 		for _, k := range profileClearKeys {
@@ -341,6 +346,26 @@ func (h Host) dropProtocolPasswords(p map[string]any) {
 			}
 			drop[proto] = map[string]any{"authType": "none"}
 		}
+	}
+	if drop != nil {
+		p["protocolAuth"] = drop
+	}
+}
+
+// dropProtocolCredentials unlinks RDP/VNC/Telnet logins that use a Termix
+// credential, so a chosen login profile decides for every protocol (SSH
+// already loses its credentialId). Protocols that are not mentioned stay as
+// they are; a protocol already set to "none" by dropProtocolPasswords is kept.
+func (h Host) dropProtocolCredentials(p map[string]any) {
+	drop, _ := p["protocolAuth"].(map[string]any)
+	for proto, l := range h.ProtocolAuth {
+		if l.AuthType != "credential" {
+			continue
+		}
+		if drop == nil {
+			drop = map[string]any{}
+		}
+		drop[proto] = map[string]any{"authType": "none"}
 	}
 	if drop != nil {
 		p["protocolAuth"] = drop

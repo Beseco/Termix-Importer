@@ -237,3 +237,32 @@ func TestClearFirstPayload(t *testing.T) {
 		t.Fatalf("RDP-Endzustand: %v", fin)
 	}
 }
+
+func TestProfileModeClearsSudoAndUnlinksCredentials(t *testing.T) {
+	h := Host{ID: 5, Name: "m", IP: "1", Port: 22, ConnectionType: SSH, AuthType: "password",
+		ProtocolAuth: map[string]ProtocolLogin{
+			"rdp":    {AuthType: "credential", CredentialID: 4},
+			"vnc":    {AuthType: "direct", HasPassword: true},
+			"telnet": {AuthType: "direct"},
+		}}
+	p, err := h.UpdatePayloadWithAuth(AuthEdit{Mode: AuthProfile, Profile: "P"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := p["sudoPassword"]; !ok || v != "" {
+		t.Fatalf("Sudo-Passwort wird nicht geleert: %v %v", v, ok)
+	}
+	if _, ok := p["socks5Password"]; ok {
+		t.Fatal("socks5Password gehört zum Proxy und bleibt unangetastet")
+	}
+	pa, _ := p["protocolAuth"].(map[string]any)
+	for _, proto := range []string{"rdp", "vnc"} {
+		m, _ := pa[proto].(map[string]any)
+		if m["authType"] != "none" {
+			t.Errorf("%s nicht auf none: %v", proto, pa[proto])
+		}
+	}
+	if _, ok := pa["telnet"]; ok {
+		t.Error("Telnet ohne Passwort/Zugangsdaten bleibt unverändert")
+	}
+}
