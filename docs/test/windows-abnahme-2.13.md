@@ -1,15 +1,15 @@
 # Windows-Abnahme für Version 2.13 – alles in einem Durchgang
 
-Diese Anleitung fasst vier Prüfungen zusammen, die nur an einem echten Windows-PC gehen. **Teil A ist bereits bestanden** (#1818, Rückmeldung „Passt“); offen sind B, C und D:
+Diese Anleitung fasst vier Prüfungen zusammen, die nur an einem echten Windows-PC gehen. **Teil A (#1818) und Teil B (#1866) sind bereits bestanden**; offen sind nur C und D:
 
 | Teil | Thema | Ursprüngliches Todo |
 |---|---|---|
 | A | Anmeldeprofile („Tier 3“, „Tier 0“) | #1818 |
-| B | Karte „Letzter Server-Sync“ | #1866 |
+| B | Karte „Letzter Server-Sync“ (bestanden) | #1866 |
 | C | Erreichbarkeit von Web-Geräten (Drucker, Switch, NAS) | #1878 |
 | D | Neuer Host und neuer Ordner direkt im Explorer | #2102 |
 
-Planen Sie etwa 70–100 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das Kästchen abhaken oder notieren, was anders aussah. Gefundene Abweichungen bitte **nicht** selbst beheben, nur melden (siehe ganz unten).
+Planen Sie für die offenen Teile C und D etwa 30–45 Minuten ein. Es genügt, wenn Sie bei jedem Schritt das Kästchen abhaken oder notieren, was anders aussah. Gefundene Abweichungen bitte **nicht** selbst beheben, nur melden (siehe ganz unten).
 
 ---
 
@@ -21,13 +21,12 @@ Für alle Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fert
 
 **A: fertige Test-EXE**
 
-Die Dateien zum Stand `b8e04b0` (mit allen Korrekturen, auch der Sicherheitsprüfung und dem Durchlauf am echten Termix) liegen auf der Klaus-VM unter
-`/srv/klaus/projects/termix-explorer-testbuilds/2.13-b8e04b0/`
-(in Klaus unter `/projects/termix-explorer-testbuilds/2.13-b8e04b0/`).
-Die älteren Ordner `2.13-21a9b94`, `2.13-b71ccc2` und `2.13-6997063` bitte nicht mehr verwenden: Ihnen fehlen Korrekturen.
-Das Sync-Paket (`termix-sync-test.tar.gz`) in diesem Ordner ist aus dem aktuellen Stand neu gebaut; ein altes Image bitte ersetzen.
+Die Dateien zum Stand `53f4536` (mit allen Korrekturen, auch Programmsperre für den Sync, neue Ordner-Schreibweise „ / “ und Rückfrage zu alten Ordnern) stehen in Klaus zum Herunterladen: auf der Projektübersicht in der Kachel „Downloads für deine Tests“, dort „Windows-Testprogramm 2.13“, „Sync-Paket 2.13 (Docker)“ und „Prüfsummen 2.13“.
+Ablage auf der Klaus-VM: `/srv/klaus/projects/termix-explorer-testbuilds/2.13-53f4536/` (in Klaus unter `/projects/termix-explorer-testbuilds/2.13-53f4536/`).
+Die älteren Ordner `2.13-21a9b94`, `2.13-b71ccc2`, `2.13-6997063` und `2.13-b8e04b0` sind überholt, bitte nicht mehr verwenden: Ihnen fehlen Korrekturen.
+Das Sync-Paket (`termix-sync-test.tar.gz`) ist aus demselben Stand neu gebaut; ein altes Image bitte ersetzen.
 
-1. Übertragen Sie `TermixExplorer.exe` und `SHA256SUMS.txt` in einen eigenen Ordner auf dem Windows-PC.
+1. Laden Sie `TermixExplorer.exe` und `SHA256SUMS.txt` herunter und legen Sie sie in einen eigenen Ordner auf dem Windows-PC.
 2. Öffnen Sie dort PowerShell und geben Sie ein:
 
    ```powershell
@@ -66,11 +65,11 @@ Hinweise:
 
 **Für beide Varianten gilt:** Ihre bestehende Installation wird dadurch nicht verändert. Die Testversion zeigt trotzdem die offizielle Versionsnummer; das ist gewollt. Bitte **keine** Update-Abfrage („Neue Version verfügbar“) bestätigen.
 
-#### Sync-Container (nur für Teil B der Abnahme)
+#### Sync-Container (nur nötig, falls Teil B wiederholt werden soll – bestanden)
 
 **A: fertiges Paket laden**
 
-Übertragen Sie aus demselben Ordner auf der Klaus-VM `termix-sync-test.tar.gz` und `SHA256SUMS.txt` auf den Docker-Rechner, der Termix erreicht. Prüfen Sie dort im Zielordner die Prüfsumme und laden Sie das Paket bei Übereinstimmung:
+Laden Sie `termix-sync-test.tar.gz` und `SHA256SUMS.txt` aus denselben Downloads herunter und übertragen Sie sie auf den Docker-Rechner, der Termix erreicht. Prüfen Sie dort im Zielordner die Prüfsumme und laden Sie das Paket bei Übereinstimmung:
 
 ```bash
 grep '  termix-sync-test.tar.gz$' SHA256SUMS.txt | sha256sum -c - && docker load < termix-sync-test.tar.gz
@@ -167,7 +166,9 @@ Aufräumen: Am Ende die Tags und Profile nach Wunsch wieder entfernen.
 
 ---
 
-## Teil B – „Letzter Server-Sync“ (#1866)
+## Teil B – „Letzter Server-Sync“ (#1866) – bestanden
+
+> Bereits bestanden (Todo #1866). Nur nötig, falls Sie den Sync noch einmal prüfen wollen.
 
 Ziel: Auf der Sync-Seite steht oben eine Karte, die zeigt, wann der Server-Sync zuletzt lief und ob Fehler auftraten.
 
@@ -279,17 +280,30 @@ Die Test-Einträge heißen alle „test-…“; am Ende löschen Sie sie wieder 
 - [ ] in Termix vorhanden, Tag gesetzt, kein Passwort
 
 **D5. Unterordner und Host ohne Ordner**
-- Tun: Rechtsklick auf `test-ordner` → „Unterordner anlegen…“. Im Feld steht schon `test-ordner\`; dahinter `unter` ergänzen, „Anlegen“.
+- Tun: Rechtsklick auf `test-ordner` → „Unterordner anlegen…“. Im Feld steht schon `test-ordner / ` (mit Leerzeichen um den Schrägstrich); dahinter `unter` ergänzen, „Anlegen“.
 - Sehen: `unter` erscheint unterhalb von `test-ordner`.
+- Tun: Danach in der **Termix-Weboberfläche** die Ordnerliste ansehen.
+- Sehen: `unter` erscheint dort verschachtelt unter `test-ordner`, nicht als eigener Ordner mit Schrägstrich im Namen.
 - Tun: „Neuer Host“ klicken. Ist links ein Ordner markiert, steht er im Feld „Ordner“ – das Feld leeren. Name `test-host-2`, Adresse `192.0.2.11`, Verbindungstyp „Remote Desktop“ (Port springt auf 3389), Anmeldung „Keine“. „Anlegen“.
 - Sehen: `test-host-2` steht ohne Ordner in der Liste.
 - [ ] Unterordner angelegt
+- [ ] in der Termix-Weboberfläche verschachtelt unter `test-ordner`
 - [ ] Host ohne Ordner angelegt
 
 **D5a. Host im Unterordner umbenennen**
 - Tun: Im Unterordner `unter` einen Host anlegen (oder `test-host-1` dorthin verschieben), dann bearbeiten und nur den Namen ändern (z. B. `test-host-1b`), „Speichern“.
 - Sehen: Der Host bleibt im Unterordner und springt nicht in einen anderen Ordner.
 - [ ] Host nach dem Umbenennen noch im Unterordner
+
+**D5b. Rückfrage zu alten Ordnern** (nur wenn Termix noch Ordner mit „\“ im Namen hat, z. B. `Server\Linux`; sonst „nicht getestet – keine alten Ordner“ notieren)
+- Tun: Explorer neu starten bzw. „Aktualisieren“.
+- Sehen: Ein Fenster „Ordner auf die neue Schreibweise umstellen?“ nennt die alten Ordner. Bei einem Ordner, der danach in einem vorhandenen Ordner liegt, steht ein Hinweis zu den Zugangsdaten. Ordner, deren neuer Name in Termix schon existiert, stehen getrennt unter „Diese Ordner bleiben unverändert“.
+- Tun: Zuerst „So lassen“ wählen und neu laden: Das Fenster kommt für diese Ordner nicht wieder, in Termix hat sich nichts geändert.
+- Tun (nur mit einem Test-Ordner!): Ordner in Termix neu mit alter Schreibweise anlegen, Fenster erneut abwarten, „Umbenennen“ wählen.
+- Sehen: Der Ordner heißt in Termix jetzt `Server / Linux` und erscheint dort verschachtelt; die Hosts liegen weiter darin.
+- [ ] Fenster erscheint mit Liste
+- [ ] „So lassen“ ändert nichts und fragt nicht wieder
+- [ ] „Umbenennen“ ergibt verschachtelten Ordner in Termix
 
 **D6. Pflichtfelder**
 - Tun: „Neuer Host“, nur einen Namen eingeben, Adresse leer lassen, „Anlegen“.
