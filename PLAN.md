@@ -42,4 +42,4 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
   2. [x] [erledigt] Status nach jedem Lauf in Termix ablegen (Host mit Tag `termix-sync:status`, `SYNC_STATUS=0` schaltet ab)
   3. [x] [erledigt] Anzeige im Explorer (Karte auf der Sync-Seite, Statushost aus der Hostliste gefiltert; wartet auf Test unter Windows)
   4. Doku
-- [ ] [offen] Geräte, die nur eine Web-Oberfläche haben, in Tier/Erreichbarkeit einbeziehen (bisher bewusst ausgeklammert). Erreichbarkeit über den Web-Port prüfen. Kommt nach der Statusseite.
+- [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.
