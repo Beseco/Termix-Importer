@@ -1,0 +1,57 @@
+#!/bin/sh
+# Alle Vorab-Prüfungen vor einem Testprogramm oder einer Veröffentlichung in einem Befehl.
+# Aufruf im Projektordner:  tools/vorabpruefung.sh
+# Läuft auf der Klaus-VM (Docker, Container „klaus“ als Quelle des Projektordners).
+# Bricht beim ersten Fehler ab und sagt, woran es liegt. Ändert nichts am Quellcode.
+set -eu
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+IMG=golang:1.26
+# Feste Erwartung: Diese Adressen suchen laufende Explorer nach Updates. Nicht eigenmächtig ändern!
+ERWARTET_GITEA='beubl/Termix-Explorer'
+ERWARTET_GITHUB='Beseco/Termix-Importer'
+
+schritt() { printf '\n== %s\n' "$1"; }
+fehler() { printf '\nABBRUCH: %s\n' "$1" >&2; exit 1; }
+drun() { # Go-Kommando im Container, Projekt über „klaus“ eingebunden
+	docker run --rm --volumes-from klaus -w "$ROOT" "$@"
+}
+
+schritt "1/6 Versionsnummer und Update-Adressen"
+v_app=$(sed -n 's/^const Version = "\(.*\)"/\1/p' app.go)
+v_wails=$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json)
+[ -n "$v_app" ] && [ -n "$v_wails" ] || fehler "Versionsnummer in app.go oder wails.json nicht gefunden."
+[ "$v_app" = "$v_wails" ] || fehler "Versionsnummern verschieden: app.go=$v_app, wails.json=$v_wails. Beide müssen gleich sein."
+echo "Version $v_app (app.go und wails.json gleich)"
+grep -q "Repo: \"$ERWARTET_GITEA\"" internal/update/update.go || fehler "Update-Adresse git.lrafs.net ($ERWARTET_GITEA) fehlt oder wurde geändert (internal/update/update.go). Laufende Explorer suchen dort."
+grep -q "Repo: \"$ERWARTET_GITHUB\"" internal/update/update.go || fehler "Update-Adresse GitHub ($ERWARTET_GITHUB) fehlt oder wurde geändert (internal/update/update.go). Laufende Explorer suchen dort."
+grep -q 'API: "https://git.lrafs.net/api/v1"' internal/update/update.go || fehler "Update-Schnittstelle von git.lrafs.net wurde geändert (internal/update/update.go)."
+grep -q 'API: "https://api.github.com"' internal/update/update.go || fehler "Update-Schnittstelle von GitHub wurde geändert (internal/update/update.go)."
+[ "$(grep -c 'Repo: "' internal/update/update.go)" = 2 ] || fehler "Es gibt mehr oder weniger als zwei Update-Adressen (internal/update/update.go)."
+echo "Update-Adressen unverändert"
+
+schritt "2/6 Oberfläche bauen"
+(cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
+echo "Oberfläche gebaut"
+
+schritt "3/6 Tests der Pakete unter internal/"
+drun $IMG sh -c "go test ./internal/... ./cmd/... ./tools/raxoon-anmelden/..." || fehler "Tests unter internal/ fehlgeschlagen."
+
+schritt "4/6 Tests des Hauptpakets (mit Windows-freiem Ersatz für updates.go)"
+drun -e CGO_ENABLED=0 $IMG sh -c '
+	set -e
+	t=$(mktemp -d)
+	sed "s/&syscall.SysProcAttr{[^}]*}/\&syscall.SysProcAttr{}/" updates.go > $t/updates.go
+	printf "{\"Replace\":{\"%s/updates.go\":\"%s/updates.go\"}}" "$PWD" "$t" > $t/overlay.json
+	mkdir -p frontend/dist && [ -f frontend/dist/index.html ] || touch frontend/dist/index.html
+	go test -overlay=$t/overlay.json .
+' || fehler "Tests des Hauptpakets fehlgeschlagen."
+
+schritt "5/6 Windows-Programm vorab bauen und prüfen"
+mkdir -p build/testprogramm
+drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/TermixExplorer.exe . && ls -l build/testprogramm/TermixExplorer.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
+
+schritt "6/6 Zentrale bauen (Linux)"
+drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
+
+printf '\nALLES GRÜN: Version %s, Adressen unverändert, Bau und Tests in Ordnung.\n' "$v_app"

@@ -1,0 +1,15 @@
+# Raxoon-Zentrale, Testpaket. Start:  RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+services:
+  raxoon-zentrale:
+    build: .
+    # Im Test nur auf diesem Rechner. Für Kollegen im Netz: "18443:8443" (dann ist die Zentrale im Netz erreichbar!).
+    ports:
+      - "127.0.0.1:18443:8443"
+    volumes:
+      - daten:/data
+    environment:
+      RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
+      # Nur Testbetrieb: neue Geräteschlüssel ohne Freigabe annehmen (Windows-PC meldet sich sofort an).
+      RAXOON_TRUST: ${RAXOON_TRUST:-test}
+volumes:
+  daten:
