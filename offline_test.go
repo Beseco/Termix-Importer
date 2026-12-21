@@ -33,7 +33,7 @@ func TestLoadHostsFallsBackToOfflineCopy(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeTermix || len(r.Hosts) != 1 {
 		t.Fatalf("online: %+v, %v", r, err)
 	}
-	if _, err := a.client(); err != nil {
+	if _, err := a.backend(); err != nil {
 		t.Fatalf("online client must work: %v", err)
 	}
 	srv.Close() // data centre down
@@ -42,7 +42,7 @@ func TestLoadHostsFallsBackToOfflineCopy(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeCache || len(r.Hosts) != 1 || r.SavedAt == "" || r.Notice == "" {
 		t.Fatalf("offline: %+v, %v", r, err)
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("offline: Termix calls must be refused, got %v", err)
 	}
 	lg := a.login(r.Hosts[0])
@@ -67,7 +67,7 @@ func TestLoadHostsFromFile(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeFile || len(r.Hosts) != 1 || r.Server != "Datei: hosts.json" {
 		t.Fatalf("file mode: %+v, %v", r, err)
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("file mode: Termix calls must be refused, got %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestFileModeWithBrokenFileNeverUsesTermix(t *testing.T) {
 	if _, err := a.LoadHosts(); err == nil {
 		t.Fatal("missing host file must be an error")
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("file mode must never use Termix, even after a failed load: %v", err)
 	}
 }

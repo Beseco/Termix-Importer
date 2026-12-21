@@ -18,6 +18,7 @@ import (
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/hoststore"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
@@ -88,7 +89,9 @@ func (a *App) offline() bool {
 	return a.mode != hostsource.ModeTermix
 }
 
-func (a *App) client() (*termix.Client, error) {
+// backend is the writable place the hosts live in (hoststore.Store). In
+// offline copy and host file mode there is none.
+func (a *App) backend() (hoststore.Store, error) {
 	if a.offline() {
 		return nil, errNoTermix
 	}
@@ -99,7 +102,29 @@ func (a *App) client() (*termix.Client, error) {
 	if s.TermixURL == "" || s.APIKey == "" {
 		return nil, errors.New("Bitte zuerst Termix-Server und API-Key in den Einstellungen hinterlegen")
 	}
-	return clientFor(s), nil
+	return hoststore.NewTermix(clientFor(s)), nil
+}
+
+// extras gives the functions only Termix has (credentials, roles, web
+// endpoints, status, login lookup); other stores do not offer them.
+func (a *App) extras() (hoststore.TermixExtras, error) {
+	b, err := a.backend()
+	if err != nil {
+		return nil, err
+	}
+	x, ok := b.(hoststore.TermixExtras)
+	if !ok {
+		return nil, errNoTermix
+	}
+	return x, nil
+}
+
+// bg is the context for store calls: the app's, or a plain one before startup (tests).
+func (a *App) bg() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
 }
 
 // ── App info & settings ───────────────────────────────────────────
@@ -120,7 +145,7 @@ func (a *App) SaveSettings(s store.Settings) error {
 
 // TestConnection checks unsaved settings and returns the number of hosts.
 func (a *App) TestConnection(s store.Settings) (string, error) {
-	hosts, err := clientFor(s).ListHosts()
+	hosts, err := hoststore.NewTermix(clientFor(s)).Hosts()
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +153,7 @@ func (a *App) TestConnection(s store.Settings) (string, error) {
 }
 
 func (a *App) ListCredentials() ([]termix.Credential, error) {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +161,7 @@ func (a *App) ListCredentials() ([]termix.Credential, error) {
 }
 
 func (a *App) ListRoles() ([]termix.Role, error) {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +191,7 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	}
 	cfg := hostsource.Config{Source: s.HostSource, File: s.HostFile, CacheDir: a.store.Dir}
 	if s.TermixURL != "" && s.APIKey != "" {
-		cfg.Remote = clientFor(s)
+		cfg.Remote = hoststore.NewTermix(clientFor(s))
 	}
 	r, err := hostsource.Load(cfg)
 	if err != nil {
@@ -220,7 +245,7 @@ func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) 
 	if a.locked() {
 		return nil, errLocked
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +253,7 @@ func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) 
 	if err != nil {
 		return nil, err
 	}
-	res, err := termix.RenameOldFolders(c, folders)
+	res, err := c.RenameOldFolders(folders)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +307,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
@@ -302,7 +327,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 			}
 		}
 	}
-	if err := c.UpdateHostWithAuth(h, auth); err != nil {
+	if err := c.UpdateHostAuth(a.bg(), h, auth); err != nil {
 		return err
 	}
 	if auth.Mode == termix.AuthProfile || logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
@@ -346,7 +371,7 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 	if a.locked() {
 		return termix.Host{}, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return termix.Host{}, err
 	}
@@ -354,11 +379,7 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 	if err != nil {
 		return termix.Host{}, err
 	}
-	payload, err := h.CreatePayloadWithAuth(auth)
-	if err != nil {
-		return termix.Host{}, err
-	}
-	created, err := c.CreateHost(payload)
+	created, err := c.CreateHost(a.bg(), h, auth)
 	if err != nil {
 		return termix.Host{}, err
 	}
@@ -379,7 +400,7 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 	if a.locked() {
 		return false, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return false, err
 	}
@@ -390,7 +411,7 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 	if name == "" {
 		return false, errors.New("Ordnername fehlt")
 	}
-	if err := c.CreateFolder(name); err != nil {
+	if err := c.CreateFolder(a.bg(), name); err != nil {
 		if errors.Is(err, termix.ErrNotFound) {
 			return false, nil
 		}
@@ -404,12 +425,12 @@ func (a *App) MoveHosts(ids []int, folder string) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
 	folder = engine.NormalizeFolder(folder)
-	err = c.MoveHosts(ids, folder)
+	err = c.MoveHosts(a.bg(), ids, folder)
 	if !errors.Is(err, termix.ErrNotFound) {
 		return err
 	}
@@ -419,7 +440,7 @@ func (a *App) MoveHosts(ids []int, folder string) error {
 		h, err := a.cached(id)
 		if err == nil {
 			h.Folder = folder
-			err = c.UpdateHost(id, h.UpdatePayload())
+			err = c.UpdateHost(a.bg(), h)
 		}
 		if err != nil {
 			errs = append(errs, err.Error())
@@ -435,14 +456,14 @@ func (a *App) DeleteHosts(ids []int) (int, error) {
 	if a.locked() {
 		return 0, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	var first error
 	for _, id := range ids {
-		if err := c.DeleteHost(id); err != nil {
+		if err := c.DeleteHost(a.bg(), id); err != nil {
 			if first == nil {
 				first = err
 			}
@@ -460,7 +481,7 @@ func (a *App) RenameFolder(oldName, newName string) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
@@ -468,11 +489,11 @@ func (a *App) RenameFolder(oldName, newName string) error {
 	if newName == "" {
 		return errors.New("Neuer Ordnername fehlt")
 	}
-	return c.RenameFolder(oldName, newName)
+	return c.RenameFolder(a.bg(), oldName, newName)
 }
 
 func (a *App) OpenInTermix(id int) error {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return err
 	}
@@ -512,7 +533,7 @@ func (a *App) ConnectHost(id int) (string, error) {
 }
 
 func (a *App) OpenTermix() error {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return err
 	}

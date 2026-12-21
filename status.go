@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"termix-explorer/internal/hoststore"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/termix"
 	"termix-explorer/internal/tiers"
@@ -21,10 +22,10 @@ type HostState struct {
 // is checked from this PC, because Termix' status is the Termix server's view.
 func (a *App) HostStatus() (map[int]HostState, error) {
 	offline := a.offline()
-	var c *termix.Client
+	var c hoststore.TermixExtras
 	if !offline {
 		var err error
-		if c, err = a.client(); err != nil {
+		if c, err = a.extras(); err != nil {
 			return nil, err
 		}
 	}

@@ -50,11 +50,11 @@ func TestLoadHostsNeverRenamesFolders(t *testing.T) {
 
 func (a *App) mustFolders(t *testing.T) []string {
 	t.Helper()
-	c, err := a.client()
+	s, err := a.store.Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := c.ListFolders()
+	f, err := clientFor(s).ListFolders()
 	if err != nil {
 		t.Fatal(err)
 	}

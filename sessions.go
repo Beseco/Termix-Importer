@@ -56,7 +56,7 @@ func (a *App) login(h termix.Host) termix.Login {
 	if a.offline() {
 		return a.offlineLogin(h)
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return termix.Login{User: h.Username}
 	}

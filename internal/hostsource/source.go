@@ -1,12 +1,11 @@
 package hostsource
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"time"
-
-	"termix-explorer/internal/termix"
 )
 
 // Where the current host list came from.
@@ -16,15 +15,11 @@ const (
 	ModeFile   = "file"   // host file, Termix is not used
 )
 
-// reachTimeout keeps the fallback quick: the API client itself waits up to 120 s.
-const reachTimeout = 3 * time.Second
-
-// Remote is the part of the Termix client the host list needs.
-type Remote interface {
-	Reachable(time.Duration) error
-	ListHosts() ([]termix.Host, error)
-	ListFolders() ([]string, error)
-	BaseURL() string
+// Online is the live store the list comes from (a hoststore.Store, e.g.
+// Termix). It returns hosts and folders; Load adds version, date and the
+// Server-Sync status.
+type Online interface {
+	List(ctx context.Context) (Snapshot, error)
 }
 
 // Result is the host list with where it came from.
@@ -39,7 +34,7 @@ type Config struct {
 	Source   string // termix | file (Settings.HostSource)
 	File     string // Settings.HostFile
 	CacheDir string // data directory for the offline copy
-	Remote   Remote // nil when Termix is not configured
+	Remote   Online // nil when Termix is not configured
 	Now      func() time.Time
 }
 
@@ -80,19 +75,16 @@ func fromTermix(c Config) (Snapshot, error) {
 	if c.Remote == nil {
 		return Snapshot{}, errNotConfigured
 	}
-	if err := c.Remote.Reachable(reachTimeout); err != nil {
-		return Snapshot{}, fmt.Errorf("Termix nicht erreichbar: %v", err)
-	}
-	hosts, err := c.Remote.ListHosts()
+	s, err := c.Remote.List(context.Background())
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("Termix-Fehler: %v", err)
+		return Snapshot{}, err
 	}
-	folders, _ := c.Remote.ListFolders() // optional, as before
 	now := time.Now
 	if c.Now != nil {
 		now = c.Now
 	}
-	s := Snapshot{Version: formatVersion, SavedAt: now(), Server: c.Remote.BaseURL(), Hosts: hosts, Folders: folders}
+	s.Version = formatVersion
+	s.SavedAt = now()
 	extractSyncStatus(&s)
 	normalize(&s)
 	return s, nil

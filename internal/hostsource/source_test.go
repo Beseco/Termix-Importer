@@ -1,7 +1,9 @@
 package hostsource
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,17 +19,20 @@ type fakeRemote struct {
 	calls             int
 }
 
-func (f *fakeRemote) Reachable(time.Duration) error { f.calls++; return f.reachErr }
-func (f *fakeRemote) ListHosts() ([]termix.Host, error) {
+func (f *fakeRemote) List(context.Context) (Snapshot, error) {
 	f.calls++
-	return f.hosts, f.listErr
+	if f.reachErr != nil {
+		return Snapshot{}, fmt.Errorf("Termix nicht erreichbar: %v", f.reachErr)
+	}
+	if f.listErr != nil {
+		return Snapshot{}, fmt.Errorf("Termix-Fehler: %v", f.listErr)
+	}
+	return Snapshot{Server: "http://termix.lan", Hosts: f.hosts, Folders: []string{"Tier0"}}, nil
 }
-func (f *fakeRemote) ListFolders() ([]string, error) { f.calls++; return []string{"Tier0"}, nil }
-func (f *fakeRemote) BaseURL() string                { return "http://termix.lan" }
 
 var now = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
-func cfg(dir string, r Remote) Config {
+func cfg(dir string, r Online) Config {
 	return Config{Source: "termix", CacheDir: dir, Remote: r, Now: func() time.Time { return now }}
 }
 
