@@ -100,7 +100,7 @@ func (s *server) handleExport(w http.ResponseWriter, r *http.Request, p *princip
 	folders := map[string]bool{}
 	var picked []Host
 	for _, h := range hosts {
-		if pick(h) {
+		if pick(h) && !isSyncStatus(h) {
 			in[h.ID] = true
 			picked = append(picked, h)
 		}

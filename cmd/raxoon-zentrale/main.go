@@ -126,6 +126,9 @@ func settings() (zentrale.Config, error) {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		os.Exit(command(os.Args[1:]))
+	}
 	cert, err := certificate()
 	if err != nil {
 		log.Fatal(err)
@@ -157,6 +160,9 @@ func main() {
 	}
 	if cfg.AdminToken == "" {
 		log.Print("Hinweis: Kein Betreiber-Token gesetzt (RAXOON_ADMIN_TOKEN). Verwalter müssen dann über eine Gruppe mit Merkmal „admin“ gepflegt werden, die es beim ersten Start noch nicht gibt.")
+	}
+	if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
+		startSync(cfgFile, cfg, cert)
 	}
 	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
 	log.Fatal(srv.ListenAndServeTLS("", ""))

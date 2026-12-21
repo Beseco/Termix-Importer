@@ -148,13 +148,24 @@ func (s Status) notes() string {
 	return b.String()
 }
 
+// statusAPI is what the status needs of the target (Termix client or Zentrale).
+type statusAPI interface {
+	ListHosts() ([]termix.Host, error)
+	UpdateHost(id int, payload map[string]any) error
+	BulkImport(payloads []map[string]any, overwrite bool, progress func(done, total int)) (termix.ImportResult, error)
+}
+
 // WriteStatus stores the status in the placeholder host: created on the first
 // run, updated afterwards (found by tag). The caller treats an error as a
 // warning only.
-func WriteStatus(api *termix.Client, s Status) error {
+func WriteStatus(api statusAPI, s Status) error {
 	hosts, err := api.ListHosts()
 	if err != nil {
-		return fmt.Errorf("Termix: %w", err)
+		name := "Termix"
+		if _, ok := api.(*CentralTarget); ok {
+			name = "Zentrale"
+		}
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	for _, h := range hosts {
 		if IsStatusHost(h) {
@@ -179,5 +190,9 @@ func WriteStatus(api *termix.Client, s Status) error {
 
 // WriteRunStatus builds and writes the status for a finished run.
 func WriteRunStatus(cfg Config, f File, r RunResult) error {
-	return WriteStatus(termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL), BuildStatus(cfg, f, r))
+	var api statusAPI = termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
+	if cfg.Central != nil {
+		api = cfg.Central
+	}
+	return WriteStatus(api, BuildStatus(cfg, f, r))
 }

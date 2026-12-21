@@ -11,6 +11,9 @@ import (
 	"strings"
 
 	"modernc.org/sqlite"
+
+	"termix-explorer/internal/serversync"
+	"termix-explorer/internal/termix"
 )
 
 // Nur ausdrücklich erlaubte Felder. Keine Rohdaten oder Zugangsdaten aus Termix.
@@ -49,7 +52,7 @@ type Folder struct {
 }
 
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)")
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +61,8 @@ func Open(path string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT UNIQUE NOT NULL);
  CREATE TABLE IF NOT EXISTS hosts(id INTEGER PRIMARY KEY AUTOINCREMENT,
  folder TEXT REFERENCES folders(path) ON UPDATE CASCADE, data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS import_map(source TEXT NOT NULL, source_id INTEGER NOT NULL,
+ host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, PRIMARY KEY(source, source_id));
  CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,
  account TEXT UNIQUE COLLATE NOCASE NOT NULL, display TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -286,9 +291,17 @@ func (s *server) listHosts(w http.ResponseWriter, r *http.Request, p *principal)
 	for _, h := range hosts {
 		if a := p.hostAccess(s.cfg, h); a.Visible() {
 			out = append(out, hostOut{h, a})
+		} else if isSyncStatus(h) {
+			// Der Statuseintrag des Server-Sync ist für alle Angemeldeten lesbar (kein Server, nur Lauf-Ergebnis).
+			out = append(out, hostOut{h, Access{Tier: s.cfg.hostTier(h.Tags), Reason: "Statuseintrag des Server-Sync"}})
 		}
 	}
 	writeJSON(w, 200, out)
+}
+
+// isSyncStatus erkennt den Platzhalter, der den Stand des Server-Sync trägt (wie in Termix).
+func isSyncStatus(h Host) bool {
+	return serversync.IsStatusHost(termix.Host{IP: h.IP, Port: h.Port, Username: h.Username, Tags: h.Tags})
 }
 
 // oneHost lädt einen Host; ohne Sichtrecht ist er für den Benutzer „nicht vorhanden“ (404).

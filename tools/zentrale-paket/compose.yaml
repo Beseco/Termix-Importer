@@ -7,8 +7,14 @@ services:
       - "127.0.0.1:18443:8443"
     volumes:
       - daten:/data
+      - ./sync:/config:ro
     environment:
       RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
+      # Server-Sync in der Zentrale (VMware, Proxmox, Dateien …): Profildatei im eingehängten Ordner ./sync.
+      # Ohne Wert läuft kein Sync. Beispiel: RAXOON_SYNC_CONFIG=/config/beispiel-profile.json
+      RAXOON_SYNC_CONFIG: ${RAXOON_SYNC_CONFIG:-}
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-15m}
+      SYNC_ONCE: ${SYNC_ONCE:-}   # 1 = nur ein Lauf beim Start
       # Anmeldeweg: passwort (eigenes Passwort je Benutzer), ldap (Active Directory) oder geraet (Geräteschlüssel, Stufe 1)
       RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
       # Testmodus (nur bewusst einschalten): RAXOON_TRUST=test nimmt neue Geräteschlüssel ohne Freigabe an

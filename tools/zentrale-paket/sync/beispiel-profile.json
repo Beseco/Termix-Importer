@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "defaults": {"sshUser": "root", "rdpUser": "Administrator"},
+  "profiles": [
+    {"id": "beispiel", "name": "Beispielgeräte", "sourceType": "csv", "orphanPolicy": "mark", "folderOnCreate": true,
+     "source": {"filePath": "/config/beispiel-geraete.csv", "delimiter": ","}}
+  ]
+}

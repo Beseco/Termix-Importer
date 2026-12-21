@@ -134,8 +134,25 @@ type Config struct {
 	TermixURL string
 	APIKey    string
 	VerifySSL bool
-	DataDir   string // sync state and history
-	Getenv    func(string) string
+	// Central != nil: Ziel ist die Zentrale statt Termix (TermixURL/APIKey werden dann nicht gebraucht).
+	Central *CentralTarget
+	DataDir string // sync state and history
+	Getenv  func(string) string
+}
+
+// target is where the sync writes to.
+func (cfg Config) target() engine.API {
+	if cfg.Central != nil {
+		return cfg.Central
+	}
+	return termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
+}
+
+func (cfg Config) targetName() string {
+	if cfg.Central != nil {
+		return "Zentrale"
+	}
+	return "Termix"
 }
 
 // discoverTimeout bounds one source query.
@@ -173,7 +190,7 @@ func RunOnceDetailed(ctx context.Context, cfg Config, f File, log io.Writer) (re
 		return result
 	}
 	st := &store.Store{Dir: cfg.DataDir, Secrets: secrets.NewMemory()}
-	api := termix.New(cfg.TermixURL, cfg.APIKey, cfg.VerifySSL)
+	api := cfg.target()
 	s := store.Settings{SSHUser: f.Defaults.SSHUser, RDPUser: f.Defaults.RDPUser, RDPDomain: f.Defaults.RDPDomain,
 		CredentialName: f.Defaults.CredentialName, ShareRoles: f.Defaults.ShareRoles}
 	// Profiles whose secret variable names collide would share one secret
@@ -227,7 +244,7 @@ func secretConflicts(ps []store.Profile) map[string]string {
 	return out
 }
 
-func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Client, s store.Settings, p store.Profile, log io.Writer, result *ProfileResult) error {
+func runProfile(ctx context.Context, cfg Config, st *store.Store, api engine.API, s store.Settings, p store.Profile, log io.Writer, result *ProfileResult) error {
 	start := time.Now()
 	if p.SourceType == "netscan" {
 		return fmt.Errorf("Netzwerk-Scans laufen im Container nicht (kein nmap)")
@@ -272,7 +289,7 @@ func runProfile(ctx context.Context, cfg Config, st *store.Store, api *termix.Cl
 	}
 	hosts, err := api.ListHosts()
 	if err != nil {
-		return fmt.Errorf("Termix: %w", err)
+		return fmt.Errorf("%s: %w", cfg.targetName(), err)
 	}
 	// The status placeholder is not a synced host: never match, change or mark it.
 	hosts = slices.DeleteFunc(hosts, IsStatusHost)
