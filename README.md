@@ -132,9 +132,9 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
   Quelle), prüft die SHA-256-Summe, ersetzt die EXE und startet neu.
 - **Release erstellen:** Version in `app.go` (und `wails.json`) erhöhen, committen, Tag pushen:
   `git tag v2.8.0 && git push origin v2.8.0` — der Workflow `.github/workflows/release-v2.yml` testet, baut und
-  veröffentlicht `Raxoon.exe` samt Prüfsumme. Danach dieselbe Version auf git.lrafs.net bereitstellen
+  veröffentlicht `Raxoon.exe` samt Prüfsumme – und dieselbe Datei zusätzlich als `TermixExplorer.exe` (+ Prüfsumme), weil noch installierte Termix-Explorer-2.x nur unter diesem Namen nach Updates suchen. Danach dieselbe Version auf git.lrafs.net bereitstellen
   (GitHub-Actions erreicht den internen Server nicht): `GITEA_TOKEN` setzen (Recht `write:repository`) und
-  `pwsh tools/publish-gitea.ps1 -Tag v2.8.0` (aus dem Repo-Hauptordner) — baut den Tag, pusht ihn nach `lrafs` und lädt EXE + Prüfsumme hoch.
+  `pwsh tools/publish-gitea.ps1 -Tag v2.8.0` (aus dem Repo-Hauptordner) — baut den Tag, pusht ihn nach `lrafs` und lädt beide EXE-Namen + Prüfsummen hoch.
 
 **Sync** (Quelle → Termix)
 - Profile für vCenter/ESXi, Proxmox (QEMU + LXC, API-Token oder Passwort), RDM-Export (JSON/CSV), CSV, nmap-Scan

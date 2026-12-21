@@ -29,6 +29,10 @@ grep -q 'API: "https://git.lrafs.net/api/v1"' internal/update/update.go || fehle
 grep -q 'API: "https://api.github.com"' internal/update/update.go || fehler "Update-Schnittstelle von GitHub wurde geändert (internal/update/update.go)."
 [ "$(grep -c 'Repo: "' internal/update/update.go)" = 2 ] || fehler "Es gibt mehr oder weniger als zwei Update-Adressen (internal/update/update.go)."
 echo "Update-Adressen unverändert"
+# Übergang Termix Explorer -> Raxoon: Release muss dieselbe Datei auch als TermixExplorer.exe anhängen.
+grep -q 'TermixExplorer.exe.sha256' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
+grep -q 'build/bin/TermixExplorer.exe' tools/publish-gitea.ps1 || fehler "tools/publish-gitea.ps1 hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
+echo "Release hängt zusätzlich TermixExplorer.exe an"
 
 schritt "2/6 Oberfläche bauen"
 (cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
