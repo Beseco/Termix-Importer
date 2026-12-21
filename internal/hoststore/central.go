@@ -245,8 +245,93 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	return nil
 }
 
+// LoginNeededError: the Zentrale wants account and password (own password or AD);
+// the device key is not accepted there.
+type LoginNeededError struct{ Method string }
+
+func (e *LoginNeededError) Error() string {
+	if e.Method == "ldap" {
+		return "Bitte an der Zentrale mit dem Windows-Konto (AD) und Passwort anmelden"
+	}
+	return "Bitte an der Zentrale mit Konto und Passwort anmelden"
+}
+
+// methods asks how to sign in. Zentralen of the first test program know only the device key.
+func (c *Central) methods(ctx context.Context) ([]string, error) {
+	var m struct{ Methods []string }
+	err := c.raw(ctx, "GET", "auth/methods", "", nil, &m)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == 404 {
+		return []string{"geraet"}, nil
+	}
+	return m.Methods, err
+}
+
+func hasToken(c *Central) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
+}
+
+// NeedsLogin says which sign-in the user has to do by hand ("" = none, the device key does it
+// or a session is running). Errors mean the Zentrale is not reachable.
+func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
+	if c.Pin == "" || hasToken(c) {
+		return "", nil
+	}
+	m, err := c.methods(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, x := range m {
+		if x == "geraet" {
+			return "", nil
+		}
+	}
+	if len(m) == 0 {
+		return "", errors.New("Die Zentrale bietet keinen Anmeldeweg an")
+	}
+	return m[0], nil
+}
+
+// PasswordLogin signs in with account and password. The password is sent once over the pinned
+// TLS connection and not kept; the session token lasts until the Zentrale ends it.
+func (c *Central) PasswordLogin(ctx context.Context, account, password string) error {
+	if c.Pin == "" {
+		return errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
+	}
+	var lr struct {
+		Token   string
+		Expires string
+	}
+	err := c.raw(ctx, "POST", "auth/password", "", map[string]string{"account": account, "password": password, "computer": c.Computer}, &lr)
+	if err != nil {
+		return err
+	}
+	exp, err := time.Parse(time.RFC3339, lr.Expires)
+	if err != nil {
+		exp = time.Now().Add(time.Hour)
+	}
+	c.mu.Lock()
+	c.token, c.expiry = lr.Token, exp
+	c.mu.Unlock()
+	return nil
+}
+
+// Logout forgets the session token.
+func (c *Central) Logout() {
+	c.mu.Lock()
+	c.token = ""
+	c.mu.Unlock()
+}
+
 // login signs in with the device key (challenge/response) and keeps the session token.
 func (c *Central) login(ctx context.Context) error {
+	if m, err := c.NeedsLogin(ctx); err != nil {
+		return err
+	} else if m != "" {
+		return &LoginNeededError{Method: m}
+	}
 	if c.Key == nil {
 		return errors.New("Kein Geräteschlüssel")
 	}

@@ -34,4 +34,10 @@ for u in "$nach" "$t0" "$koll" "$vw"; do post0 "groups/$alle/members" "{\"userId
 post0 "groups/$verw/members" "{\"userId\":$nach}"
 post0 "groups/$verw/members" "{\"userId\":$vw}"
 post0 "groups/$betr/members" "{\"userId\":$vw}"
-echo "Beispieldaten angelegt (Benutzer: Nachname, T0-Nachname, Kollege, Verwalter)."
+# Test-Passwörter für den Passwortmodus (RAXOON_AUTH=passwort). Nur für den Test!
+put0() { curl -ksS -f -X PUT -H "$T" -H 'Content-Type: application/json' -d "$2" -o /dev/null "$api/$1"; }
+put0 "users/$nach/password" '{"password":"Test-Nachname-1"}'
+put0 "users/$t0/password" '{"password":"Test-T0-Nachname-1"}'
+put0 "users/$koll/password" '{"password":"Test-Kollege-1"}'
+put0 "users/$vw/password" '{"password":"Test-Verwalter-1"}'
+echo "Beispieldaten angelegt (Benutzer: Nachname, T0-Nachname, Kollege, Verwalter; Test-Passwörter: Test-<Name>-1)."

@@ -23,8 +23,31 @@ type Config struct {
 	// Domain des Verbindungskontos, wird an den Explorer weitergereicht.
 	ConnectDomain string `json:"connectDomain"`
 
-	TrustTest  bool   `json:"-"` // neue Geräteschlüssel automatisch annehmen (nur Test!)
+	// Testmodus: neue Geräteschlüssel automatisch annehmen; im Passwort-/LDAP-Modus schaltet er
+	// zusätzlich die Geräteanmeldung wieder ein. Nur für Tests!
+	TrustTest  bool   `json:"-"`
 	AdminToken string `json:"-"` // Betreiber-Zugang für die erste Einrichtung
+
+	// Auth ist der Anmeldeweg: AuthDevice (Stufe 1), AuthPassword (eigenes Passwort) oder AuthLDAP (AD).
+	Auth string     `json:"-"`
+	LDAP LDAPConfig `json:"-"`
+}
+
+// Anmeldewege der Zentrale.
+const (
+	AuthDevice   = "geraet"
+	AuthPassword = "passwort"
+	AuthLDAP     = "ldap"
+)
+
+// DeviceLogin: Die Geräteanmeldung (Stufe 1) ist nur im Gerätemodus erlaubt oder ausdrücklich im Testmodus.
+func (c Config) DeviceLogin() bool { return c.authMode() == AuthDevice || c.TrustTest }
+
+func (c Config) authMode() string {
+	if c.Auth == "" {
+		return AuthDevice
+	}
+	return c.Auth
 }
 
 // DefaultConfig entspricht den Standardwerten aus dem Konzept.

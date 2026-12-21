@@ -25,6 +25,7 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("GET "+v+"users", s.adminOnly(s.listUsers))
 	mux.HandleFunc("POST "+v+"users", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}", s.adminOnly(s.saveUser))
+	mux.HandleFunc("PUT "+v+"users/{id}/password", s.adminOnly(s.setPassword))
 	mux.HandleFunc("DELETE "+v+"users/{id}", s.adminOnly(s.deleteByID("users", "benutzer-löschen")))
 	mux.HandleFunc("GET "+v+"groups", s.adminOnly(s.listGroups))
 	mux.HandleFunc("POST "+v+"groups", s.adminOnly(s.saveGroup))
@@ -87,10 +88,16 @@ type userIn struct {
 	Display string `json:"display"`
 }
 
+type userOut struct {
+	userIn
+	Source      string `json:"source"`      // lokal | ad
+	HasPassword bool   `json:"hasPassword"` // eigenes Passwort gesetzt (der Hash wird nie ausgeliefert)
+}
+
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request, p *principal) {
-	s.list(w, r, `SELECT id, account, display FROM users ORDER BY account`, func(row interface{ Scan(...any) error }) (any, error) {
-		var u userIn
-		return u, row.Scan(&u.ID, &u.Account, &u.Display)
+	s.list(w, r, `SELECT id, account, display, source, pwhash IS NOT NULL FROM users ORDER BY account`, func(row interface{ Scan(...any) error }) (any, error) {
+		var u userOut
+		return u, row.Scan(&u.ID, &u.Account, &u.Display, &u.Source, &u.HasPassword)
 	})
 }
 
@@ -135,11 +142,12 @@ type groupOut struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
 	Admin   bool   `json:"admin"`
+	ADGroup string `json:"adGroup"` // verknüpfte AD-Gruppe (DN oder Name), "" = keine
 	Members []int  `json:"members"`
 }
 
 func (s *server) listGroups(w http.ResponseWriter, r *http.Request, p *principal) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, admin FROM groups ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, admin, ad_group FROM groups ORDER BY name`)
 	if err != nil {
 		fail(w, 500)
 		return
@@ -149,7 +157,7 @@ func (s *server) listGroups(w http.ResponseWriter, r *http.Request, p *principal
 	for rows.Next() {
 		g := &groupOut{Members: []int{}}
 		var a int
-		if rows.Scan(&g.ID, &g.Name, &a) == nil {
+		if rows.Scan(&g.ID, &g.Name, &a, &g.ADGroup) == nil {
 			g.Admin = a == 1
 			gs = append(gs, g)
 			byID[g.ID] = g
@@ -174,14 +182,15 @@ func (s *server) listGroups(w http.ResponseWriter, r *http.Request, p *principal
 
 func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, p *principal) {
 	var g struct {
-		Name  string `json:"name"`
-		Admin bool   `json:"admin"`
+		Name    string `json:"name"`
+		Admin   bool   `json:"admin"`
+		ADGroup string `json:"adGroup"`
 	}
 	if !readJSON(w, r, &g) {
 		return
 	}
-	g.Name = strings.TrimSpace(g.Name)
-	if g.Name == "" || len(g.Name) > 128 {
+	g.Name, g.ADGroup = strings.TrimSpace(g.Name), strings.TrimSpace(g.ADGroup)
+	if g.Name == "" || len(g.Name) > 128 || len(g.ADGroup) > 1024 || strings.ContainsRune(g.ADGroup, 0) {
 		fail(w, 400)
 		return
 	}
@@ -189,7 +198,7 @@ func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, p *principal)
 	if g.Admin {
 		admin = 1
 	}
-	out := groupOut{Name: g.Name, Admin: g.Admin, Members: []int{}}
+	out := groupOut{Name: g.Name, Admin: g.Admin, ADGroup: g.ADGroup, Members: []int{}}
 	var err error
 	status := 201
 	if r.Method == "PUT" {
@@ -199,7 +208,7 @@ func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, p *principal)
 		}
 		status, out.ID = 200, id
 		var res interface{ RowsAffected() (int64, error) }
-		res, err = s.db.ExecContext(r.Context(), `UPDATE groups SET name=?, admin=? WHERE id=?`, g.Name, admin, id)
+		res, err = s.db.ExecContext(r.Context(), `UPDATE groups SET name=?, admin=?, ad_group=? WHERE id=?`, g.Name, admin, g.ADGroup, id)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
 				fail(w, 404)
@@ -207,13 +216,13 @@ func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, p *principal)
 			}
 		}
 	} else {
-		err = s.db.QueryRowContext(r.Context(), `INSERT INTO groups(name,admin) VALUES (?,?) RETURNING id`, g.Name, admin).Scan(&out.ID)
+		err = s.db.QueryRowContext(r.Context(), `INSERT INTO groups(name,admin,ad_group) VALUES (?,?,?) RETURNING id`, g.Name, admin, g.ADGroup).Scan(&out.ID)
 	}
 	if err != nil {
 		dbFail(w, err)
 		return
 	}
-	s.audit(r.Context(), p.name, "gruppe-speichern", g.Name)
+	s.audit(r.Context(), p.name, "gruppe-speichern", g.Name+" ad="+g.ADGroup)
 	writeJSON(w, status, out)
 }
 

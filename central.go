@@ -98,6 +98,59 @@ func (a *App) centralPending(s store.Settings) (HostsResult, bool) {
 		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true
 }
 
+// centralLogin: the Zentrale wants account and password (password or AD mode) and there is no
+// session yet. Then nothing is loaded; the page asks for the login.
+func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (HostsResult, bool) {
+	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
+	defer cancel()
+	m, err := c.NeedsLogin(ctx)
+	if err != nil || m == "" {
+		return HostsResult{}, false // not reachable: Load shows the offline copy
+	}
+	acc := windowsAccount()
+	if i := strings.LastIndexAny(acc, `\/`); i >= 0 {
+		acc = acc[i+1:]
+	}
+	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
+		Mode: "central-login", LoginMethod: m, Account: acc, Access: map[int]hostsource.HostAccess{}}, true
+}
+
+// CentralLogin signs in at the Zentrale with account and password (own password or AD).
+// The password is not stored; after the session ends the page asks again.
+func (a *App) CentralLogin(account, password string) error {
+	if a.locked() {
+		return errLocked
+	}
+	account = strings.TrimSpace(account)
+	if account == "" || password == "" {
+		return errors.New("Bitte Konto und Passwort eingeben")
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
+	}
+	if s.HostSource != hostsource.ModeCentral || s.CentralURL == "" {
+		return hostsource.ErrCentralNotConfigured
+	}
+	c, err := a.centralClient(s)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 20*time.Second)
+	defer cancel()
+	return c.PasswordLogin(ctx, account, password)
+}
+
+// CentralLogout ends the session at the Zentrale on this PC (the next load asks again).
+func (a *App) CentralLogout() {
+	a.mu.Lock()
+	h := a.central
+	a.mu.Unlock()
+	if h != nil {
+		h.store.Logout()
+	}
+}
+
 // CentralProbe shows the fingerprint of the certificate at url (nothing is trusted or sent).
 func (a *App) CentralProbe(url string) (string, error) {
 	if a.locked() {

@@ -187,7 +187,10 @@ type HostsResult struct {
 	Hosts   []termix.Host `json:"hosts"`
 	Folders []string      `json:"folders"`
 	Server  string        `json:"server"`
-	Mode    string        `json:"mode"` // termix | central | central-trust | cache | file
+	Mode    string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
+	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
+	LoginMethod string `json:"loginMethod"`
+	Account     string `json:"account"`
 	// Access is what the Zentrale allows per host ID (only with the Zentrale; offline copy too).
 	Access map[int]hostsource.HostAccess `json:"access"`
 	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).
@@ -216,6 +219,9 @@ func (a *App) LoadHosts() (HostsResult, error) {
 			c, err := a.centralClient(s)
 			if err != nil {
 				return HostsResult{}, err
+			}
+			if login, ok := a.centralLogin(s, c); ok {
+				return login, nil
 			}
 			cfg.Remote = c
 		}

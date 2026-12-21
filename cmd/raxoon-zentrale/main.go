@@ -70,6 +70,19 @@ func settings() (zentrale.Config, error) {
 	if cfg.AdminToken != "" && len(cfg.AdminToken) < 16 {
 		return cfg, errors.New("Das Betreiber-Token muss mindestens 16 Zeichen lang sein")
 	}
+	switch cfg.Auth = strings.ToLower(strings.TrimSpace(os.Getenv("RAXOON_AUTH"))); cfg.Auth {
+	case "", zentrale.AuthDevice:
+		cfg.Auth = zentrale.AuthDevice
+	case zentrale.AuthPassword:
+	case zentrale.AuthLDAP:
+		l, err := zentrale.LDAPFromEnv()
+		if err != nil {
+			return cfg, err
+		}
+		cfg.LDAP = l
+	default:
+		return cfg, errors.New(`RAXOON_AUTH muss "geraet", "passwort" oder "ldap" sein`)
+	}
 	return cfg, nil
 }
 
@@ -87,12 +100,19 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
+	log.Printf("Anmeldeweg: %s", cfg.Auth)
+	if cfg.Auth == zentrale.AuthLDAP {
+		log.Printf("LDAP: %s, Basis %s, verschachtelte Gruppen: %s", cfg.LDAP.URL, cfg.LDAP.BaseDN, cfg.LDAP.Nested)
+	}
 	if cfg.TrustTest {
-		log.Print("WARNUNG: RAXOON_TRUST=test – neue Geräteschlüssel werden ohne Freigabe angenommen. Nur für Tests!")
+		log.Print("WARNUNG: RAXOON_TRUST=test – TESTMODUS: neue Geräteschlüssel werden ohne Freigabe angenommen. Nur für Tests!")
+		if cfg.Auth != zentrale.AuthDevice {
+			log.Print("WARNUNG: Im Testmodus ist die unsichere Geräteanmeldung zusätzlich zur Anmeldung per " + cfg.Auth + " eingeschaltet. Im Betrieb RAXOON_TRUST entfernen!")
+		}
 	}
 	if cfg.AdminToken == "" {
 		log.Print("Hinweis: Kein Betreiber-Token gesetzt (RAXOON_ADMIN_TOKEN). Verwalter müssen dann über eine Gruppe mit Merkmal „admin“ gepflegt werden, die es beim ersten Start noch nicht gibt.")
 	}
-	srv := http.Server{Addr: ":8443", Handler: zentrale.New(db, cfg), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
 	log.Fatal(srv.ListenAndServeTLS("", ""))
 }

@@ -14,6 +14,10 @@ export function CLICommand(arg1:string):Promise<string>;
 
 export function CancelPreview():Promise<void>;
 
+export function CentralLogin(arg1:string,arg2:string):Promise<void>;
+
+export function CentralLogout():Promise<void>;
+
 export function CentralProbe(arg1:string):Promise<string>;
 
 export function CheckUpdate():Promise<main.UpdateInfo>;

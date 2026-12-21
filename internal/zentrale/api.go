@@ -75,6 +75,9 @@ func Open(path string) (*sql.DB, error) {
  pubkey TEXT UNIQUE NOT NULL, approved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_seen TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
  action TEXT NOT NULL, detail TEXT NOT NULL);`)
+	if err == nil {
+		err = migrate(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -82,14 +85,61 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// New liefert die komplette API. Ohne gültiges Token (Geräteanmeldung oder Betreiber-Token) gibt es nichts.
+// migrate ergänzt Spalten, die ältere Datenbanken (erstes Testprogramm) noch nicht haben.
+func migrate(db *sql.DB) error {
+	add := []struct{ table, col, def string }{
+		{"users", "source", "TEXT NOT NULL DEFAULT 'lokal'"}, // lokal | ad
+		{"users", "pwhash", "TEXT"},                          // argon2id, nur Passwortmodus
+		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},   // verknüpfte AD-Gruppe (DN oder Name)
+	}
+	for _, a := range add {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, a.table, a.col).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec("ALTER TABLE " + a.table + " ADD COLUMN " + a.col + " " + a.def); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// New liefert die komplette API. Ohne gültiges Token (Anmeldung oder Betreiber-Token) gibt es nichts.
 func New(db *sql.DB, cfg Config) http.Handler {
-	s := &server{db: db, cfg: cfg, challenges: map[string]challenge{}, sessions: map[string]session{}}
+	return newServer(db, cfg, nil)
+}
+
+// NewWithLog ist New mit einem Protokoll für Betriebsmeldungen (nie mit Passwörtern).
+func NewWithLog(db *sql.DB, cfg Config, logf func(string, ...any)) http.Handler {
+	return newServer(db, cfg, logf)
+}
+
+func newServer(db *sql.DB, cfg Config, logf func(string, ...any)) http.Handler {
+	return buildServer(db, cfg, logf).routes()
+}
+
+func buildServer(db *sql.DB, cfg Config, logf func(string, ...any)) *server {
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	s := &server{db: db, cfg: cfg, challenges: map[string]challenge{}, sessions: map[string]session{}, failures: map[string]failState{}, logf: logf}
+	if cfg.authMode() == AuthLDAP {
+		s.ldap = newLDAPAuth(cfg.LDAP)
+	}
+	return s
+}
+
+func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	const v = "/api/v1/"
+	mux.HandleFunc("GET "+v+"auth/methods", s.handleMethods)
 	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
 	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)
+	mux.HandleFunc("POST "+v+"auth/password", s.handlePasswordLogin)
 	mux.HandleFunc("GET "+v+"me", s.authed(s.handleMe))
+	mux.HandleFunc("POST "+v+"me/password", s.authed(s.changeOwnPassword))
 
 	mux.HandleFunc("GET "+v+"hosts", s.authed(s.listHosts))
 	mux.HandleFunc("POST "+v+"hosts", s.authed(s.saveHost))
@@ -173,7 +223,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p *principal) {
-	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest}
+	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest, "login": p.method}
 	if p.all {
 		out["groups"] = []string{}
 		writeJSON(w, 200, out)

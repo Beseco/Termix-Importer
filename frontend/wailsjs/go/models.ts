@@ -302,6 +302,8 @@ export namespace main {
 	    folders: string[];
 	    server: string;
 	    mode: string;
+	    loginMethod: string;
+	    account: string;
 	    access: Record<number, hostsource.HostAccess>;
 	    fingerprint: string;
 	    savedAt: string;
@@ -318,6 +320,8 @@ export namespace main {
 	        this.folders = source["folders"];
 	        this.server = source["server"];
 	        this.mode = source["mode"];
+	        this.loginMethod = source["loginMethod"];
+	        this.account = source["account"];
 	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
 	        this.fingerprint = source["fingerprint"];
 	        this.savedAt = source["savedAt"];

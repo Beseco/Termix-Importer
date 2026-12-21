@@ -37,8 +37,12 @@ type challenge struct {
 
 type session struct {
 	account  string
-	deviceID int
+	deviceID int    // 0: Anmeldung mit Passwort oder AD
+	method   string // geraet | passwort | ldap
 	exp      time.Time
+
+	adGroups  []string // nur LDAP: Gruppen aus dem AD (DN und Name, klein)
+	adChecked time.Time
 }
 
 type server struct {
@@ -48,6 +52,10 @@ type server struct {
 	mu         sync.Mutex
 	challenges map[string]challenge
 	sessions   map[string]session // Schlüssel: SHA-256 des Tokens
+	failures   map[string]failState
+
+	ldap directory
+	logf func(format string, args ...any)
 }
 
 func randomHex(n int) string {
@@ -80,7 +88,13 @@ func (c Config) splitAccount(raw string) (string, bool) {
 	return name, true
 }
 
+const deviceOffMsg = "Die Geräteanmeldung ist abgeschaltet – bitte mit Konto und Passwort anmelden"
+
 func (s *server) handleChallenge(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.DeviceLogin() {
+		failMsg(w, 403, deviceOffMsg)
+		return
+	}
 	var in struct{ Account, Computer, PublicKey string }
 	if !readJSON(w, r, &in) {
 		return
@@ -113,6 +127,10 @@ func (s *server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 const pendingMsg = "Dieses Gerät wartet auf Freigabe durch einen Verwalter."
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.DeviceLogin() {
+		failMsg(w, 403, deviceOffMsg)
+		return
+	}
 	var in struct{ ChallengeID, Signature string }
 	if !readJSON(w, r, &in) {
 		return
@@ -177,18 +195,9 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.db.ExecContext(ctx, `UPDATE devices SET last_seen=?, computer=? WHERE id=?`, stamp(), c.computer, devID)
-	token := randomHex(32)
 	exp := time.Now().Add(sessionTTL)
-	s.mu.Lock()
-	tnow := time.Now()
-	for k, v := range s.sessions {
-		if tnow.After(v.exp) {
-			delete(s.sessions, k)
-		}
-	}
-	s.sessions[tokenKey(token)] = session{canonical, devID, exp}
-	s.mu.Unlock()
-	s.audit(ctx, canonical, "anmeldung", c.computer)
+	token := s.newSession(session{account: canonical, deviceID: devID, method: AuthDevice, exp: exp})
+	s.audit(ctx, canonical, "anmeldung", AuthDevice+" "+c.computer)
 	writeJSON(w, 200, map[string]any{"token": token, "expires": exp.UTC().Format(time.RFC3339), "account": canonical})
 }
 
@@ -213,6 +222,25 @@ func (s *server) who(r *http.Request) *principal {
 	if !ok || time.Now().After(sess.exp) {
 		return nil
 	}
+	// Geräte-Sitzungen gelten nicht mehr, wenn die Geräteanmeldung inzwischen abgeschaltet ist.
+	if sess.method == AuthDevice && !s.cfg.DeviceLogin() {
+		return nil
+	}
+	if sess.method == AuthLDAP && time.Since(sess.adChecked) > adGroupRefresh && s.ldap != nil && s.ldap.canRefresh() {
+		groups, err := s.ldap.refresh(r.Context(), sess.account)
+		if err != nil {
+			s.logf("AD-Gruppen für %q nicht nachprüfbar, Sitzung beendet: %v", sess.account, err)
+			s.endSessions(sess.account)
+			return nil
+		}
+		sess.adGroups, sess.adChecked = groups, time.Now()
+		s.mu.Lock()
+		if cur, ok := s.sessions[tokenKey(token)]; ok {
+			cur.adGroups, cur.adChecked = groups, sess.adChecked
+			s.sessions[tokenKey(token)] = cur
+		}
+		s.mu.Unlock()
+	}
 	p, err := s.loadPrincipal(r.Context(), sess)
 	if err != nil {
 		return nil
@@ -221,37 +249,48 @@ func (s *server) who(r *http.Request) *principal {
 }
 
 func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, error) {
-	p := &principal{name: sess.account}
-	var approved int
-	err := s.db.QueryRowContext(ctx, `SELECT u.id, d.approved FROM users u JOIN devices d ON d.user_id=u.id WHERE u.account=? AND d.id=?`,
-		sess.account, sess.deviceID).Scan(&p.userID, &approved)
-	if err != nil || approved == 0 {
+	p := &principal{name: sess.account, method: sess.method}
+	if sess.deviceID > 0 {
+		var approved int
+		err := s.db.QueryRowContext(ctx, `SELECT u.id, d.approved FROM users u JOIN devices d ON d.user_id=u.id WHERE u.account=? AND d.id=?`,
+			sess.account, sess.deviceID).Scan(&p.userID, &approved)
+		if err != nil || approved == 0 {
+			return nil, errors.New("Sitzung ungültig")
+		}
+	} else if err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, sess.account).Scan(&p.userID); err != nil {
 		return nil, errors.New("Sitzung ungültig")
 	}
 	p.rule, p.base, p.hasTier = s.cfg.matchAccount(sess.account)
-	rows, err := s.db.QueryContext(ctx, `SELECT g.name, g.admin FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY g.name`, p.userID)
+	// Gruppen: eingetragene Mitgliedschaft oder (nur bei AD-Anmeldung) verknüpfte AD-Gruppe.
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.admin, g.ad_group, EXISTS(SELECT 1 FROM members m WHERE m.group_id=g.id AND m.user_id=?) FROM groups g ORDER BY g.name`, p.userID)
 	if err != nil {
 		return nil, err
 	}
+	in := map[int]bool{}
 	for rows.Next() {
-		var name string
-		var admin int
-		if rows.Scan(&name, &admin) == nil {
+		var id, admin, member int
+		var name, link string
+		if rows.Scan(&id, &name, &admin, &link, &member) != nil {
+			continue
+		}
+		if member == 1 || (sess.method == AuthLDAP && adMatch(link, sess.adGroups)) {
+			in[id] = true
 			p.groups = append(p.groups, name)
 			p.admin = p.admin || admin == 1
 		}
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(ctx, `SELECT g.host_id, g.folder, g.perm FROM grants g JOIN members m ON m.group_id=g.group_id WHERE m.user_id=?`, p.userID)
+	rows, err = s.db.QueryContext(ctx, `SELECT group_id, host_id, folder, perm FROM grants`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var g grant
+		var gid int
 		var h sql.NullInt64
 		var f sql.NullString
-		if rows.Scan(&h, &f, &g.Perm) != nil {
+		if rows.Scan(&gid, &h, &f, &g.Perm) != nil || !in[gid] {
 			continue
 		}
 		if h.Valid {

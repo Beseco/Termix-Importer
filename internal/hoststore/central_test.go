@@ -27,7 +27,9 @@ type centralEnv struct {
 	fp  string
 }
 
-func newCentral(t *testing.T) *centralEnv {
+func newCentral(t *testing.T) *centralEnv { return newCentralWith(t, func(*zentrale.Config) {}) }
+
+func newCentralWith(t *testing.T, change func(*zentrale.Config)) *centralEnv {
 	t.Helper()
 	db, err := zentrale.Open(t.TempDir() + "/z.db")
 	if err != nil {
@@ -36,6 +38,7 @@ func newCentral(t *testing.T) *centralEnv {
 	t.Cleanup(func() { db.Close() })
 	cfg := zentrale.DefaultConfig()
 	cfg.TrustTest, cfg.AdminToken = true, centralAdmin
+	change(&cfg)
 	srv := httptest.NewTLSServer(zentrale.New(db, cfg))
 	t.Cleanup(srv.Close)
 	sum := sha256.Sum256(srv.Certificate().Raw)
@@ -219,4 +222,56 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func (e *centralEnv) put(path, body string) {
+	e.t.Helper()
+	req, _ := http.NewRequest("PUT", e.srv.URL+"/api/v1/"+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+centralAdmin)
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode > 299 {
+		e.t.Fatalf("PUT %s: %d", path, resp.StatusCode)
+	}
+}
+
+// Passwortmodus: Der Geräteschlüssel reicht nicht, der Explorer fragt nach Konto und Passwort.
+func TestCentralPasswordLogin(t *testing.T) {
+	e := newCentralWith(t, func(c *zentrale.Config) { c.Auth, c.TrustTest = zentrale.AuthPassword, false })
+	e.put("users/1/password", `{"password":"nachname-passwort"}`)
+	c := e.as("Nachname", "")
+	ctx := context.Background()
+	if m, err := c.NeedsLogin(ctx); err != nil || m != "passwort" {
+		t.Fatalf("NeedsLogin: %q %v", m, err)
+	}
+	_, err := c.List(ctx)
+	var ln *hoststore.LoginNeededError
+	if !errors.As(err, &ln) {
+		t.Fatalf("ohne Anmeldung: %v", err)
+	}
+	if err := c.PasswordLogin(ctx, "Nachname", "falsch-falsch"); err == nil || !strings.Contains(err.Error(), "falsch") {
+		t.Fatalf("falsches Passwort: %v", err)
+	}
+	if err := c.PasswordLogin(ctx, `FIRMA\Nachname`, "nachname-passwort"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := c.NeedsLogin(ctx); m != "" {
+		t.Fatal("nach Anmeldung noch NeedsLogin")
+	}
+	acc, _ := listed(t, c)
+	if acc["A"].Account != "Nachname" || acc["B"].Account != "T2-Nachname" || acc["C"].Connect || !acc["C"].Manage {
+		t.Fatalf("Rechte: %+v", acc)
+	}
+	c.Logout()
+	if _, err := c.List(ctx); !errors.As(err, &ln) {
+		t.Fatalf("nach Abmelden: %v", err)
+	}
+	// Ein Explorer im Gerätemodus braucht keine Passworteingabe.
+	d := newCentral(t).as("Nachname", "")
+	if m, err := d.NeedsLogin(ctx); err != nil || m != "" {
+		t.Fatalf("Gerätemodus: %q %v", m, err)
+	}
 }

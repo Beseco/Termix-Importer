@@ -45,6 +45,7 @@ type principal struct {
 	all    bool   // Betreiber-Zugang (Token): verwaltet alles, hat aber kein Verbindungskonto
 	admin  bool   // darf Benutzer, Gruppen, Freigaben und Geräte pflegen
 	name   string // Anzeigename für das Protokoll
+	method string // Anmeldeweg der Sitzung
 	userID int
 	groups []string
 

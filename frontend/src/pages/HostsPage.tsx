@@ -81,6 +81,7 @@ import QuickOpen from '../components/QuickOpen'
 import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
+import {CentralLoginBar} from '../components/CentralLoginBar'
 import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
@@ -173,7 +174,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
-    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string; loginMethod?: string; account?: string }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
     // Termix-only functions need Termix; writing needs a live store (not the offline copy or a host file).
     const offline = source.mode !== 'termix'
     const readOnly = source.mode === 'cache' || source.mode === 'file'
@@ -258,7 +259,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
-            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint})
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account})
             setAccess(r.access ?? {})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
@@ -776,6 +777,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 }}>Stimmt, vertrauen</Button>
                             </MessageBarActions>
                         </MessageBar>
+                    )}
+                    {source.mode === 'central-login' && (
+                        <CentralLoginBar className={s.error} method={source.loginMethod ?? ''} account={source.account ?? ''} onDone={load}/>
                     )}
                     {source.mode === 'cache' && (
                         <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>

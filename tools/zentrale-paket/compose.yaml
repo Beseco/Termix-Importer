@@ -9,7 +9,17 @@ services:
       - daten:/data
     environment:
       RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
-      # Nur Testbetrieb: neue Geräteschlüssel ohne Freigabe annehmen (Windows-PC meldet sich sofort an).
-      RAXOON_TRUST: ${RAXOON_TRUST:-test}
+      # Anmeldeweg: passwort (eigenes Passwort je Benutzer), ldap (Active Directory) oder geraet (Geräteschlüssel, Stufe 1)
+      RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
+      # Testmodus (nur bewusst einschalten): RAXOON_TRUST=test nimmt neue Geräteschlüssel ohne Freigabe an
+      # und erlaubt die Geräteanmeldung auch im Passwort-/AD-Modus. Die Zentrale warnt dann im Protokoll.
+      RAXOON_TRUST: ${RAXOON_TRUST:-}
+      # Nur bei RAXOON_AUTH=ldap (Werte des eigenen AD eintragen):
+      RAXOON_LDAP_URL: ${RAXOON_LDAP_URL:-}                 # ldaps://dc1.firma.local:636
+      RAXOON_LDAP_BASE_DN: ${RAXOON_LDAP_BASE_DN:-}         # DC=firma,DC=local
+      RAXOON_LDAP_BIND_DN: ${RAXOON_LDAP_BIND_DN:-}         # Dienstkonto, z. B. CN=svc-raxoon,OU=Dienste,DC=firma,DC=local
+      RAXOON_LDAP_BIND_PASSWORD_FILE: ${RAXOON_LDAP_BIND_PASSWORD_FILE:-}  # Datei mit dem Passwort des Dienstkontos (eingehängt)
+      RAXOON_LDAP_UPN_DOMAIN: ${RAXOON_LDAP_UPN_DOMAIN:-}   # ohne Dienstkonto: firma.local (Anmeldung als name@firma.local)
+      RAXOON_LDAP_CA_FILE: ${RAXOON_LDAP_CA_FILE:-}         # Stammzertifikat der AD-Zertifizierungsstelle (eingehängt)
 volumes:
   daten:
