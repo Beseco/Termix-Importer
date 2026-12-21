@@ -69,3 +69,9 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
   - Versionsnummer und Update-Adressen vor dem Release automatisch gegenprüfen
   - Anmeldeprofile ohne Passwörter an Kollegen weitergeben
   - Programm schneller starten, weil Seiten erst bei Bedarf geladen werden
+
+## Meilenstein 3.0: Raxoon – Explorer fürs Team
+
+- [x] [erledigt] Konzept festgelegt: Raxoon wird eigenständig, Termix bleibt als ein Speicherort erhalten. Entschieden sind die Zentrale mit Gruppen und den Rechten „Verbinden“/„Verwalten“, die Erkennung über die Windows-Anmeldung (zuerst per Geräteschlüssel, dann über AD), die Regel für Tier-Konten mit dem durchgerechneten Beispiel „Nachname“/„T0-Nachname“, die unterschriebene Exportdatei für Tier 0, der Einzelplatz-Modus und der Update-Übergang (`docs/konzepte/raxoon-3.0.md`, Todo #2218, deckt Idee #272 ab)
+- [ ] [offen] Zwischenschicht für Speicherorte (Todo #2219)
+- [ ] [offen] Erstes Testprogramm mit Zentrale (Todos #2220–#2223)
