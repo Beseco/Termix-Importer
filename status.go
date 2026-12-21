@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 
 	"termix-explorer/internal/reach"
@@ -46,6 +47,7 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 		termixStatus, _ = c.Statuses() // older Termix or no checks: empty
 	}
 	var probe []reach.Target
+	webPorts := make(map[int]int)
 	for _, h := range hosts {
 		switch termixStatus[h.ID] {
 		case "online", "reachable":
@@ -55,7 +57,11 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 		default:
 			out[h.ID] = HostState{reach.Unknown, "nicht geprüft"}
 			if s.LocalStatusCheck || offline || s.OnlyReachable { // without Termix this is the only check
-				probe = append(probe, reach.Target{ID: h.ID, Address: h.IP, Port: h.Port})
+				port, web := h.StatusPort()
+				if web {
+					webPorts[h.ID] = port
+				}
+				probe = append(probe, reach.Target{ID: h.ID, Address: h.IP, Port: port})
 			}
 		}
 	}
@@ -66,6 +72,9 @@ func (a *App) HostStatus() (map[int]HostState, error) {
 		detail := "von diesem PC: Port erreichbar"
 		if st == reach.Offline {
 			detail = "von diesem PC: Port nicht erreichbar"
+		}
+		if port := webPorts[id]; port != 0 {
+			detail += " (geprüft über Web-Port " + strconv.Itoa(port) + ")"
 		}
 		out[id] = HostState{st, detail}
 	}

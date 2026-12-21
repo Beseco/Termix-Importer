@@ -5,6 +5,8 @@ import {store} from '../models';
 import {termix} from '../models';
 import {applock} from '../models';
 import {engine} from '../models';
+import {logins} from '../models';
+import {hostsource} from '../models';
 
 export function ApplyUpdate():Promise<void>;
 
@@ -15,6 +17,10 @@ export function CancelPreview():Promise<void>;
 export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ConnectHost(arg1:number):Promise<string>;
+
+export function CreateFolder(arg1:string):Promise<boolean>;
+
+export function CreateHost(arg1:termix.Host,arg2:termix.AuthEdit):Promise<termix.Host>;
 
 export function DeleteHosts(arg1:Array<number>):Promise<number>;
 
@@ -36,7 +42,7 @@ export function FilesList(arg1:string,arg2:string):Promise<main.FileListing>;
 
 export function FilesMkdir(arg1:string,arg2:string,arg3:string):Promise<void>;
 
-export function FilesOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string):Promise<main.SSHResult>;
+export function FilesOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<main.SSHResult>;
 
 export function FilesRemove(arg1:string,arg2:Array<string>):Promise<void>;
 
@@ -48,11 +54,15 @@ export function FilesUploadPaths(arg1:string,arg2:string,arg3:Array<string>):Pro
 
 export function GetHistory():Promise<Array<store.RunRecord>>;
 
+export function GetLoginProfiles():Promise<Array<logins.Profile>>;
+
 export function GetSettings():Promise<store.Settings>;
 
 export function HostStatus():Promise<Record<number, main.HostState>>;
 
 export function Install():Promise<void>;
+
+export function KeepOldFolders(arg1:Array<string>):Promise<void>;
 
 export function ListCredentials():Promise<Array<termix.Credential>>;
 
@@ -63,6 +73,8 @@ export function ListRoles():Promise<Array<termix.Role>>;
 export function LoadHosts():Promise<main.HostsResult>;
 
 export function LockNow():Promise<void>;
+
+export function LoginInfo(arg1:number):Promise<main.LoginPrompt>;
 
 export function LockState():Promise<applock.State>;
 
@@ -86,21 +98,31 @@ export function RDPClose(arg1:string):Promise<void>;
 
 export function RDPFocus(arg1:string):Promise<void>;
 
-export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string):Promise<void>;
+export function RDPOpen(arg1:string,arg2:number,arg3:number,arg4:number,arg5:number,arg6:string,arg7:string,arg8:boolean):Promise<void>;
 
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
+
+export function RenameOldFolders(arg1:Array<string>):Promise<Array<termix.FolderRename>>;
 
 export function RunSync(arg1:string,arg2:boolean,arg3:Array<string>):Promise<store.RunRecord>;
 
 export function SSHClose(arg1:string):Promise<void>;
 
-export function SSHOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number):Promise<main.SSHResult>;
+export function SSHOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:number,arg7:number,arg8:boolean):Promise<main.SSHResult>;
 
 export function SSHResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function SSHWrite(arg1:string,arg2:string):Promise<void>;
 
-export function SaveHost(arg1:termix.Host):Promise<void>;
+export function SaveLoginProfiles(arg1:Array<logins.Profile>):Promise<Array<logins.Profile>>;
+
+export function SaveHost(arg1:termix.Host,arg2:termix.AuthEdit):Promise<void>;
+
+export function CountRememberedHostPasswords():Promise<number>;
+
+export function ForgetRememberedHostPasswords():Promise<number>;
+
+export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
 
@@ -109,6 +131,8 @@ export function SaveSettings(arg1:store.Settings):Promise<void>;
 export function SaveWebEndpoints(arg1:number,arg2:Array<termix.WebEndpoint>):Promise<void>;
 
 export function SessionKind(arg1:number):Promise<string>;
+
+export function ServerSyncStatus():Promise<hostsource.SyncStatusInfo>;
 
 export function SetHostView(arg1:string,arg2:boolean):Promise<void>;
 

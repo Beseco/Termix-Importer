@@ -55,6 +55,7 @@ import {App, errMsg, EventsOn, Host} from '../api'
 import {filexfer} from '../../wailsjs/go/models'
 import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
 import {ConfirmDialog, PromptDialog} from './dialogs'
+import {RememberBox, useLoginPrompt} from './LoginPrompt'
 import {useNotify} from './notify'
 
 type Entry = filexfer.Entry
@@ -103,6 +104,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
     const [phase, setPhase] = useState<Phase>({k: 'connecting'})
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
+    const login = useLoginPrompt(p.host.id)
     const trusted = useRef('')
     const [cwd, setCwd] = useState('/')
     const [home, setHome] = useState('/')
@@ -132,10 +134,10 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
     }, [p.sid, notify])
 
-    const connect = useCallback(async (o: { user?: string; password?: string; trust?: string } = {}) => {
+    const connect = useCallback(async (o: { user?: string; password?: string; trust?: string; remember?: boolean } = {}) => {
         setPhase({k: 'connecting'})
         p.onState('connecting')
-        const r = await App.FilesOpen(p.sid, p.host.id, o.user ?? '', o.password ?? '', o.trust ?? '')
+        const r = await App.FilesOpen(p.sid, p.host.id, o.user ?? '', o.password ?? '', o.trust ?? '', !!o.remember)
         if (r.ok) {
             setPhase({k: 'ready'})
             p.onState('connected')
@@ -145,7 +147,10 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
         p.onState('waiting')
         if (r.user) setUser(u => u || r.user)
-        if (r.code === 'auth-required') setPhase({k: 'auth', message: r.message})
+        if (r.code === 'auth-required') {
+            login.refresh()
+            setPhase({k: 'auth', message: r.message})
+        }
         else if (r.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
         else {
             setPhase({k: 'error', message: r.message})
@@ -241,13 +246,15 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                     {phase.k === 'auth' && (
                         <form className={s.card} onSubmit={e => {
                             e.preventDefault()
-                            connect({user, password, trust: trusted.current})
+                            connect({user, password, trust: trusted.current, remember: login.remember})
+                            if (login.forget) setPassword('') // not kept in the tab
                         }}>
                             <div className={s.head}><LockClosed20Regular/><Subtitle2>Anmeldung an {p.host.name}</Subtitle2></div>
                             {phase.message && phase.message !== 'Anmeldung fehlgeschlagen' &&
-                                <MessageBar intent="warning"><MessageBarBody>{phase.message}</MessageBarBody></MessageBar>}
+                                <MessageBar intent={phase.message === login.info?.hint ? 'info' : 'warning'}><MessageBarBody>{phase.message}</MessageBarBody></MessageBar>}
                             <Field label="Benutzer"><Input value={user} onChange={(_, d) => setUser(d.value)}/></Field>
                             <Field label="Passwort"><Input type="password" autoFocus value={password} onChange={(_, d) => setPassword(d.value)}/></Field>
+                            <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                             <div className={s.actions}><Button appearance="primary" type="submit">Verbinden</Button></div>
                         </form>
                     )}

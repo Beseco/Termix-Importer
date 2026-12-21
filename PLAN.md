@@ -1,7 +1,7 @@
 # Projektplan: Termix Explorer
 
 > Termix Explorer 2 (Windows-Programm für Termix-Hosts, Sync aus VMware/Proxmox/RDM/CSV/nmap).
-> Stand: Version 2.12.0. Erledigt sind Offline-Betrieb (2.10), Tiers/Erreichbarkeit/Freigabe (2.11) und der zentrale Sync-Container (2.12).
+> Stand: 2026-12-20. Version 2.12.0. Erledigt sind Offline-Betrieb (2.10), Tiers/Erreichbarkeit/Freigabe (2.11) und der zentrale Sync-Container (2.12).
 > Änderungen nach 2.12.0 liegen auf klaus/entwicklung, noch nicht veröffentlicht.
 > Die alten Entwurfs- und Planungsdokumente wurden beim Aufräumen ausgewertet und entfernt (siehe Git-Verlauf vor diesem Stand).
 
@@ -27,9 +27,45 @@ Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
 - [x] [erledigt] Gegenprüfung (Todo #1667): freigabereif
 - [x] [erledigt] Windows-Bau vorab auf der Test-VM geprüft (EXE ca. 25,8 MB, `go vet` ohne Meldung; Befehl in CLAUDE.md) – fd005db (Todo #1686)
 - [ ] [wartet] Wiki-Seite „Zentraler Sync“ samt Seitenleiste auf git.lrafs.net anlegen (Wiki liegt außerhalb dieses Repos). Die Seite liegt fertig in `docs/wiki`; Übernahme durch den User (Todo #1618)
-- [ ] [wartet] Klären, ob die Proxmox-Tags im Cluster gepflegt werden (ohne Tags greift nur der Pool als Ordner) (Frage #1607)
-- [ ] [wartet] Klären, ob das Repo auf git.lrafs.net privat ist (Frage #1608); dann `docker build` per `git clone` statt Git-Adresse dokumentieren (ab 2.13 ohne `:v2` hinter dem Tag). Bis dahin beschreibt die Wiki-Seite beide Wege
+- [x] [erledigt] Antwort des Users (Frage #1607): Die Proxmox-Tags werden im Cluster gepflegt, Ordner aus Tags greifen.
+- [x] [erledigt] Antwort des Users (Frage #1608): Das Repo auf git.lrafs.net ist derzeit öffentlich. Der Build per Git-Adresse bleibt dokumentiert; der Weg per `git clone` bleibt als Alternative in der Wiki-Seite stehen.
 
-## Meilenstein 3: Ideen für später
-- [ ] [wartet] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“; braucht Port und Freigabe – bewusst zurückgestellt). Wartet auf die Entscheidung des Users, welcher Punkt als Nächstes kommt (Frage #1637)
-- [ ] [wartet] Geräte, die nur eine Web-Oberfläche haben, in Tier/Erreichbarkeit einbeziehen (bisher bewusst ausgeklammert). Wartet auf dieselbe Entscheidung (Frage #1637)
+## Anmeldeprofile
+- [x] [erledigt] Umsetzung: Anmeldeprofile (Tier 0–3), Abschnitt „Anmeldung“ im Host-Dialog, Layout-Fix – a7b0d7c (Todo #1807); Nachbesserung: am Host gespeicherte Passwörter aller Protokolle werden entfernt, „Keine“ löscht das Passwort – 5ea377b
+- [x] [erledigt] Sicherheitsprüfung der Anmeldeprofile (#1820) samt Nacharbeiten zur Rückfrage (#1834, 2cbb4e3) und zu gemerkten Host-Passwörtern (#1836, e52f878)
+- [x] [erledigt] Test auf echtem Windows-PC bestanden, Rückmeldung „Passt“ (Todo #1818); Bitwarden nicht einzeln bestätigt
+
+## Meilenstein 3: Statusseite und Geräte mit Web-Oberfläche
+
+Vor der Veröffentlichung von 2.13 stehen noch drei Tests durch den User aus – Anlegen von Hosts und Ordnern (#2102), Statusseite unter Windows (#1866) und Erreichbarkeit von Geräten mit Web-Oberfläche (#1878). Die Anmeldeprofile (#1818) sind bestanden.
+
+Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den internen Git-Server hochgeladen werden, sonst holt die Test-Anleitung am Windows-PC nichts. Das kann nur der User (Todo #1979, Branch `klaus/entwicklung`, kein Merge nach `main` nötig).
+
+- Entscheidung des Users (Frage #1637): „Beides, Statusseite zuerst“. Reihenfolge: erst die Statusseite, danach Geräte mit Web-Oberfläche.
+- [x] [erledigt] Statusseite für den Sync-Container (Explorer zeigt „letzter Server-Sync“). Weg ohne Port: Status wird in Termix abgelegt (siehe `docs/konzepte/entscheidungshilfe-meilenstein-3.md`). Schritte:
+  1. [x] [erledigt] Sync-Ergebnis je Profil erfassen
+  2. [x] [erledigt] Status nach jedem Lauf in Termix ablegen (Host mit Tag `termix-sync:status`, `SYNC_STATUS=0` schaltet ab)
+  3. [x] [erledigt] Anzeige im Explorer (Karte auf der Sync-Seite, Statushost aus der Hostliste gefiltert; wartet auf Test unter Windows)
+  4. [x] [erledigt] Anleitung im Wiki „Zentraler Sync“ (Abschnitt „Statuseintrag in Termix“) und Hinweis im Entwurf „Was ist neu in 2.13“
+  5. [x] [erledigt] Korrektur: Statuseintrag wird nur mit allen festen Kennzeichen erkannt (Tag, 127.0.0.1, Port 1, Benutzer termix-sync-status); Anleitung und Entwurf ergänzt – 9d3a9ce (Todo #1901, Todo #1910)
+- [x] [erledigt] Geräte mit reiner Web-Oberfläche über den ersten Web-Port auf Erreichbarkeit prüfen und bei „Nur erreichbare“ berücksichtigen.
+
+## Hosts und Ordner im Explorer anlegen (vor dem weiteren Testen von 2.13)
+- [x] [erledigt] Knöpfe „Neuer Host“ und „Neuer Ordner“, Ordner-Kontextmenü „Neuer Host hier…“ / „Unterordner anlegen…“; Anlegen über die Termix-Wege für Hosts und (leere) Ordner – b71ccc2 (Todo #2100)
+- [x] [erledigt] Test-EXE `testbuilds/2.13-b71ccc2`, Abnahme-Anleitung Teil D
+- [x] [erledigt] Frisches, geprüftes Testprogramm mit allen Korrekturen aus Sicherheitsprüfung und Durchlauf am echten Termix: `testbuilds/2.13-b8e04b0` samt neuem Sync-Paket (Todo #2113, #2120); inzwischen durch `2.13-53f4536` ersetzt
+- [x] [erledigt] Aktuelles Testprogramm `testbuilds/2.13-53f4536` mit Sync-Paket und Prüfsummen zum Herunterladen in Klaus bereitgestellt; Abnahme-Anleitung angepasst (nur noch C und D offen, neue Schritte D5 und D5b); `2.13-b8e04b0` ist überholt (Todo #2177)
+- [x] [erledigt] Am echten Termix geklärt und behoben: Neue Remote-Desktop-/VNC-/Telnet-Hosts werden jetzt dort wirklich eingeschaltet (vorher stand der Schalter auf „aus“), ihr Passwort liegt dort, wo Termix es beim Verbinden sucht, und „Passwort entfernen“ sowie der Wechsel auf „Keine“/Anmeldeprofil löschen Passwörter und Schlüssel jetzt wirklich (Todo #2119)
+- [x] [erledigt] Sicherheitslücke geschlossen: Manipulierte Hostnamen, Adressen oder Benutzernamen aus Termix können beim Öffnen im eigenen Terminal-Fenster keine fremden Befehle mehr starten; der Explorer bricht dann mit einer verständlichen Meldung ab (Todo #2122). Braucht ein neues Testprogramm (#2120)
+- [x] [erledigt] Beim Wechsel auf ein Anmeldeprofil bleibt kein Passwort des Hosts mehr in Termix: auch das Sudo-Passwort wird entfernt (am echten Termix geprüft), verknüpfte Zugangsdaten bei Remote-Desktop/VNC/Telnet werden gelöst und ein auf dem PC gemerktes Passwort wird gleich beim ersten Wechsel vergessen. Das Autostart-Passwort gibt es in Termix nicht mehr (Todo #2123)
+- [ ] [wartet] Test auf echtem Windows-PC mit echtem Termix (Teil D der Abnahme-Anleitung, Todo #2102)
+- [x] [erledigt] Unterordner werden jetzt wie im aktuellen Termix mit „ / “ getrennt („Server / Linux“); mit „\“ oder „/“ Eingetipptes wird umgewandelt, ältere Ordner mit „\“ benennt der Explorer nur nach einmaliger Rückfrage um, damit sie in Termix verschachtelt erscheinen (Todo #2103, #2176). Braucht ein neues Testprogramm.
+- [x] [erledigt] Nachbesserungen aus der Sicherheitsprüfung: Regeln „Zugangsdaten je Ordner“ aus älteren Sync-Profilen gelten wieder, auch im Server-Sync (widersprüchliche Regeln stoppen das Profil mit Meldung); beim Umbenennen alter Ordner werden vorhandene Zielordner übersprungen und gemeldet; ein eingetipptes Passwort geht erst nach Rückfrage auch an den Sprung-Host; gleichzeitig gemerkte Passwörter gehen nicht mehr verloren (Todo #2176). Braucht ein neues Testprogramm (#2177)
+
+## Nach 2.13
+
+- [x] [erledigt] Entscheidung des Users (Frage #1912): „Erst einmal nichts Neues, bis 2.13 draußen ist“. Vorschläge des Ideengebers, zurückgestellt:
+  - Vorab-Prüfungen vor einer Veröffentlichung mit einem Befehl ausführen
+  - Versionsnummer und Update-Adressen vor dem Release automatisch gegenprüfen
+  - Anmeldeprofile ohne Passwörter an Kollegen weitergeben
+  - Programm schneller starten, weil Seiten erst bei Bedarf geladen werden

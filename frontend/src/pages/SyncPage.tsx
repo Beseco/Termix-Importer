@@ -55,7 +55,7 @@ import {
     ServerMultiple20Regular,
     WifiSettings20Regular,
 } from '@fluentui/react-icons'
-import {App, engine, errMsg, EventsOn, formatDate, main, Profile, splitTags, store, termix} from '../api'
+import {App, engine, errMsg, EventsOn, FOLDER_SEP, formatDate, hostsource, joinFolder, main, Profile, relativeTime, splitTags, store, termix} from '../api'
 import {Card, Page, Section, useFormStyles} from '../components/layout'
 import {ConfirmDialog, FolderCombobox} from '../components/dialogs'
 import {useNotify} from '../components/notify'
@@ -124,7 +124,7 @@ function emptyProfile(name: string, sourceType: string): Profile {
             includeVnc: false, resolveDns: true, subnet: '', scanPorts: '22,3389,5900,23', nmapPath: '',
         },
         folderMapping: {}, defaultFolder: '', credLinux: '', credWindows: '', credByFolder: {},
-        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, lastRun: '',
+        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, loginProfile: '', lastRun: '',
     })
 }
 
@@ -235,6 +235,10 @@ function RulesForm(p: {
     const s = useStyles()
     const f = useFormStyles()
     const pr = p.profile
+    const [loginNames, setLoginNames] = useState<string[]>([])
+    useEffect(() => {
+        App.GetLoginProfiles().then(l => setLoginNames((l ?? []).map(x => x.name))).catch(() => undefined)
+    }, [])
     const rows = useMemo(
         () => [...new Set([...Object.keys(pr.folderMapping ?? {}), ...p.sourceFolders])].sort((a, b) => a.localeCompare(b, 'de')),
         [pr.folderMapping, p.sourceFolders],
@@ -242,13 +246,21 @@ function RulesForm(p: {
     const setMap = (src: string, target: string) => p.onChange({folderMapping: {...pr.folderMapping, [src]: target}})
     // Same rule as the engine: mapped folder, else default folder, else source folder.
     const target = (src: string) =>
-        (pr.folderMapping?.[src] || pr.defaultFolder || src).split(/[\\/]/).map(x => x.trim()).filter(Boolean).join('\\')
+        (pr.folderMapping?.[src] || pr.defaultFolder || src).split(/[\\/]/).map(x => x.trim()).filter(Boolean).join(FOLDER_SEP)
     const setCred = (folder: string, cred: string) => {
-        const next = {...pr.credByFolder}
+        // Also drops older spellings of the same folder ("A\B").
+        const next = Object.fromEntries(Object.entries(pr.credByFolder ?? {}).filter(([f]) => joinFolder(f) !== folder))
         if (cred) next[folder] = cred
-        else delete next[folder]
         p.onChange({credByFolder: next})
     }
+    // Contradicting rules of an older version: the sync refuses to run until one is chosen.
+    const conflicts = useMemo(() => {
+        const by = new Map<string, Set<string>>()
+        for (const [f, c] of Object.entries(pr.credByFolder ?? {})) {
+            if (c) by.set(joinFolder(f), (by.get(joinFolder(f)) ?? new Set()).add(c))
+        }
+        return [...by].filter(([, c]) => c.size > 1).map(([folder, c]) => ({folder, creds: [...c].sort()}))
+    }, [pr.credByFolder])
     const credBox = (value: string, onChange: (v: string) => void, placeholder: string) => (
         <Combobox freeform value={value} placeholder={placeholder}
                   onChange={e => onChange(e.target.value)} onOptionSelect={(_, d) => onChange(d.optionValue ?? '')}>
@@ -260,6 +272,18 @@ function RulesForm(p: {
     return (<>
         <Section title="Ordner-Zuordnung"
                  description="Wohin sollen Hosts aus den Ordnern der Quelle in Termix? Leer = Quellordner übernehmen.">
+            {conflicts.map(c => (
+                <MessageBar key={c.folder} intent="warning" layout="multiline">
+                    <MessageBarBody>
+                        <MessageBarTitle>Zugangsdaten für „{c.folder}“ sind nicht eindeutig</MessageBarTitle>
+                        Für diesen Ordner sind verschiedene Zugangsdaten hinterlegt. Bitte eine auswählen und das Profil
+                        speichern – vorher läuft der Sync dieses Profils nicht.
+                    </MessageBarBody>
+                    <MessageBarActions>
+                        {c.creds.map(x => <Button key={x} size="small" onClick={() => setCred(c.folder, x)}>{x}</Button>)}
+                    </MessageBarActions>
+                </MessageBar>
+            ))}
             {rows.length === 0 ? (
                 <Body1 className={s.dim}>Noch keine Quellordner bekannt — einmal „Vorschau“ ausführen.</Body1>
             ) : (
@@ -279,7 +303,7 @@ function RulesForm(p: {
                                 <TableCell><ArrowRight16Regular/></TableCell>
                                 <TableCell>
                                     <FolderCombobox value={pr.folderMapping?.[r] ?? ''} folders={p.termixFolders}
-                                                    placeholder={r.replace(/\//g, '\\')} onChange={v => setMap(r, v)}/>
+                                                    placeholder={joinFolder(r)} onChange={v => setMap(r, v)}/>
                                 </TableCell>
                                 <TableCell>
                                     {credBox(pr.credByFolder?.[target(r)] ?? '', v => setCred(target(r), v), 'Standard')}
@@ -299,10 +323,17 @@ function RulesForm(p: {
                       label="Ordner nur beim Anlegen setzen (von Hand verschobene Hosts bleiben, wo sie sind)"/>
         </Section>
 
-        <Section title="Anmeldung (SSH)"
-                 description="Name eines Termix-Credentials. Jeder Admin legt eins mit diesem Namen an und verbindet sich mit seinen eigenen Zugangsdaten. Pro Zielordner abweichend in der Tabelle oben.">
+        <Section title="Anmeldung"
+                 description="Credential: Name eines Termix-Credentials für SSH (pro Zielordner abweichend in der Tabelle oben). Anmeldeprofil: nur der Name wird am Host vermerkt – jeder Kollege verbindet im Explorer mit seinem eigenen Profil dieses Namens (SSH und RDP). Ein am Host schon gewähltes Profil bleibt.">
             <div className={f.grid}>
                 <Field label="Credential für SSH-Hosts">{credBox(pr.credLinux, v => p.onChange({credLinux: v}), 'Standard aus Einstellungen')}</Field>
+                <Field label="Anmeldeprofil für neue Hosts" hint="Leer = keins, z. B. „Tier 3“">
+                    <Combobox freeform value={pr.loginProfile ?? ''} placeholder="(keins)"
+                              onChange={e => p.onChange({loginProfile: e.target.value})}
+                              onOptionSelect={(_, d) => p.onChange({loginProfile: d.optionValue ?? ''})}>
+                        {loginNames.map(n => <Option key={n} value={n}>{n}</Option>)}
+                    </Combobox>
+                </Field>
             </div>
         </Section>
 
@@ -619,12 +650,56 @@ function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () =
     )
 }
 
+// ── Server-Sync status ──────────────────────────────────────────────
+
+/** Shows when the Server-Sync (Docker container) last ran, from its status host in Termix. */
+function ServerSyncCard(p: { info: hostsource.SyncStatusInfo | null }) {
+    const [open, setOpen] = useState(false)
+    const i = p.info
+    if (!i) return null
+    const stand = i.savedAt ? ` (Stand: ${formatDate(i.savedAt)}, Offline-Kopie)` : ''
+    if (i.state === 'none') {
+        return <MessageBar intent="info"><MessageBarBody>
+            <MessageBarTitle>Server-Sync</MessageBarTitle>Kein Server-Sync eingerichtet{stand}
+        </MessageBarBody></MessageBar>
+    }
+    if (i.state === 'broken') {
+        return <MessageBar intent="info"><MessageBarBody>
+            <MessageBarTitle>Server-Sync</MessageBarTitle>
+            Der Statuseintrag des Server-Syncs ist nicht lesbar{stand}. Der nächste Lauf schreibt ihn neu.
+        </MessageBarBody></MessageBar>
+    }
+    const errors = (i.results ?? []).filter(r => r.error)
+    const stale = i.state === 'stale'
+    return (
+        <MessageBar intent={stale ? 'warning' : i.failed > 0 ? 'error' : 'success'}>
+            <MessageBarBody>
+                <MessageBarTitle>Server-Sync</MessageBarTitle>
+                {stale && <>Server-Sync läuft anscheinend nicht mehr. </>}
+                Letzter Server-Sync: {relativeTime(i.time)} ({formatDate(i.time)}), {i.profiles} {i.profiles === 1 ? 'Profil' : 'Profile'}
+                {i.failed > 0 ? `, ${i.failed} mit Fehler` : ', ohne Fehler'}{stand}
+                {open && errors.length > 0 && (
+                    <ul style={{margin: '6px 0 0'}}>
+                        {errors.map(r => <li key={r.name}><b>{r.name}</b>: {r.error}</li>)}
+                    </ul>
+                )}
+            </MessageBarBody>
+            {errors.length > 0 && (
+                <MessageBarActions>
+                    <Button size="small" onClick={() => setOpen(!open)}>{open ? 'Fehler ausblenden' : 'Fehler anzeigen'}</Button>
+                </MessageBarActions>
+            )}
+        </MessageBar>
+    )
+}
+
 // ── Page ────────────────────────────────────────────────────────────
 
 export default function SyncPage() {
     const s = useStyles()
     const notify = useNotify()
     const [profiles, setProfiles] = useState<Profile[]>([])
+    const [syncInfo, setSyncInfo] = useState<hostsource.SyncStatusInfo | null>(null)
     const [types, setTypes] = useState<main.SourceType[]>([])
     const [selId, setSelId] = useState('')
     const [draft, setDraft] = useState<Profile | null>(null)
@@ -656,6 +731,7 @@ export default function SyncPage() {
         loadProfiles().catch(e => notify('error', 'Profile nicht lesbar', errMsg(e)))
         App.SourceTypes().then(setTypes)
         App.LoadHosts().then(r => setTermixFolders(r.folders ?? [])).catch(() => undefined)
+            .then(() => App.ServerSyncStatus()).then(setSyncInfo).catch(() => undefined)
         App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => undefined)
         App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
         App.StartPage().then(sp => sp === 'sync/preview' && setTab('preview'))
@@ -707,6 +783,7 @@ export default function SyncPage() {
 
     return (
         <Page title="Sync" subtitle="Quellen mit Termix abgleichen — Vorschau zuerst, dann gezielt übernehmen">
+            <ServerSyncCard info={syncInfo}/>
             <div className={s.split}>
                 <Card className={s.list}>
                     <div className={s.listHead}>

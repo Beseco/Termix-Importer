@@ -151,6 +151,80 @@ export namespace filexfer {
 
 }
 
+export namespace hostsource {
+	
+	export class SyncStatusInfo {
+	    state: string;
+	    time: string;
+	    profiles: number;
+	    failed: number;
+	    results: serversync.StatusProfile[];
+	    detail: string;
+	    savedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SyncStatusInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.time = source["time"];
+	        this.profiles = source["profiles"];
+	        this.failed = source["failed"];
+	        this.results = this.convertValues(source["results"], serversync.StatusProfile);
+	        this.detail = source["detail"];
+	        this.savedAt = source["savedAt"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace logins {
+	
+	export class Profile {
+	    name: string;
+	    user: string;
+	    domain: string;
+	    method: string;
+	    allowSave: boolean;
+	    hasSecret: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Profile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.user = source["user"];
+	        this.domain = source["domain"];
+	        this.method = source["method"];
+	        this.allowSave = source["allowSave"];
+	        this.hasSecret = source["hasSecret"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class BulkResult {
@@ -208,6 +282,7 @@ export namespace main {
 	    mode: string;
 	    savedAt: string;
 	    notice: string;
+	    oldFolders: termix.FolderRename[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HostsResult(source);
@@ -221,6 +296,7 @@ export namespace main {
 	        this.mode = source["mode"];
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
+	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -240,6 +316,24 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class LoginPrompt {
+	    profile: string;
+	    found: boolean;
+	    canRemember: boolean;
+	    hint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LoginPrompt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.found = source["found"];
+	        this.canRemember = source["canRemember"];
+	        this.hint = source["hint"];
+	    }
 	}
 	export class SSHResult {
 	    ok: boolean;
@@ -354,6 +448,35 @@ export namespace main {
 
 }
 
+export namespace serversync {
+	
+	export class StatusProfile {
+	    name: string;
+	    source: string;
+	    created: number;
+	    updated: number;
+	    unchanged: number;
+	    marked: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.source = source["source"];
+	        this.created = source["created"];
+	        this.updated = source["updated"];
+	        this.unchanged = source["unchanged"];
+	        this.marked = source["marked"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
 export namespace sources {
 	
 	export class Device {
@@ -449,6 +572,7 @@ export namespace store {
 	    shareRoles: string[];
 	    orphanPolicy: string;
 	    folderOnCreate: boolean;
+	    loginProfile: string;
 	    lastRun: string;
 	
 	    static createFrom(source: any = {}) {
@@ -470,6 +594,7 @@ export namespace store {
 	        this.shareRoles = source["shareRoles"];
 	        this.orphanPolicy = source["orphanPolicy"];
 	        this.folderOnCreate = source["folderOnCreate"];
+	        this.loginProfile = source["loginProfile"];
 	        this.lastRun = source["lastRun"];
 	    }
 	
@@ -579,6 +704,47 @@ export namespace store {
 }
 
 export namespace termix {
+	
+	export class FolderRename {
+	    old: string;
+	    new: string;
+	    parent: string;
+	    reason: string;
+	    failed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderRename(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.old = source["old"];
+	        this.new = source["new"];
+	        this.parent = source["parent"];
+	        this.reason = source["reason"];
+	        this.failed = source["failed"];
+	    }
+	}
+	export class AuthEdit {
+	    mode: string;
+	    password: string;
+	    clearPassword: boolean;
+	    credentialId: number;
+	    profile: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AuthEdit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.password = source["password"];
+	        this.clearPassword = source["clearPassword"];
+	        this.credentialId = source["credentialId"];
+	        this.profile = source["profile"];
+	    }
+	}
 	
 	export class Credential {
 	    id: number;

@@ -84,3 +84,24 @@ func (c *Client) SetWebEndpoints(hostID int, endpoints []WebEndpoint) error {
 	body := map[string]any{"enableWebUi": len(list) > 0, "webUiConfig": map[string]any{"endpoints": list}}
 	return c.do("PUT", fmt.Sprintf("/plugins/web-endpoint/settings/host/%d", hostID), body, nil)
 }
+
+// StatusPort returns the local TCP probe port and whether it belongs to a web endpoint.
+func (h Host) StatusPort() (port int, web bool) {
+	if (h.EnableSSH || h.EnableRDP || h.EnableVNC || h.EnableTelnet) && h.Port > 0 && h.Port <= 65535 {
+		return h.Port, false
+	}
+	if len(h.WebEndpoints) == 0 {
+		return 0, false
+	}
+	e := h.WebEndpoints[0]
+	if e.Port < 0 || e.Port > 65535 {
+		return 0, false
+	}
+	if e.Port > 0 {
+		return e.Port, true
+	}
+	if strings.EqualFold(e.Scheme, "http") {
+		return 80, true
+	}
+	return 443, true
+}

@@ -40,12 +40,12 @@ func TestEditKeepsUnknownFieldsAndSecrets(t *testing.T) {
 		t.Fatalf("%v %+v", err, hosts)
 	}
 	h := hosts[0]
-	h.Name, h.Folder = "web-neu", `Server\Linux`
+	h.Name, h.Folder = "web-neu", `Server / Linux`
 	if err := c.UpdateHost(h.ID, h.UpdatePayload()); err != nil {
 		t.Fatal(err)
 	}
 	got := m.Host(id)
-	if got["name"] != "web-neu" || got["folder"] != `Server\Linux` || got["authType"] != "password" || got["jumpHosts"] == nil {
+	if got["name"] != "web-neu" || got["folder"] != `Server / Linux` || got["authType"] != "password" || got["jumpHosts"] == nil {
 		t.Fatalf("update lost data: %v", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestMoveAndFallback(t *testing.T) {
 // detects a rename + IP change via the remembered id, a move and an orphan.
 func TestSyncRoundTrip(t *testing.T) {
 	m, c := setup(t)
-	p := store.Profile{ID: "p", Name: "CSV", SourceType: "csv", FolderMapping: map[string]string{"Linux": `Server\Linux`},
+	p := store.Profile{ID: "p", Name: "CSV", SourceType: "csv", FolderMapping: map[string]string{"Linux": `Server / Linux`},
 		CredLinux: "Mein_Admin", ShareRoles: []string{"Betrieb"}, OrphanPolicy: "delete"}
 	s := store.Settings{SSHUser: "root", RDPUser: "Administrator"}
 	devs := []sources.Device{
@@ -103,7 +103,7 @@ func TestSyncRoundTrip(t *testing.T) {
 		t.Fatalf("shares %v", m.Shares)
 	}
 	web := m.Host(state["csv:web"])
-	if web["authType"] != "credential" || web["folder"] != `Server\Linux` {
+	if web["authType"] != "credential" || web["folder"] != `Server / Linux` {
 		t.Fatalf("web host %v", web)
 	}
 

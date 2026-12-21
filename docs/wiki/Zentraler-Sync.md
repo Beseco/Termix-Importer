@@ -107,6 +107,7 @@ Fehlt die Variable, wird das Profil übersprungen und im Log gemeldet.
 | `TERMIX_URL`, `TERMIX_API_KEY` | Termix-Adresse (im Compose-Netz intern) und API-Key des Sync-Benutzers |
 | `TERMIX_VERIFY_SSL` | `false` für selbst signierte Zertifikate (Standard `true`) |
 | `SYNC_INTERVAL` | Takt, z. B. `15m` (Standard), mindestens `1m` |
+| `SYNC_STATUS=0` | schaltet den Statuseintrag ab (Standard: an), siehe unten |
 | `SYNC_ONCE=1` | nur ein Lauf (Test), Exit-Code 0 bei Erfolg, 2 bei Fehlern |
 | `SYNC_<PROFIL>_TOKEN` / `_PASSWORD` | Geheimnis je Profil, Namensregel siehe oben |
 
@@ -136,6 +137,19 @@ Der Container startet sofort einen Lauf und danach alle `SYNC_INTERVAL`. Pro Pro
 ```
 
 Vor dieser Zeile steht je Profil eine Zeile `<Profilname>: verbinde mit <Host> (Quelle vmware|proxmox)` (bei CSV/RDM: `lese Datei <Pfad>`). **Diese Host-Zeile regelmäßig prüfen:** Steht dort ein unbekannter Server, wurde die Profildatei verändert und Passwörter würden dorthin gehen. Zugangsdaten stehen nie im Log.
+
+## Statuseintrag in Termix
+
+Nach jedem Lauf schreibt der Sync eine kurze Statuszeile in einen eigenen Host in Termix: Name „Termix-Sync Status“, Tag `termix-sync:status`, Adresse `127.0.0.1`, Port `1`, Benutzer `termix-sync-status`, keine Zugangsdaten. Der Host wird beim ersten Lauf angelegt und danach nur noch aktualisiert (gesucht wird über den Tag und die festen Kennzeichen, es gibt immer nur einen). In der Notiz steht in der ersten Zeile ein JSON mit Zeitpunkt, Anzahl Profile, Fehlern je Profil und den Zahlen (neu/geändert/unverändert/markiert), darunter derselbe Stand als Text. Fehlertexte sind bereinigt (keine Passwörter, keine Zugangsdaten in Adressen, gekürzt). Der Explorer kann diesen Eintrag später anzeigen; so braucht der Container keinen offenen Port.
+
+- Der normale Abgleich fasst diesen Host nie an (kein Zuordnen, kein Markieren als „nicht in Quelle“).
+- Als Statuseintrag gilt ein Host nur, wenn alle Kennzeichen zusammen passen: Tag `termix-sync:status`, Adresse `127.0.0.1`, Port `1` und Benutzer `termix-sync-status`. Nur der Tag reicht nicht.
+- Ein echtes Gerät mit dem Tag `termix-sync:status` bleibt sichtbar und wird vom Sync nicht überschrieben.
+- Adresse, Port, Benutzer oder Tag des Statuseintrags nicht von Hand ändern. Der Sync erkennt den Eintrag dann nicht mehr und legt einen neuen an; der alte bleibt stehen.
+- Den Eintrag bitte nicht löschen oder bearbeiten; er wird beim nächsten Lauf überschrieben (bei Löschen: neu angelegt).
+- Klappt das Schreiben nicht, steht eine Warnung im Log; Ergebnis und Exit-Code des Sync ändern sich dadurch nicht.
+- Abschalten mit `SYNC_STATUS=0`. Dann legt der Sync den Host nicht an und schreibt nichts hinein (ein vorhandener Eintrag bleibt unverändert stehen).
+- Der Sync-Benutzer in Termix braucht dafür keine zusätzlichen Rechte; er legt den Host wie jeden anderen an.
 
 ## Sicherheit: Wer darf die Profildatei ändern?
 

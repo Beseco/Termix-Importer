@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import {Body1, Button, Caption1, Field, Input, makeStyles, Spinner, tokens} from '@fluentui/react-components'
 import {ArrowSync20Regular, Desktop24Regular} from '@fluentui/react-icons'
 import {App, errMsg, EventsOn, Host} from '../api'
+import {RememberBox, useLoginPrompt} from './LoginPrompt'
 
 const useStyles = makeStyles({
     area: {
@@ -33,6 +34,7 @@ export default function RdpView(p: {
     const [message, setMessage] = useState('')
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
+    const login = useLoginPrompt(p.host.id)
     const visibleRef = useRef(p.visible)
     visibleRef.current = p.visible
 
@@ -45,7 +47,7 @@ export default function RdpView(p: {
             Math.round(r.width * dpr), Math.round(r.height * dpr), visibleRef.current && r.width > 0)
     }, [p.sid])
 
-    const start = useCallback(async (login?: { user: string; password: string }) => {
+    const start = useCallback(async (cred?: { user: string; password: string; remember: boolean }) => {
         setState('starting')
         setMessage('')
         p.onState('connecting')
@@ -54,12 +56,13 @@ export default function RdpView(p: {
         try {
             if (p.selfTest) await App.EmbedSelfTest(p.sid)
             else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
-                Math.round(dpr * 100), login?.user ?? '', login?.password ?? '')
+                Math.round(dpr * 100), cred?.user ?? '', cred?.password ?? '', !!cred?.remember)
             sync()
         } catch (e) {
             const m = errMsg(e)
-            if (m.startsWith('auth-required:')) { // no Termix: ask for the login here
+            if (m.startsWith('auth-required:')) { // no Termix password or a login profile without one: ask here
                 setUser(u => u || m.slice('auth-required:'.length))
+                login.refresh()
                 setState('auth')
                 p.onState('waiting')
                 return
@@ -110,22 +113,23 @@ export default function RdpView(p: {
                     <Spinner/>
                     <Body1>Remote Desktop zu {p.host.name} wird gestartet …</Body1>
                     <Caption1 className={s.dim}>
-                        {p.offline ? 'Offline — das Kennwort wird beim Verbinden abgefragt.' : 'Die Anmeldung kommt aus Termix.'}
+                        {p.offline ? 'Offline — das Kennwort wird beim Verbinden abgefragt.' : 'Die Anmeldung kommt aus Termix bzw. Ihrem Anmeldeprofil.'}
                         {' '}Eine Zertifikatswarnung des Servers erscheint als eigenes Fenster.
                     </Caption1>
                 </>}
                 {state === 'attached' && <Desktop24Regular/>}
                 {state === 'auth' && <form className={s.form} onSubmit={e => {
                     e.preventDefault()
-                    const login = {user, password}
+                    const cred = {user, password, remember: login.remember}
                     setPassword('') // not kept after the attempt
-                    start(login)
+                    start(cred)
                 }}>
                     <Body1>Anmeldung an {p.host.name}</Body1>
-                    <Caption1 className={s.dim}>Offline — Termix liefert keine Zugangsdaten.</Caption1>
+                    <Caption1 className={s.dim}>{login.info?.hint || (p.offline ? 'Offline — Termix liefert keine Zugangsdaten.' : 'Termix liefert kein Kennwort für diesen Host.')}</Caption1>
                     <Field label="Benutzer"><Input value={user} onChange={(_, d) => setUser(d.value)}/></Field>
                     <Field label="Kennwort"><Input type="password" value={password} autoFocus
                                                    onChange={(_, d) => setPassword(d.value)}/></Field>
+                    <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                     <Button appearance="primary" type="submit" disabled={!password}>Verbinden</Button>
                 </form>}
                 {(state === 'closed' || state === 'error') && <>

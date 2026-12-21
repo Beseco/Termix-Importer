@@ -172,9 +172,80 @@ func (c *Client) BulkImport(payloads []map[string]any, overwrite bool, progress 
 	return total, nil
 }
 
+// CreateHost adds one host (POST /host/db/host) and returns it as Termix
+// stored it. Use Host.CreatePayloadWithAuth.
+func (c *Client) CreateHost(payload map[string]any) (Host, error) {
+	var raw map[string]any
+	if err := c.do("POST", "/host/db/host", payload, &raw); err != nil {
+		return Host{}, err
+	}
+	h := HostFromAPI(raw)
+	if h.ID == 0 {
+		return h, errors.New("Termix hat den neuen Host ohne Nummer zurückgegeben – bitte die Liste aktualisieren")
+	}
+	if err := c.syncRemoteDesktop(h.ID, payload); err != nil {
+		return h, fmt.Errorf("Der Host wurde angelegt, aber „Remote Desktop“ ließ sich in Termix nicht einschalten (%w) – bitte den Host bearbeiten und erneut speichern", err)
+	}
+	if rd, ok := remoteDesktopSettings(payload); ok { // what the list will report from now on
+		h.EnableRDP, h.EnableVNC, h.EnableTelnet = asBool(rd["enableRdp"]), asBool(rd["enableVnc"]), asBool(rd["enableTelnet"])
+	}
+	return h, nil
+}
+
 // UpdateHost replaces a host (PUT /host/db/host/:id). Use Host.UpdatePayload.
+// The Remote Desktop switches (RDP/VNC/Telnet on, ports, ignore certificate)
+// are plugin settings in Termix and are written separately.
 func (c *Client) UpdateHost(id int, payload map[string]any) error {
+	if err := c.updateHostRaw(id, payload); err != nil {
+		return err
+	}
+	return c.syncRemoteDesktop(id, payload)
+}
+
+func (c *Client) updateHostRaw(id int, payload map[string]any) error {
 	return c.do("PUT", fmt.Sprintf("/host/db/host/%d", id), payload, nil)
+}
+
+// syncRemoteDesktop stores the Remote Desktop settings of a host payload
+// (PUT /plugins/remote-desktop/settings/host/:id). Termix ignores
+// "enableRdp" & co. in the host body itself, so without this a new RDP host
+// stays switched off in Termix. Older Termix versions without the plugin
+// (404) keep them in the host body, which has been sent already.
+func (c *Client) syncRemoteDesktop(id int, payload map[string]any) error {
+	body, ok := remoteDesktopSettings(payload)
+	if !ok {
+		return nil
+	}
+	err := c.do("PUT", fmt.Sprintf("/plugins/%s/settings/host/%d", remoteDesktopPlugin, id), body, nil)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// UpdateHostWithAuth saves a host with a login edit. Where Termix would keep a
+// secret the edit means to remove (see Host.clearFirstPayload), the secret is
+// wiped by a first save and the final state written by the second. If the
+// second one fails, it is tried once more so that a host is not left in the
+// intermediate state.
+func (c *Client) UpdateHostWithAuth(h Host, a AuthEdit) error {
+	payload, err := h.UpdatePayloadWithAuth(a)
+	if err != nil {
+		return err
+	}
+	pre, needed := h.clearFirstPayload(a)
+	if !needed {
+		return c.UpdateHost(h.ID, payload)
+	}
+	if err := c.updateHostRaw(h.ID, pre); err != nil {
+		return err
+	}
+	if err := c.UpdateHost(h.ID, payload); err != nil {
+		if err2 := c.UpdateHost(h.ID, payload); err2 != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MoveHosts sets the folder of several hosts without touching other fields
@@ -214,6 +285,13 @@ func (c *Client) ListFolders() ([]string, error) {
 
 func (c *Client) RenameFolder(oldName, newName string) error {
 	return c.do("PUT", "/host/folders/rename", map[string]string{"oldName": oldName, "newName": newName}, nil)
+}
+
+// CreateFolder stores a folder in Termix even while no host is in it
+// (PUT /host/folders/metadata creates the folder record when missing).
+// Returns ErrNotFound on older servers without folder records.
+func (c *Client) CreateFolder(name string) error {
+	return c.do("PUT", "/host/folders/metadata", map[string]any{"name": name}, nil)
 }
 
 // ── Credentials & roles ───────────────────────────────────────────

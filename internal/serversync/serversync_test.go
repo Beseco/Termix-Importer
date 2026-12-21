@@ -3,6 +3,7 @@ package serversync
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -70,12 +71,17 @@ func TestRunOnceCreatesAndMarks(t *testing.T) {
 	f := File{Version: 1, Profiles: []store.Profile{csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\ndb,10.0.0.2,linux\n")}}
 
 	var log bytes.Buffer
-	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 || m.Len() != 2 {
+	first := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if first.Start.IsZero() || first.End.Before(first.Start) || len(first.Profiles) != 1 || first.Profiles[0] != (ProfileResult{Name: f.Profiles[0].Name, Source: "csv", Created: 2}) {
+		t.Fatalf("first: %+v", first)
+	}
+	if failed := first.Failed; failed != 0 || m.Len() != 2 {
 		t.Fatalf("first run: failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
 	f.Profiles[0] = csvProfile(t, dir, "name,ip,os\nweb,10.0.0.1,linux\n")
 	log.Reset()
-	if failed := RunOnce(context.Background(), cfg, f, &log); failed != 0 {
+	second := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if second.Failed != 0 || len(second.Profiles) != 1 || second.Profiles[0].Unchanged != 1 || second.Profiles[0].Marked != 1 {
 		t.Fatalf("second run failed:\n%s", log.String())
 	}
 	if m.Len() != 2 {
@@ -101,7 +107,16 @@ func TestRunOnceSkipsProfileWithoutSecret(t *testing.T) {
 		Source: store.SourceConfig{Host: "127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
 	f := File{Version: 1, Profiles: []store.Profile{pve, csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
 	var log bytes.Buffer
-	failed := RunOnce(context.Background(), cfg, f, &log)
+	result := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if len(result.Profiles) != len(f.Profiles) {
+		t.Fatal(result)
+	}
+	for i, r := range result.Profiles {
+		if r.Name != f.Profiles[i].Name || (r.Error == "") != (i == len(f.Profiles)-1) || !strings.Contains(log.String(), r.Error) {
+			t.Fatalf("profile %d: %+v", i, r)
+		}
+	}
+	failed := result.Failed
 	if failed != 1 || m.Len() != 1 {
 		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
@@ -170,7 +185,16 @@ func TestRunOnceSkipsProfilesSharingSecretName(t *testing.T) {
 	f := File{Version: 1, Profiles: []store.Profile{mk("a", "PVE Süd"), mk("b", "PVE-S-d"),
 		csvProfile(t, t.TempDir(), "name,ip\nweb,10.0.0.1\n")}}
 	var log bytes.Buffer
-	failed := RunOnce(context.Background(), cfg, f, &log)
+	result := RunOnceDetailed(context.Background(), cfg, f, &log)
+	if len(result.Profiles) != len(f.Profiles) {
+		t.Fatal(result)
+	}
+	for i, r := range result.Profiles {
+		if r.Name != f.Profiles[i].Name || (r.Error == "") != (i == len(f.Profiles)-1) || !strings.Contains(log.String(), r.Error) {
+			t.Fatalf("profile %d: %+v", i, r)
+		}
+	}
+	failed := result.Failed
 	if failed != 2 || m.Len() != 1 {
 		t.Fatalf("failed=%d hosts=%d\n%s", failed, m.Len(), log.String())
 	}
@@ -190,8 +214,11 @@ func TestLogShowsTargetHostButNoSecret(t *testing.T) {
 	pve := store.Profile{ID: "p", Name: "PVE", SourceType: "proxmox",
 		Source: store.SourceConfig{Host: "admin:hunter2@127.0.0.1", Port: 1, User: "root@pam", TokenName: "sync"}}
 	var log bytes.Buffer
-	RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
-	out := log.String()
+	result := RunOnceDetailed(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{pve}}, &log)
+	if len(result.Profiles) != 1 || result.Profiles[0].Error == "" {
+		t.Fatal(result)
+	}
+	out := log.String() + result.Profiles[0].Error
 	if !strings.Contains(out, "PVE: verbinde mit 127.0.0.1 (Quelle proxmox)") {
 		t.Fatalf("host line missing: %s", out)
 	}
@@ -212,5 +239,30 @@ func TestSafeHost(t *testing.T) {
 		if got := safeHost(in); got != want {
 			t.Errorf("safeHost(%q)=%q want %q", in, got, want)
 		}
+	}
+}
+
+// profiles.json exported by 2.12 names sub-folders "Server\Linux".
+func TestRunOnceOldFolderRules(t *testing.T) {
+	m, cfg := mockConfig(t)
+	m.Creds = append(m.Creds,
+		map[string]any{"id": 71, "name": "FolderCred", "username": "u"}, map[string]any{"id": 72, "name": "Standard", "username": "root"})
+	p := csvProfile(t, t.TempDir(), "name,ip,os,folder\nweb,10.0.0.1,linux,Server/Linux\n")
+	p.CredLinux = "Standard"
+	p.CredByFolder = map[string]string{`Server\Linux`: "FolderCred"}
+	var log bytes.Buffer
+	if n := RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{p}}, &log); n != 0 {
+		t.Fatalf("%d failed: %s", n, log.String())
+	}
+	if h := m.Host(1); m.Len() != 1 || fmt.Sprint(h["credentialId"]) != "71" || h["folder"] != "Server / Linux" {
+		t.Fatalf("wrong credential: %v", h)
+	}
+	p.CredByFolder["Server / Linux"] = "Standard"
+	log.Reset()
+	if n := RunOnce(context.Background(), cfg, File{Version: 1, Profiles: []store.Profile{p}}, &log); n != 1 || !strings.Contains(log.String(), "zwei verschiedene Zugangsdaten") {
+		t.Fatalf("conflict must stop the profile: %d %s", n, log.String())
+	}
+	if _, _, warn := Export([]store.Profile{p}, Defaults{ShareRoles: []string{"Ops"}}); !strings.Contains(strings.Join(warn, "|"), "zwei verschiedene") {
+		t.Fatalf("export must warn: %v", warn)
 	}
 }

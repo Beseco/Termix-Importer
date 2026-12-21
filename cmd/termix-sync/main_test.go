@@ -12,6 +12,7 @@ import (
 
 	"termix-explorer/internal/termixmock"
 
+	"net/http"
 	"net/http/httptest"
 )
 
@@ -84,7 +85,7 @@ func TestVerifySSLWarning(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "profiles.json")
 	writeFile(t, cfg, `{"version":1,"profiles":[]}`)
-	base := map[string]string{"TERMIX_URL": "http://x", "TERMIX_API_KEY": "k", "SYNC_ONCE": "1", "SYNC_CONFIG": cfg, "SYNC_DATA": dir}
+	base := map[string]string{"TERMIX_URL": "http://x", "TERMIX_API_KEY": "k", "SYNC_ONCE": "1", "SYNC_CONFIG": cfg, "SYNC_DATA": dir, "SYNC_STATUS": "0"}
 
 	base["TERMIX_VERIFY_SSL"] = "false"
 	code, stdout, _ := runEnv(t, context.Background(), base)
@@ -117,7 +118,7 @@ func TestSyncOnceAgainstMock(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "Sync startet (1 Profile)") || mock.Len() != 1 {
+	if !strings.Contains(stdout, "Sync startet (1 Profile)") || mock.Len() != 2 { // synced host + status host
 		t.Fatalf("hosts %d, stdout %q", mock.Len(), stdout)
 	}
 
@@ -155,4 +156,55 @@ func TestContinuousModeStopsOnCancel(t *testing.T) {
 func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// statusRun runs once against a counting mock and returns exit code and request log.
+func statusRun(t *testing.T, extra map[string]string, breakWrites bool) (code int, m *termixmock.Server, writes *int) {
+	t.Helper()
+	m = termixmock.New("tmx_test")
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			n++
+			if breakWrites && strings.Contains(r.URL.Path, "bulk-import") && m.Len() > 0 {
+				http.Error(w, "kaputt", 500)
+				return
+			}
+		}
+		m.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "hosts.csv"), "name,ip\nweb,10.0.0.1\n")
+	prof, _ := json.Marshal(map[string]any{"version": 1, "profiles": []any{map[string]any{
+		"id": "c", "name": "Liste", "sourceType": "csv", "source": map[string]any{"filePath": filepath.Join(dir, "hosts.csv"), "delimiter": ","}}}})
+	writeFile(t, filepath.Join(dir, "p.json"), string(prof))
+	vars := map[string]string{"TERMIX_URL": srv.URL, "TERMIX_API_KEY": "Bearer tmx_test", "SYNC_ONCE": "1",
+		"SYNC_CONFIG": filepath.Join(dir, "p.json"), "SYNC_DATA": filepath.Join(dir, "data")}
+	for k, v := range extra {
+		vars[k] = v
+	}
+	code, _, _ = runEnv(t, context.Background(), vars)
+	return code, m, &n
+}
+
+func TestStatusWrittenByDefault(t *testing.T) {
+	code, m, _ := statusRun(t, nil, false)
+	if code != 0 || m.Len() != 2 {
+		t.Fatalf("code %d hosts %d", code, m.Len())
+	}
+}
+
+func TestStatusDisabledWritesNothingExtra(t *testing.T) {
+	code, m, _ := statusRun(t, map[string]string{"SYNC_STATUS": "0"}, false)
+	if code != 0 || m.Len() != 1 {
+		t.Fatalf("code %d hosts %d (only the synced host expected)", code, m.Len())
+	}
+}
+
+func TestStatusWriteFailureKeepsExitCode(t *testing.T) {
+	code, m, _ := statusRun(t, nil, true)
+	if code != 0 || m.Len() != 1 {
+		t.Fatalf("code %d hosts %d", code, m.Len())
+	}
 }

@@ -21,6 +21,7 @@ import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, LockClosed20Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
 import {App, EventsOn, Host} from '../api'
 import {BrowserOpenURL, ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
+import {RememberBox, useLoginPrompt} from './LoginPrompt'
 
 const useStyles = makeStyles({
     wrap: {position: 'relative', flexGrow: 1, minHeight: 0, backgroundColor: '#0c0c0c', display: 'flex', flexDirection: 'column'},
@@ -68,14 +69,15 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
     const [phase, setPhase] = useState<Phase>({k: 'connecting'})
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
+    const login = useLoginPrompt(p.host.id)
 
-    const connect = useCallback(async (opts: { user?: string; password?: string; trust?: string } = {}) => {
+    const connect = useCallback(async (opts: { user?: string; password?: string; trust?: string; remember?: boolean } = {}) => {
         const t = term.current
         if (!t) return
         setPhase({k: 'connecting'})
         p.onState('connecting')
         fit.current?.fit()
-        const r = await App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows)
+        const r = await App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows, !!opts.remember)
         if (r.ok) {
             setPhase({k: 'connected'})
             p.onState('connected')
@@ -86,6 +88,7 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
         if (!user && r.user) setUser(r.user)
         switch (r.code) {
             case 'auth-required':
+                login.refresh()
                 setPhase({k: 'auth', message: r.message, user: r.user})
                 break
             case 'hostkey-unknown':
@@ -190,7 +193,11 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
         }
     }, [p.active, phase.k])
 
-    const submitAuth = () => connect({user, password, trust: trusted.current})
+    const submitAuth = () => {
+        connect({user, password, trust: trusted.current, remember: login.remember})
+        // Profiles without saved passwords: the password is not kept in the tab.
+        if (login.forget) setPassword('')
+    }
 
     return (
         <div className={s.wrap}>
@@ -215,12 +222,14 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
                     }}>
                         <div className={s.head}><LockClosed20Regular/><Subtitle2>Anmeldung an {p.host.name}</Subtitle2></div>
                         {phase.message && phase.message !== 'Anmeldung fehlgeschlagen' &&
-                            <MessageBar intent="warning"><MessageBarBody>{phase.message}</MessageBarBody></MessageBar>}
+                            <MessageBar intent={phase.message === login.info?.hint ? 'info' : 'warning'}><MessageBarBody>{phase.message}</MessageBarBody></MessageBar>}
                         <Field label="Benutzer"><Input value={user} onChange={(_, d) => setUser(d.value)}/></Field>
                         <Field label="Passwort">
                             <Input type="password" value={password} autoFocus onChange={(_, d) => setPassword(d.value)}/>
                         </Field>
-                        <Caption1>Tipp: Mit einem Termix-Credential oder einem SSH-Schlüssel entfällt diese Abfrage.</Caption1>
+                        <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
+                        {!login.info?.profile &&
+                            <Caption1>Tipp: Mit einem Anmeldeprofil, einem Termix-Credential oder einem SSH-Schlüssel entfällt diese Abfrage.</Caption1>}
                         <div className={s.actions}><Button appearance="primary" type="submit">Verbinden</Button></div>
                     </form>
                 </div>

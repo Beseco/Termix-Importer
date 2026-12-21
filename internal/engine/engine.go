@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
@@ -38,11 +39,8 @@ type API interface {
 	ShareHostWithRole(hostID, roleID int) error
 }
 
-// NormalizeFolder converts source paths to Termix' backslash separators.
-func NormalizeFolder(f string) string {
-	f = strings.TrimSpace(strings.ReplaceAll(f, "/", `\`))
-	return strings.Trim(f, `\`)
-}
+// NormalizeFolder converts source paths to Termix' " / " sub-folder notation.
+func NormalizeFolder(f string) string { return termix.JoinFolder(f) }
 
 // TargetFolder applies the profile's folder mapping to a source folder.
 func TargetFolder(p store.Profile, sourceFolder string) string {
@@ -64,7 +62,11 @@ func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host 
 	case d.IsLinux():
 		osTag = "linux"
 	}
-	tags := wantTags(uniq([]string{p.SourceType, osTag}), append(append([]string{}, p.Tags...), d.Tags...), d.Tags)
+	desired := append(append([]string{}, p.Tags...), d.Tags...)
+	if p.LoginProfile != "" {
+		desired = append(desired, logins.Tag(p.LoginProfile))
+	}
+	tags := wantTags(uniq([]string{p.SourceType, osTag}), desired, d.Tags)
 	h := termix.Host{
 		Name:   d.Name,
 		IP:     d.IP,
@@ -225,8 +227,13 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 			cp := *ex
 			item.Existing = &cp
 			if p.FolderOnCreate {
-				want.Folder = NormalizeFolder(ex.Folder)
-				item.Credential = CredentialFor(want, p, s)
+				want.Folder = ex.Folder // verbatim: an untouched folder must not be rewritten
+				cw := want
+				cw.Folder = NormalizeFolder(ex.Folder)
+				item.Credential = CredentialFor(cw, p, s)
+			}
+			if NormalizeFolder(ex.Folder) == want.Folder {
+				want.Folder = ex.Folder // same folder in the old "\" notation: renaming it is the user's choice
 			}
 			item.Changes = diff(*ex, want, d.Tags)
 			if len(item.Changes) > 0 {
@@ -288,7 +295,9 @@ func diff(old, want termix.Host, srcTags []string) []Change {
 	}
 	add("name", old.Name, want.Name)
 	add("ip", old.IP, want.IP)
-	add("folder", NormalizeFolder(old.Folder), want.Folder)
+	if old.Folder != want.Folder {
+		add("folder", NormalizeFolder(old.Folder), want.Folder)
+	}
 	add("connectionType", old.ConnectionType, want.ConnectionType)
 	add("port", fmt.Sprint(old.Port), fmt.Sprint(want.Port))
 	if nt := wantTags(old.Tags, srcTags, srcTags); !sameTags(nt, old.Tags) {
@@ -317,18 +326,21 @@ func wantTags(existing, desired, src []string) []string {
 	if srcTier != "" {
 		out = tiers.Set(out, srcTier)
 	}
-	have, hasTier := map[string]bool{}, false
+	have, hasTier, hasLogin := map[string]bool{}, false, false
 	for _, t := range out {
 		have[strings.ToLower(t)] = true
 		hasTier = hasTier || tiers.IsTier(t)
+		hasLogin = hasLogin || logins.IsTag(t)
 	}
 	for _, t := range desired {
 		k := strings.ToLower(t)
-		if have[k] || (tiers.IsTier(t) && hasTier) {
+		// A login profile chosen at the host (by hand or an earlier sync) stays.
+		if have[k] || (tiers.IsTier(t) && hasTier) || (logins.IsTag(t) && hasLogin) {
 			continue
 		}
 		have[k] = true
 		hasTier = hasTier || tiers.IsTier(t)
+		hasLogin = hasLogin || logins.IsTag(t)
 		out = append(out, t)
 	}
 	return out

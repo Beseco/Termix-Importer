@@ -1,0 +1,96 @@
+# Anmeldeprofile
+
+Mit **Anmeldeprofilen** verbindet sich jeder Admin mit seiner **eigenen** Standard-Anmeldung, z. B. „Tier 3“ für normale Server und „Tier 0“ für Domänencontroller. Am Host steht nur der Name des Profils. Benutzername und Passwort bleiben bei jedem selbst.
+
+## Kurz erklärt
+
+- **Profile legt jeder selbst an:** Einstellungen → **Anmeldeprofile**.
+- **Am Host wird nur das Profil gewählt:** Host bearbeiten → Abschnitt **Anmeldung** → „Anmeldeprofil“ → z. B. „Tier 3“. Das gilt für alle Kollegen.
+- **Beim Verbinden** nimmt jeder Explorer **sein eigenes** Profil mit genau diesem Namen (Groß-/Kleinschreibung und Leerzeichen egal).
+- **Fehlt das Profil** bei einem Kollegen, fragt der Explorer Benutzer und Passwort ab und weist darauf hin, das Profil in den Einstellungen anzulegen.
+- Das gilt für das eingebaute **SSH-Terminal**, den **Dateibrowser**, **Remote Desktop** (im Tab und im eigenen Fenster bzw. mstsc) und für **Sprung-Hosts**.
+
+## Ein Profil anlegen
+
+| Feld | Bedeutung |
+|---|---|
+| Name | z. B. „Standard“, „Tier 3“, „Tier 2“, „Tier 1“, „Tier 0“. Kein Komma. |
+| Benutzername | Ihr Konto für diese Stufe, z. B. `adm-t3-mustermann`. |
+| Domäne | Optional, nur für Remote Desktop (z. B. `CORP`). |
+| Anmeldeart | **Passwort** · **SSH-Schlüssel über den SSH-Agenten** (auch Bitwarden) · **Jedes Mal fragen** |
+| Passwort darf gespeichert werden | Nur bei „Passwort“. Aus = das Passwort wird **nie** gespeichert. |
+
+Nach „Profile speichern“ lässt sich bei erlaubtem Speichern das Passwort direkt hinterlegen – oder beim ersten Verbinden mit dem Kästchen **„Passwort merken“**.
+
+## Wo liegt was?
+
+| Was | Wo |
+|---|---|
+| Profilliste (Name, Benutzer, Domäne, Regeln) | Nur auf diesem PC, pro Windows-Benutzer (`%APPDATA%\TermixExplorer\logins.json`) |
+| Passwort eines Profils | Nur in der **Windows-Anmeldeinformationsverwaltung** (Eintrag `TermixExplorer/login/<name>`) – und nur, wenn das Profil es erlaubt |
+| Profilwahl am Host | In Termix als Tag `anmeldung:<Name>` (z. B. `anmeldung:Tier 3`). Für alle sichtbar, **kein Geheimnis**. |
+| Passwörter in Termix | **Keine.** Wird am Host ein Anmeldeprofil gewählt, entfernt der Explorer ein dort gespeichertes Host-Passwort. |
+
+Warum ein Tag? Termix verwirft beim Speichern keine Tags – egal, ob der Host im Explorer, in der Termix-Weboberfläche oder vom Sync gespeichert wird. Den Tag bitte nicht von Hand umbenennen; besser im Host-Dialog unter „Anmeldung“ wählen.
+
+## Tier 0: Passwort nie speichern
+
+Ist **„Passwort darf gespeichert werden“** aus:
+
+- wird das Passwort bei **jeder** Verbindung abgefragt,
+- nach der Anmeldung sofort verworfen – nicht im Windows-Speicher, nicht in Termix, nicht im Tab, nicht im Protokoll,
+- gibt es kein Kästchen „Passwort merken“,
+- ist am Host die Anmeldeart „Passwort am Host“ gesperrt, solange das Profil gewählt ist,
+- und ein früher gespeichertes Passwort dieses Profils wird beim Speichern der Profile gelöscht.
+
+„Jedes Mal fragen“ verhält sich genauso.
+
+## Anmeldung im Host-Dialog
+
+Abschnitt **Anmeldung**, Feld „Art der Anmeldung“:
+
+- **Keine** – der Explorer fragt beim Verbinden.
+- **Passwort am Host** – in Termix am Host gespeichert. Das Feld ist nur zum Schreiben: **leer lassen = unverändert**. „Passwort entfernen“ löscht es beim Speichern.
+- **Termix-Anmeldung** – ein Credential aus Termix (oder „vom Ordner geerbt“).
+- **Anmeldeprofil** – siehe oben.
+
+Gespeicherte Passwörter werden nie angezeigt und beim Speichern nur mitgeschickt, wenn etwas Neues eingegeben wurde.
+
+## Sync-Profile
+
+Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hosts** eintragen. Die angelegten Hosts bekommen dann den Tag `anmeldung:<Name>`. Hat ein Host schon ein Profil (von Hand gewählt), bleibt es. Das gilt auch für den Zentralen Sync, denn die Einstellung wird mit exportiert.
+
+## Hosts ohne Profil
+
+Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`TermixExplorer/hostlogin/<ssh|rdp>/<Host-ID>`).
+
+Bei Remote Desktop (RDP) merkt sich der Explorer das Passwort erst nach erfolgreicher Verbindung. Er verwendet es nur, solange Termix-Server, Host-Adresse und Port gleich bleiben. Wenn du den Host im Explorer löschst oder sein Anmeldeprofil wechselst, entfernt der Explorer das gemerkte Passwort.
+
+Unter **„Anmeldeprofile“** kannst du mit **„Gemerkte Host-Passwörter entfernen“** alle ohne Profil gemerkten Passwörter auf diesem Rechner auf einmal löschen. Gespeicherte Profil-Passwörter bleiben erhalten.
+
+## Sprung-Hosts
+
+Ein Sprung-Host mit eigenem Anmeldeprofil nutzt das Profil gleichen Namens. Ist dessen Passwort nicht gespeichert (z. B. Tier 0), geht der Sprung nur mit SSH-Schlüssel – **oder** wenn Ziel und Sprung-Host dasselbe Profil haben: dann gilt das eingetippte Passwort für beide. Bevor der Explorer es zum ersten Mal an den Sprung-Host schickt, fragt er nach (einmal je Sprung-Host, Adresse und Profil).
+
+## SSH-Schlüssel über Bitwarden
+
+Der Explorer fragt SSH-Schlüssel beim Windows-SSH-Agenten an, über die Pipe `\\.\pipe\openssh-ssh-agent`. Dort meldet sich auch der **SSH-Agent der Bitwarden-Desktop-App** an. Es muss nichts im Explorer eingestellt werden.
+
+So geht's:
+
+1. Bitwarden-Desktop: Einstellungen → **SSH-Agent aktivieren**; Schlüssel als Eintrag „SSH-Schlüssel“ ablegen.
+2. Den Windows-Dienst **„OpenSSH Authentication Agent“** (`ssh-agent`) **beenden und auf „Deaktiviert“ stellen** (als Administrator, z. B. `services.msc`). Sonst belegt er die Pipe und Bitwarden kann sich nicht anmelden.
+3. Bitwarden neu starten. Im Anmeldeprofil „SSH-Schlüssel über den SSH-Agenten“ wählen.
+4. Beim Verbinden fragt Bitwarden ggf. nach, ob der Schlüssel benutzt werden darf – Bitwarden muss dafür entsperrt sein.
+
+Prüfen in PowerShell: `ssh-add -L` listet die Schlüssel aus Bitwarden.
+
+Hinweis: Mit Schlüsseln geht nur SSH. Für Remote Desktop fragt der Explorer bei einem Agent-Profil das Passwort ab.
+
+## Sicherheit: Rückfrage vor dem ersten Senden
+
+Welches Profil ein Host nutzt, steht als Tag `anmeldung:<Name>` in Termix – für alle sichtbar und für jeden änderbar, der den Host dort bearbeiten darf. Auch die Adresse des Hosts lässt sich dort ändern. Damit niemand dein gespeichertes Passwort auf einen fremden Rechner umleiten kann, fragt der Explorer **einmal je Host, Adresse und Profil** nach, bevor er ein **gespeichertes** Passwort schickt („Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden?“). Deine Zustimmung wird nur auf diesem Rechner gemerkt (nur als Prüfsumme, ohne Passwort). Ändert sich die Adresse, fragt er erneut. Bei „Nein“ gibst du das Passwort selbst ein.
+
+Das gilt für SSH, Dateibrowser, Remote Desktop und Sprung-Hosts. Ein selbst eingetipptes Passwort geht ohne Rückfrage nur an den Host, für den du es eingibst; für einen Sprung-Host mit demselben Profil fragt der Explorer nach. Der SSH-Agent ist davon nicht betroffen.
+
+Empfehlung: Passwörter hoher Stufen (Tier 0/1) gar nicht speichern („Speichern verboten“) oder den SSH-Agent nutzen. Prüfe die Adresse in der Rückfrage, bevor du mit „Ja“ bestätigst.

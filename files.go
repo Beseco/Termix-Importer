@@ -27,7 +27,7 @@ var (
 
 // FilesOpen connects the file transfer tab sid to an SSH host (same login,
 // jump hosts and host-key checks as the terminal). Returns the start folder.
-func (a *App) FilesOpen(sid string, id int, user, password, trustKey string) SSHResult {
+func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, remember bool) SSHResult {
 	if a.locked() {
 		return SSHResult{Code: "error", Message: errLocked.Error()}
 	}
@@ -49,6 +49,7 @@ func (a *App) FilesOpen(sid string, id int, user, password, trustKey string) SSH
 		res.Code, res.Message = "error", "Der Server bietet keine Dateiübertragung (SFTP) an: "+err.Error()
 		return res
 	}
+	a.rememberer(h, "ssh", password, remember)()
 	fs := filexfer.New(c)
 	a.FilesClose(sid)
 	filesMu.Lock()

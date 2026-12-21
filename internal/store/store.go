@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
+	"termix-explorer/internal/termix"
 )
 
 // Settings are the global app settings.
@@ -79,6 +82,7 @@ type Profile struct {
 	ShareRoles     []string          `json:"shareRoles"`
 	OrphanPolicy   string            `json:"orphanPolicy"`   // keep | mark | delete
 	FolderOnCreate bool              `json:"folderOnCreate"` // set the folder only when creating a host
+	LoginProfile   string            `json:"loginProfile"`   // login profile for new hosts ("" = none), as host tag
 	LastRun        string            `json:"lastRun"`
 }
 
@@ -197,12 +201,39 @@ func (s *Store) SaveSettings(st Settings) error {
 
 func secretKey(profileID, field string) string { return "profile/" + profileID + "/" + field }
 
+// NormalizeCredFolders converts the folder names of credential rules to today's
+// notation (older versions stored "Server\Linux" for "Server / Linux"). Two
+// rules for the same folder with different credentials are an error: guessing
+// could send the wrong password to a host.
+func NormalizeCredFolders(rules map[string]string) (map[string]string, error) {
+	out := make(map[string]string, len(rules))
+	names := make([]string, 0, len(rules))
+	for f := range rules {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		cred := rules[f]
+		if cred == "" {
+			continue
+		}
+		n := termix.JoinFolder(f)
+		if old, ok := out[n]; ok && old != cred {
+			return nil, fmt.Errorf("Für den Ordner „%s“ sind zwei verschiedene Zugangsdaten hinterlegt („%s“ und „%s“) – bitte im Sync-Profil unter „Ordner-Zuordnung“ eine auswählen und speichern", n, old, cred)
+		}
+		out[n] = cred
+	}
+	return out, nil
+}
+
 func normalizeProfile(p *Profile) {
+	// Contradicting rules stay as they are: the Sync page offers the choice and
+	// the sync refuses to run until it is made.
+	if c, err := NormalizeCredFolders(p.CredByFolder); err == nil {
+		p.CredByFolder = c
+	}
 	if p.FolderMapping == nil {
 		p.FolderMapping = map[string]string{}
-	}
-	if p.CredByFolder == nil {
-		p.CredByFolder = map[string]string{}
 	}
 	if p.Tags == nil {
 		p.Tags = []string{}
@@ -377,8 +408,90 @@ func (s *Store) AddHistory(r RunRecord) error {
 	return s.writeJSON("history.json", h)
 }
 
+// ── Old folder names (asked once) ─────────────────────────────────
+
+func serverKey(termixURL string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(termixURL), "/"))
+}
+
+// AskedFolders are the folders in the old "\" notation of a Termix server the
+// user has already decided about.
+func (s *Store) AskedFolders(termixURL string) map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all map[string][]string
+	_ = s.readJSON("asked_folders.json", &all) // unreadable: ask again
+	out := map[string]bool{}
+	for _, f := range all[serverKey(termixURL)] {
+		out[f] = true
+	}
+	return out
+}
+
+func (s *Store) AddAskedFolders(termixURL string, folders []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all map[string][]string
+	_ = s.readJSON("asked_folders.json", &all)
+	if all == nil {
+		all = map[string][]string{}
+	}
+	k := serverKey(termixURL)
+	have := map[string]bool{}
+	for _, f := range all[k] {
+		have[f] = true
+	}
+	for _, f := range folders {
+		if !have[f] {
+			have[f] = true
+			all[k] = append(all[k], f)
+		}
+	}
+	return s.writeJSON("asked_folders.json", all)
+}
+
 func newID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// ── Login profiles ────────────────────────────────────────────────
+
+// LoginProfiles are the personal login profiles of this Windows user
+// (logins.json: names, users, domains, rules – passwords only in the secret store).
+func (s *Store) LoginProfiles() ([]logins.Profile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loginProfiles()
+}
+
+func (s *Store) loginProfiles() ([]logins.Profile, error) {
+	list := []logins.Profile{}
+	if err := s.readJSON("logins.json", &list); err != nil {
+		return []logins.Profile{}, err
+	}
+	if list == nil {
+		list = []logins.Profile{}
+	}
+	return list, nil
+}
+
+// SaveLoginProfiles replaces the list. Saved passwords of profiles that no
+// longer allow saving, or that were removed, are deleted at once.
+func (s *Store) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error) {
+	list, err := logins.Validate(list)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, _ := s.loginProfiles()
+	if err := s.writeJSON("logins.json", list); err != nil {
+		return nil, err
+	}
+	if err := logins.Cleanup(old, list, s.Secrets); err != nil {
+		return list, err
+	}
+	return list, nil
 }

@@ -17,6 +17,14 @@
 - **Go-Tests nur per Docker** (das Hauptpaket braucht Windows/WebKit und baut unter Linux nicht, nur `./internal/...`):
   `docker run --rm --volumes-from klaus -w /projects/termix-explorer golang:1.26 sh -c "mkdir -p frontend/dist && touch frontend/dist/index.html && go test ./internal/..."`
   `frontend/dist` danach nicht committen (steht in `.gitignore`).
+- **Tests des Hauptpakets** (`*_test.go` im Hauptordner) laufen unter Linux mit `CGO_ENABLED=0` und `go test -overlay`: im Overlay `updates.go` durch eine Kopie mit leerem `syscall.SysProcAttr{}` ersetzen (nur diese Zeile ist Windows-eigen). Sie laufen sonst erst bei der Veröffentlichung auf GitHub.
+- **Ordner in Termix** haben „ / “ als Trenner. Termix prüft beim Umbenennen nicht, ob das Ziel existiert, und legt Ordner zusammen (doppelte Einträge mit eigenen Zugangsdaten). Alte Namen mit `\` nie still umbenennen: `termix.PlanOldFolders`/`RenameOldFolders` nach Rückfrage; Entscheidungen stehen in `asked_folders.json`.
+
+### Anmeldeprofile (Stand 2026-12-19)
+- Die Profilwahl am Host steht in Termix als **Tag `anmeldung:<Name>`** (Paket `internal/logins`). Bewusst ein Tag: Termix verwirft Tags beim Speichern nie (Explorer, Weboberfläche, Sync), und sie sind kein Geheimnis. Nicht in Notizen oder `Raw`-Felder verlegen.
+- Profile selbst: `%APPDATA%\TermixExplorer\logins.json` (pro Windows-Benutzer). Passwörter nur im Secret-Store (`login/<name>`, ohne Profil `hostlogin/<proto>/<id>`), nie in Termix. Profile mit „Speichern verboten“ lesen und schreiben den Secret-Store nicht; beim Speichern der Liste werden alte Einträge gelöscht.
+- Wird am Host ein Profil gewählt, schickt `UpdatePayloadWithAuth` `authType: none` und `password: ""`, damit kein Host-Passwort in Termix bleibt. Sonst gilt weiter: Geheimnisse nur mitschicken, wenn neu eingegeben (`secretKeys`).
+- Wiki-Vorlage: `docs/wiki/Anmeldeprofile.md` (auch Bitwarden-SSH-Agent).
 
 ### Windows-Bau vorab prüfen
 Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo übersetzen (Wails nutzt WebView2). Vor jeder Veröffentlichung wiederholen; zuerst Frontend bauen (`cd frontend && npm ci --include=dev && npm run build`), damit `frontend/dist` echt eingebettet wird:

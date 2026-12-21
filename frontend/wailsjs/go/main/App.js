@@ -22,6 +22,14 @@ export function ConnectHost(arg1) {
   return window['go']['main']['App']['ConnectHost'](arg1);
 }
 
+export function CreateFolder(arg1) {
+  return window['go']['main']['App']['CreateFolder'](arg1);
+}
+
+export function CreateHost(arg1, arg2) {
+  return window['go']['main']['App']['CreateHost'](arg1, arg2);
+}
+
 export function DeleteHosts(arg1) {
   return window['go']['main']['App']['DeleteHosts'](arg1);
 }
@@ -62,8 +70,8 @@ export function FilesMkdir(arg1, arg2, arg3) {
   return window['go']['main']['App']['FilesMkdir'](arg1, arg2, arg3);
 }
 
-export function FilesOpen(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['FilesOpen'](arg1, arg2, arg3, arg4, arg5);
+export function FilesOpen(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['FilesOpen'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
 export function FilesRemove(arg1, arg2) {
@@ -86,6 +94,10 @@ export function GetHistory() {
   return window['go']['main']['App']['GetHistory']();
 }
 
+export function GetLoginProfiles() {
+  return window['go']['main']['App']['GetLoginProfiles']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
@@ -96,6 +108,10 @@ export function HostStatus() {
 
 export function Install() {
   return window['go']['main']['App']['Install']();
+}
+
+export function KeepOldFolders(arg1) {
+  return window['go']['main']['App']['KeepOldFolders'](arg1);
 }
 
 export function ListCredentials() {
@@ -112,6 +128,10 @@ export function ListRoles() {
 
 export function LoadHosts() {
   return window['go']['main']['App']['LoadHosts']();
+}
+
+export function LoginInfo(arg1) {
+  return window['go']['main']['App']['LoginInfo'](arg1);
 }
 
 export function LockNow() {
@@ -162,12 +182,16 @@ export function RDPFocus(arg1) {
   return window['go']['main']['App']['RDPFocus'](arg1);
 }
 
-export function RDPOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
-  return window['go']['main']['App']['RDPOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+export function RDPOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) {
+  return window['go']['main']['App']['RDPOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
 }
 
 export function RenameFolder(arg1, arg2) {
   return window['go']['main']['App']['RenameFolder'](arg1, arg2);
+}
+
+export function RenameOldFolders(arg1) {
+  return window['go']['main']['App']['RenameOldFolders'](arg1);
 }
 
 export function RunSync(arg1, arg2, arg3) {
@@ -178,8 +202,8 @@ export function SSHClose(arg1) {
   return window['go']['main']['App']['SSHClose'](arg1);
 }
 
-export function SSHOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
-  return window['go']['main']['App']['SSHOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+export function SSHOpen(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) {
+  return window['go']['main']['App']['SSHOpen'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
 }
 
 export function SSHResize(arg1, arg2, arg3) {
@@ -190,8 +214,24 @@ export function SSHWrite(arg1, arg2) {
   return window['go']['main']['App']['SSHWrite'](arg1, arg2);
 }
 
-export function SaveHost(arg1) {
-  return window['go']['main']['App']['SaveHost'](arg1);
+export function SaveLoginProfiles(arg1) {
+  return window['go']['main']['App']['SaveLoginProfiles'](arg1);
+}
+
+export function SaveHost(arg1, arg2) {
+  return window['go']['main']['App']['SaveHost'](arg1, arg2);
+}
+
+export function CountRememberedHostPasswords() {
+  return window['go']['main']['App']['CountRememberedHostPasswords']();
+}
+
+export function ForgetRememberedHostPasswords() {
+  return window['go']['main']['App']['ForgetRememberedHostPasswords']();
+}
+
+export function SetLoginPassword(arg1, arg2) {
+  return window['go']['main']['App']['SetLoginPassword'](arg1, arg2);
 }
 
 export function SaveProfile(arg1) {
@@ -208,6 +248,10 @@ export function SaveWebEndpoints(arg1, arg2) {
 
 export function SessionKind(arg1) {
   return window['go']['main']['App']['SessionKind'](arg1);
+}
+
+export function ServerSyncStatus() {
+  return window['go']['main']['App']['ServerSyncStatus']();
 }
 
 export function SetHostView(arg1, arg2) {

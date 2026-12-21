@@ -68,3 +68,99 @@ func TestStatuses(t *testing.T) {
 		t.Fatalf("%v %v", st, err)
 	}
 }
+
+// Choosing a login profile  must leave no password at the host,
+// for SSH as well as RDP/VNC/Telnet.
+func TestProfileRemovesAllHostSecrets(t *testing.T) {
+	for _, mode := range []string{termix.AuthProfile} {
+		m, c := setup(t)
+		id := m.Add(map[string]any{"name": "x", "ip": "10.0.0.9", "port": 22, "connectionType": "rdp", "authType": "password",
+			"password": "ssh-pw", "key": "KEY", "keyPassword": "kp", "rdpPassword": "rdp-pw", "vncPassword": "vnc-pw", "telnetPassword": "tel-pw"})
+		hosts, err := c.ListHosts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h termix.Host
+		for _, x := range hosts {
+			if x.ID == id {
+				h = x
+			}
+		}
+		if len(m.Secrets[id]) != 6 {
+			t.Fatalf("Ausgangslage: %v", m.Secrets[id])
+		}
+		if err := c.UpdateHostWithAuth(h, termix.AuthEdit{Mode: mode, Profile: "Tier 0"}); err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Secrets[id]) != 0 {
+			t.Errorf("Modus %s: Geheimnisse blieben: %v", mode, m.Secrets[id])
+		}
+	}
+}
+
+func listed(t *testing.T, c *termix.Client, id int) termix.Host {
+	t.Helper()
+	hosts, err := c.ListHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range hosts {
+		if x.ID == id {
+			return x
+		}
+	}
+	t.Fatalf("Host %d fehlt", id)
+	return termix.Host{}
+}
+
+// "Passwort entfernen" must really remove the password in Termix, which
+// ignores an empty password: SSH and RDP, user name stays.
+func TestClearPasswordRemovesIt(t *testing.T) {
+	m, c := setup(t)
+	ssh := m.Add(map[string]any{"name": "s", "ip": "10.0.0.1", "port": 22, "authType": "password", "password": "ssh-pw"})
+	h := listed(t, c, ssh)
+	if err := c.UpdateHostWithAuth(h, termix.AuthEdit{Mode: termix.AuthPassword, ClearPassword: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(t, c, ssh); got.AuthType != "password" || len(m.Secrets[ssh]) != 0 {
+		t.Fatalf("SSH: %v %v", got.AuthType, m.Secrets[ssh])
+	}
+
+	rdp := m.Add(map[string]any{"name": "r", "ip": "10.0.0.2", "port": 3389, "connectionType": "rdp", "authType": "password",
+		"password": "alt", "rdpPassword": "rdp-pw",
+		"protocolAuth": map[string]any{"rdp": map[string]any{"authType": "direct", "username": "ru", "hasPassword": true, "fields": map[string]any{"domain": "D"}}}})
+	h = listed(t, c, rdp)
+	if err := c.UpdateHostWithAuth(h, termix.AuthEdit{Mode: termix.AuthPassword, ClearPassword: true}); err != nil {
+		t.Fatal(err)
+	}
+	got := listed(t, c, rdp)
+	pl := got.ProtocolAuth["rdp"]
+	if len(m.Secrets[rdp]) != 0 || got.ConnectionType != termix.RDP || pl.Username != "ru" || pl.HasPassword || pl.Fields["domain"] != "D" {
+		t.Fatalf("RDP: %v %+v conn=%s", m.Secrets[rdp], pl, got.ConnectionType)
+	}
+}
+
+// A new RDP host is only usable in Termix once the Remote Desktop switch is on;
+// Termix ignores "enableRdp" in the host body.
+func TestCreateSwitchesRemoteDesktopOn(t *testing.T) {
+	m, c := setup(t)
+	p, _ := termix.Host{Name: "r", IP: "10.0.0.3", Port: 3390, ConnectionType: termix.RDP, RDPPort: 3390, RDPIgnoreCert: true}.
+		CreatePayloadWithAuth(termix.AuthEdit{Mode: termix.AuthNone})
+	created, err := c.CreateHost(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.LastRemoteDesktop["enableRdp"] != true {
+		t.Fatalf("Schalter nicht gesetzt: %v", m.LastRemoteDesktop)
+	}
+	got := listed(t, c, created.ID)
+	if !got.EnableRDP || got.RDPPort != 3390 || !got.RDPIgnoreCert {
+		t.Fatalf("%+v", got)
+	}
+	// a plain SSH host needs no extra request
+	m.LastRemoteDesktop = nil
+	p, _ = termix.Host{Name: "s", IP: "10.0.0.4", Port: 22, ConnectionType: termix.SSH, EnableSSH: true}.CreatePayloadWithAuth(termix.AuthEdit{Mode: termix.AuthNone})
+	if _, err := c.CreateHost(p); err != nil || m.LastRemoteDesktop != nil {
+		t.Fatalf("%v %v", err, m.LastRemoteDesktop)
+	}
+}

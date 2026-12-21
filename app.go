@@ -18,6 +18,7 @@ import (
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
@@ -32,12 +33,18 @@ type App struct {
 	ctx   context.Context
 	store *store.Store
 
-	mu     sync.Mutex
-	hosts  map[int]termix.Host // last loaded hosts incl. raw API objects
-	mode   string              // where they came from: hostsource.ModeTermix | ModeCache | ModeFile
-	plans  map[string]engine.Plan
-	sess   *sessions
-	prober *reach.Prober
+	mu      sync.Mutex
+	hosts   map[int]termix.Host // last loaded hosts incl. raw API objects
+	mode    string              // where they came from: hostsource.ModeTermix | ModeCache | ModeFile
+	syncSt  string              // notes of the Server-Sync status host from the last load
+	savedAt time.Time           // when the offline copy was written (zero when live)
+	plans   map[string]engine.Plan
+	sess    *sessions
+	prober  *reach.Prober
+
+	// One instance each: their mutex guards the files behind them.
+	vault *logins.HostVault
+	trust *logins.Trust
 
 	lock     *applock.Lock
 	lockStop chan struct{}
@@ -45,7 +52,9 @@ type App struct {
 }
 
 func NewApp(st *store.Store) *App {
-	return &App{store: st, hosts: map[int]termix.Host{}, mode: hostsource.ModeTermix, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New()}
+	return &App{store: st, hosts: map[int]termix.Host{}, mode: hostsource.ModeTermix, plans: map[string]engine.Plan{}, sess: newSessions(), prober: reach.New(),
+		vault: &logins.HostVault{Path: filepath.Join(st.Dir, "host_passwords.json"), Sec: st.Secrets},
+		trust: logins.NewTrust(filepath.Join(st.Dir, "profile_trust.json"))}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -102,7 +111,12 @@ func (a *App) StartPage() string { return os.Getenv("TERMIX_EXPLORER_PAGE") }
 
 func (a *App) GetSettings() (store.Settings, error) { return a.store.Settings() }
 
-func (a *App) SaveSettings(s store.Settings) error { return a.store.SaveSettings(s) }
+func (a *App) SaveSettings(s store.Settings) error {
+	if a.locked() {
+		return errLocked
+	}
+	return a.store.SaveSettings(s)
+}
 
 // TestConnection checks unsaved settings and returns the number of hosts.
 func (a *App) TestConnection(s store.Settings) (string, error) {
@@ -138,6 +152,8 @@ type HostsResult struct {
 	Mode    string        `json:"mode"`    // termix | cache | file
 	SavedAt string        `json:"savedAt"` // RFC3339: when the offline copy / file was written
 	Notice  string        `json:"notice"`  // why the offline copy is shown
+	// Folders in the old "\" notation the user was not asked about yet.
+	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
 
 func (a *App) LoadHosts() (HostsResult, error) {
@@ -171,16 +187,82 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.mu.Lock()
 	a.hosts = cache
 	a.mode = r.Mode
+	a.syncSt = r.SyncStatus
+	a.savedAt = time.Time{}
+	if r.Mode != hostsource.ModeTermix {
+		a.savedAt = r.SavedAt
+	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
 	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice}
 	if r.Mode != hostsource.ModeTermix && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
+	res.OldFolders = []termix.FolderRename{}
+	if r.Mode == hostsource.ModeTermix {
+		asked := a.store.AskedFolders(s.TermixURL)
+		for _, f := range termix.PlanOldFolders(termix.FolderNames(hosts, r.Folders)) {
+			if !asked[f.Old] {
+				res.OldFolders = append(res.OldFolders, f)
+			}
+		}
+	}
 	if r.Mode == hostsource.ModeFile {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
 	}
 	return res, nil
+}
+
+// RenameOldFolders renames the folders the user confirmed ("Server\Linux" →
+// "Server / Linux") and reports every one of them. Folders that were skipped
+// are not offered again; after a Termix error the question comes back.
+func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return nil, err
+	}
+	res, err := termix.RenameOldFolders(c, folders)
+	if err != nil {
+		return nil, err
+	}
+	var done []string
+	for _, r := range res {
+		if !r.Failed {
+			done = append(done, r.Old)
+		}
+	}
+	return res, a.store.AddAskedFolders(s.TermixURL, done)
+}
+
+// KeepOldFolders: the user does not want these folders renamed, do not ask again.
+func (a *App) KeepOldFolders(folders []string) error {
+	if a.locked() {
+		return errLocked
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
+	}
+	return a.store.AddAskedFolders(s.TermixURL, folders)
+}
+
+// ServerSyncStatus tells when the Server-Sync (Docker container) last ran,
+// from the status host of the last loaded host list. The host list is not
+// reloaded here; the Sync page loads it first.
+func (a *App) ServerSyncStatus() (hostsource.SyncStatusInfo, error) {
+	if a.locked() {
+		return hostsource.SyncStatusInfo{}, errLocked
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return hostsource.BuildSyncStatus(a.syncSt, a.savedAt, time.Now()), nil
 }
 
 func (a *App) cached(id int) (termix.Host, error) {
@@ -193,8 +275,13 @@ func (a *App) cached(id int) (termix.Host, error) {
 	return h, nil
 }
 
-// SaveHost writes the editable fields of a host back to Termix.
-func (a *App) SaveHost(edit termix.Host) error {
+// SaveHost writes the editable fields of a host back to Termix. auth is the
+// "Anmeldung" section: a new host password only when typed (write-only), the
+// profile choice as host tag; see termix.Host.UpdatePayloadWithAuth.
+func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -203,13 +290,40 @@ func (a *App) SaveHost(edit termix.Host) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(edit.Name) == "" || strings.TrimSpace(edit.IP) == "" || edit.Port <= 0 {
-		return errors.New("Name, Adresse und Port sind Pflichtfelder")
+	h, err := applyHostEdit(orig, edit)
+	if err != nil {
+		return err
 	}
-	h := orig
-	h.Name, h.IP, h.Port, h.Username = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.IP), edit.Port, edit.Username
-	h.Folder, h.Tags, h.Notes = engine.NormalizeFolder(edit.Folder), edit.Tags, edit.Notes
+	if auth.Mode == termix.AuthPassword {
+		if name := logins.FromTags(orig.Tags); name != "" {
+			list, _ := a.store.LoginProfiles()
+			if p, ok := logins.Find(list, name); ok && !p.CanSave() {
+				return errors.New("Das Anmeldeprofil „" + p.Name + "“ erlaubt keine gespeicherten Passwörter – zuerst „Keine“ wählen und speichern")
+			}
+		}
+	}
+	if err := c.UpdateHostWithAuth(h, auth); err != nil {
+		return err
+	}
+	if auth.Mode == termix.AuthProfile || logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
+		_ = a.hostVault().ForgetHost(h.ID)
+	}
+	return nil
+}
+
+// applyHostEdit puts the fields of the host dialog onto h (the stored host,
+// or an empty one for a new host). Name, address and port are required.
+func applyHostEdit(h termix.Host, edit termix.Host) (termix.Host, error) {
+	edit, err := termix.CleanHostEditFrom(h, edit)
+	if err != nil {
+		return h, err
+	}
+	h.Name, h.IP, h.Port, h.Username = edit.Name, edit.IP, edit.Port, edit.Username
+	h.Folder, h.Tags, h.Notes = edit.Folder, edit.Tags, edit.Notes
 	h.ConnectionType = edit.ConnectionType
+	if h.ConnectionType == "" {
+		h.ConnectionType = termix.SSH
+	}
 	h.EnableSSH, h.EnableRDP, h.EnableVNC, h.EnableTelnet = edit.EnableSSH, edit.EnableRDP, edit.EnableVNC, edit.EnableTelnet
 	h.RDPUser, h.RDPDomain, h.RDPIgnoreCert = edit.RDPUser, edit.RDPDomain, edit.RDPIgnoreCert
 	switch h.ConnectionType {
@@ -222,11 +336,74 @@ func (a *App) SaveHost(edit termix.Host) error {
 	case termix.Telnet:
 		h.EnableTelnet, h.TelnetPort = true, h.Port
 	}
-	return c.UpdateHost(h.ID, h.UpdatePayload())
+	return h, nil
+}
+
+// CreateHost adds a new host to Termix from the host dialog. The login
+// follows the same rules as SaveHost: a login profile is only the host tag
+// (no password in Termix), a host password only when typed.
+func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, error) {
+	if a.locked() {
+		return termix.Host{}, errLocked
+	}
+	c, err := a.client()
+	if err != nil {
+		return termix.Host{}, err
+	}
+	h, err := applyHostEdit(termix.Host{}, edit)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	payload, err := h.CreatePayloadWithAuth(auth)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	created, err := c.CreateHost(payload)
+	if err != nil {
+		return termix.Host{}, err
+	}
+	_ = a.hostVault().ForgetHost(created.ID) // a reused ID must not inherit an old remembered password
+	a.mu.Lock()
+	if a.hosts != nil {
+		a.hosts[created.ID] = created
+	}
+	a.mu.Unlock()
+	return created, nil
+}
+
+// CreateFolder adds a folder to the host list. Termix keeps empty folders
+// as folder records; stored is false on an older Termix without them — the
+// explorer then shows the folder only until the next reload, unless a host
+// is put into it first.
+func (a *App) CreateFolder(name string) (stored bool, err error) {
+	if a.locked() {
+		return false, errLocked
+	}
+	c, err := a.client()
+	if err != nil {
+		return false, err
+	}
+	name, err = termix.CleanFolder(name)
+	if err != nil {
+		return false, err
+	}
+	if name == "" {
+		return false, errors.New("Ordnername fehlt")
+	}
+	if err := c.CreateFolder(name); err != nil {
+		if errors.Is(err, termix.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // MoveHosts puts hosts into a folder ("" = no folder).
 func (a *App) MoveHosts(ids []int, folder string) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -255,6 +432,9 @@ func (a *App) MoveHosts(ids []int, folder string) error {
 }
 
 func (a *App) DeleteHosts(ids []int) (int, error) {
+	if a.locked() {
+		return 0, errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return 0, err
@@ -269,11 +449,17 @@ func (a *App) DeleteHosts(ids []int) (int, error) {
 			continue
 		}
 		n++
+		if err := a.hostVault().ForgetHost(id); err != nil && first == nil {
+			first = errors.New("Host gelöscht, aber ein gemerktes Passwort blieb im Windows-Speicher: " + err.Error())
+		}
 	}
 	return n, first
 }
 
 func (a *App) RenameFolder(oldName, newName string) error {
+	if a.locked() {
+		return errLocked
+	}
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -417,9 +603,17 @@ func (a *App) SourceTypes() []SourceType {
 
 func (a *App) ListProfiles() ([]store.Profile, error) { return a.store.Profiles() }
 
-func (a *App) SaveProfile(p store.Profile) (store.Profile, error) { return a.store.SaveProfile(p) }
+func (a *App) SaveProfile(p store.Profile) (store.Profile, error) {
+	if a.locked() {
+		return store.Profile{}, errLocked
+	}
+	return a.store.SaveProfile(p)
+}
 
 func (a *App) DeleteProfile(id string) error {
+	if a.locked() {
+		return errLocked
+	}
 	a.mu.Lock()
 	delete(a.plans, id)
 	a.mu.Unlock()
@@ -435,6 +629,9 @@ func (a *App) PickFile(title, pattern string) (string, error) {
 
 // PreviewSync discovers the source and returns the plan (nothing is changed).
 func (a *App) PreviewSync(profileID string) (engine.Plan, error) {
+	if a.locked() {
+		return engine.Plan{}, errLocked
+	}
 	p, err := a.store.Profile(profileID)
 	if err != nil {
 		return engine.Plan{}, err
@@ -468,6 +665,9 @@ func (a *App) CancelPreview() {
 // RunSync executes the last previewed plan. skipKeys excludes plan items
 // the user unticked in the preview.
 func (a *App) RunSync(profileID string, deleteOrphans bool, skipKeys []string) (store.RunRecord, error) {
+	if a.locked() {
+		return store.RunRecord{}, errLocked
+	}
 	p, err := a.store.Profile(profileID)
 	if err != nil {
 		return store.RunRecord{}, err
