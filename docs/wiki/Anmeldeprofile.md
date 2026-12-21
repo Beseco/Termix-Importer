@@ -26,8 +26,8 @@ Nach „Profile speichern“ lässt sich bei erlaubtem Speichern das Passwort di
 
 | Was | Wo |
 |---|---|
-| Profilliste (Name, Benutzer, Domäne, Regeln) | Nur auf diesem PC, pro Windows-Benutzer (`%APPDATA%\TermixExplorer\logins.json`) |
-| Passwort eines Profils | Nur in der **Windows-Anmeldeinformationsverwaltung** (Eintrag `TermixExplorer/login/<name>`) – und nur, wenn das Profil es erlaubt |
+| Profilliste (Name, Benutzer, Domäne, Regeln) | Nur auf diesem PC, pro Windows-Benutzer (`%APPDATA%\Raxoon\logins.json`) |
+| Passwort eines Profils | Nur in der **Windows-Anmeldeinformationsverwaltung** (Eintrag `Raxoon/login/<name>`) – und nur, wenn das Profil es erlaubt |
 | Profilwahl am Host | In Termix als Tag `anmeldung:<Name>` (z. B. `anmeldung:Tier 3`). Für alle sichtbar, **kein Geheimnis**. |
 | Passwörter in Termix | **Keine.** Wird am Host ein Anmeldeprofil gewählt, entfernt der Explorer ein dort gespeichertes Host-Passwort. |
 
@@ -62,7 +62,7 @@ Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hos
 
 ## Hosts ohne Profil
 
-Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`TermixExplorer/hostlogin/<ssh|rdp>/<Host-ID>`).
+Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`Raxoon/hostlogin/<ssh|rdp>/<Host-ID>`).
 
 Bei Remote Desktop (RDP) merkt sich der Explorer das Passwort erst nach erfolgreicher Verbindung. Er verwendet es nur, solange Termix-Server, Host-Adresse und Port gleich bleiben. Wenn du den Host im Explorer löschst oder sein Anmeldeprofil wechselst, entfernt der Explorer das gemerkte Passwort.
 

@@ -100,7 +100,7 @@ func (PasswordVerifier) Verify(parent uintptr, message string) error {
 		logon32LogonInteractive   = 2
 		logon32ProviderDefault    = 0
 	)
-	caption, _ := windows.UTF16PtrFromString("Termix Explorer entsperren")
+	caption, _ := windows.UTF16PtrFromString("Raxoon entsperren")
 	msg, _ := windows.UTF16PtrFromString(message)
 	info := credUIInfo{hwndParent: parent, pszMessageText: msg, pszCaptionText: caption}
 	info.cbSize = uint32(unsafe.Sizeof(info))

@@ -53,7 +53,7 @@ func newFake(t *testing.T, list string, payload []byte) *fakeSource {
 	})
 	mux.HandleFunc("/sum", func(w http.ResponseWriter, r *http.Request) {
 		s := sha256.Sum256(f.payload)
-		fmt.Fprintf(w, "%s  TermixExplorer.exe\n", hex.EncodeToString(s[:]))
+		fmt.Fprintf(w, "%s  Raxoon.exe\n", hex.EncodeToString(s[:]))
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -71,9 +71,9 @@ func withSources(t *testing.T, s ...Source) {
 }
 
 const release29 = `[
- {"tag_name":"v3.0.0","prerelease":true,"assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/x"}]},
- {"tag_name":"v2.9.0","body":"Neu","assets":[{"name":"TermixExplorer.exe","browser_download_url":"%[1]s/exe"},
-   {"name":"TermixExplorer.exe.sha256","browser_download_url":"%[1]s/sum"}]},
+ {"tag_name":"v3.0.0","prerelease":true,"assets":[{"name":"Raxoon.exe","browser_download_url":"%[1]s/x"}]},
+ {"tag_name":"v2.9.0","body":"Neu","assets":[{"name":"Raxoon.exe","browser_download_url":"%[1]s/exe"},
+   {"name":"Raxoon.exe.sha256","browser_download_url":"%[1]s/sum"}]},
  {"tag_name":"v2.9.5","assets":[]},
  {"tag_name":"v0.9.1","assets":[]}]`
 
@@ -181,5 +181,22 @@ func TestDefaultSourcesInternalFirst(t *testing.T) {
 	if len(Sources) != 2 || !strings.Contains(Sources[0].API, "git.lrafs.net") || Sources[0].Repo != "beubl/Termix-Explorer" ||
 		Sources[1].API != "https://api.github.com" || Sources[1].Repo != "Beseco/Termix-Importer" {
 		t.Fatalf("%+v", Sources)
+	}
+}
+
+func TestLegacyInstallDetection(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if !InLegacyInstall(filepath.Join(LegacyInstallDir(), "TermixExplorer.exe")) {
+		t.Error("alter Installationsordner nicht erkannt")
+	}
+	if InLegacyInstall(filepath.Join(InstallDir(), AssetName)) {
+		t.Error("neuer Ordner darf nicht als alt gelten")
+	}
+	_ = os.MkdirAll(LegacyInstallDir(), 0o755)
+	_ = os.WriteFile(filepath.Join(LegacyInstallDir(), "TermixExplorer.exe.old"), []byte("x"), 0o755)
+	CleanLegacyInstall()
+	if _, err := os.Stat(LegacyInstallDir()); err == nil {
+		t.Error("leerer alter Ordner blieb")
 	}
 }

@@ -159,7 +159,7 @@ export default function App() {
                         <div className={styles.brand}>
                             <Button appearance="subtle" icon={<Navigation20Regular/>} aria-label="Navigation ein-/ausklappen"
                                     onClick={() => setCompact(c => !c)}/>
-                            {!compact && <><img className={styles.logo} src={logo} alt=""/>Termix Explorer</>}
+                            {!compact && <><img className={styles.logo} src={logo} alt=""/>Raxoon</>}
                         </div>
                         <TabList
                             className={styles.tabs}

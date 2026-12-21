@@ -18,6 +18,7 @@ import (
 	"termix-explorer/internal/rdpembed"
 	"termix-explorer/internal/rdphost"
 	"termix-explorer/internal/sshterm"
+	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
 
@@ -380,7 +381,7 @@ func (a *App) RDPClose(sid string) { a.sess.rdp.Close(sid) }
 // EmbedSelfTest embeds the Windows character map instead of an RDP session,
 // to check the window embedding without a server (TERMIX_EXPLORER_EMBEDTEST=1).
 func (a *App) EmbedSelfTest(sid string) error {
-	if os.Getenv("TERMIX_EXPLORER_EMBEDTEST") != "1" {
+	if store.Env("EMBEDTEST") != "1" {
 		return errors.New("nicht aktiviert")
 	}
 	cmd := exec.Command("charmap.exe")

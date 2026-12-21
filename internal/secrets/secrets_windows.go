@@ -10,12 +10,21 @@ import (
 	"github.com/danieljoos/wincred"
 )
 
-type winStore struct{}
+type winStore struct{ legacy bool }
 
-func platformStore() Store { return winStore{} }
+func platformStore() Store {
+	return Fallback{Primary: winStore{}, Legacy: winStore{legacy: true}, Off: func() bool { return namespaced }}
+}
 
-func (winStore) Get(key string) (string, error) {
-	c, err := wincred.GetGenericCredential(prefix + key)
+func (w winStore) target(key string) string {
+	if w.legacy {
+		return legacyPrefix + key
+	}
+	return prefix + key
+}
+
+func (w winStore) Get(key string) (string, error) {
+	c, err := wincred.GetGenericCredential(w.target(key))
 	if err != nil {
 		if errors.Is(err, wincred.ErrElementNotFound) {
 			return "", nil
@@ -25,16 +34,16 @@ func (winStore) Get(key string) (string, error) {
 	return decodeUTF16(c.CredentialBlob), nil
 }
 
-func (winStore) Set(key, value string) error {
-	c := wincred.NewGenericCredential(prefix + key)
+func (w winStore) Set(key, value string) error {
+	c := wincred.NewGenericCredential(w.target(key))
 	c.UserName = key
 	c.CredentialBlob = encodeUTF16(value)
 	c.Persist = wincred.PersistLocalMachine
 	return c.Write()
 }
 
-func (winStore) Delete(key string) error {
-	c, err := wincred.GetGenericCredential(prefix + key)
+func (w winStore) Delete(key string) error {
+	c, err := wincred.GetGenericCredential(w.target(key))
 	if err != nil {
 		if errors.Is(err, wincred.ErrElementNotFound) {
 			return nil

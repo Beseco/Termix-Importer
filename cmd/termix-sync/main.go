@@ -1,4 +1,4 @@
-// Command termix-sync runs the Termix Explorer sync profiles on a server
+// Command termix-sync runs the Raxoon sync profiles on a server
 // (Docker): one run at start, then every SYNC_INTERVAL. Configuration comes
 // from the environment, profiles from the file exported by the Explorer.
 package main

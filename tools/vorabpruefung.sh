@@ -49,7 +49,7 @@ drun -e CGO_ENABLED=0 $IMG sh -c '
 
 schritt "5/6 Windows-Programm vorab bauen und prüfen"
 mkdir -p build/testprogramm
-drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/TermixExplorer.exe . && ls -l build/testprogramm/TermixExplorer.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
+drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/Raxoon.exe . && ls -l build/testprogramm/Raxoon.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
 
 schritt "6/6 Zentrale bauen (Linux)"
 drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."

@@ -1,4 +1,4 @@
-// Package applock locks Termix Explorer: at start, when Windows locks the
+// Package applock locks Raxoon: at start, when Windows locks the
 // session and after inactivity. Unlocking proves the Windows user is present
 // — with Windows Hello when set up, otherwise with the Windows sign-in
 // dialog (password checked by Windows, never stored).

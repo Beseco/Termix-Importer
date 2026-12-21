@@ -11,12 +11,12 @@ import (
 	"termix-explorer/internal/store"
 )
 
-const usage = `Termix Explorer %s
+const usage = `Raxoon %s
 
 Aufruf:
-  TermixExplorer.exe                      startet die Oberfläche
-  TermixExplorer.exe sync <Profil> [-dry-run] [-delete-orphans]
-  TermixExplorer.exe profiles             listet die Sync-Profile
+  Raxoon.exe                      startet die Oberfläche
+  Raxoon.exe sync <Profil> [-dry-run] [-delete-orphans]
+  Raxoon.exe profiles             listet die Sync-Profile
 
 Exit-Codes: 0 = ok, 1 = Fehler, 2 = Sync mit Teilfehlern
 `
@@ -66,7 +66,7 @@ func cliSync(st *store.Store, args []string) int {
 		name = fs.Arg(0)
 	}
 	if name == "" {
-		fmt.Fprintln(os.Stderr, "Profilname fehlt. Verfügbare Profile: TermixExplorer.exe profiles")
+		fmt.Fprintln(os.Stderr, "Profilname fehlt. Verfügbare Profile: Raxoon.exe profiles")
 		return 1
 	}
 	p, err := st.Profile(name)

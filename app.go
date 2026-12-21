@@ -140,7 +140,7 @@ func (a *App) bg() context.Context {
 func (a *App) Version() string { return Version }
 
 // StartPage lets TERMIX_EXPLORER_PAGE open a specific page (hosts, sync, history, settings).
-func (a *App) StartPage() string { return os.Getenv("TERMIX_EXPLORER_PAGE") }
+func (a *App) StartPage() string { return store.Env("PAGE") }
 
 func (a *App) GetSettings() (store.Settings, error) { return a.store.Settings() }
 

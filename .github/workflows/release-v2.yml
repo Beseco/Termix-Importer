@@ -1,6 +1,6 @@
-name: Termix Explorer 2 – Release
+name: Raxoon 2 – Release
 
-# Push a tag like v2.8.0 → builds TermixExplorer.exe and publishes a GitHub
+# Push a tag like v2.8.0 → builds Raxoon.exe and publishes a GitHub
 # release. Running Explorers find it via the update check.
 on:
   push:
@@ -48,8 +48,8 @@ jobs:
       - name: Prüfsumme
         shell: pwsh
         run: |
-          $h = (Get-FileHash build/bin/TermixExplorer.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  TermixExplorer.exe" | Out-File -Encoding ascii build/bin/TermixExplorer.exe.sha256
+          $h = (Get-FileHash build/bin/Raxoon.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  Raxoon.exe" | Out-File -Encoding ascii build/bin/Raxoon.exe.sha256
 
       - name: Release veröffentlichen
         shell: pwsh
@@ -60,5 +60,5 @@ jobs:
           # updater ignores those, so test builds never reach the team.
           $extra = @()
           if ("${{ github.ref_name }}" -like "*-*") { $extra += "--prerelease" }
-          gh release create "${{ github.ref_name }}" build/bin/TermixExplorer.exe build/bin/TermixExplorer.exe.sha256 `
-            --title "Termix Explorer ${{ github.ref_name }}" --generate-notes @extra
+          gh release create "${{ github.ref_name }}" build/bin/Raxoon.exe build/bin/Raxoon.exe.sha256 `
+            --title "Raxoon ${{ github.ref_name }}" --generate-notes @extra

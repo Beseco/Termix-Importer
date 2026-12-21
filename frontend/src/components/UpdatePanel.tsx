@@ -43,7 +43,7 @@ export function UpdateBanner() {
     return (
         <MessageBar intent="info" style={{margin: '8px 12px 0 12px'}}>
             <MessageBarBody>
-                <MessageBarTitle>Termix Explorer {rel.version} ist verfügbar</MessageBarTitle>
+                <MessageBarTitle>Raxoon {rel.version} ist verfügbar</MessageBarTitle>
                 {u.error || (u.busy ? 'Wird heruntergeladen … Der Explorer startet danach neu.' : 'Offene Sitzungen werden beim Aktualisieren beendet.')}
                 {u.busy && <ProgressBar value={u.progress} style={{marginTop: 6}}/>}
             </MessageBarBody>

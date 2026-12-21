@@ -113,16 +113,30 @@ type Store struct {
 	mu      sync.Mutex
 }
 
-// Open uses %APPDATA%\TermixExplorer and migrates v1 data on first start.
+// DataDirName is the folder name below %APPDATA% (before the rename: TermixExplorer).
+const DataDirName = "Raxoon"
+const legacyDataDirName = "TermixExplorer"
+
+// Env reads a setting from the environment: RAXOON_<name>, else (old name)
+// TERMIX_EXPLORER_<name>.
+func Env(name string) string {
+	if v := os.Getenv("RAXOON_" + name); v != "" {
+		return v
+	}
+	return os.Getenv("TERMIX_EXPLORER_" + name)
+}
+
+// Open uses %APPDATA%\Raxoon; on the first start it takes over the data of
+// %APPDATA%\TermixExplorer (see MigrateLegacy) and migrates v1 data.
 func Open() (*Store, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: filepath.Join(base, "TermixExplorer"), Secrets: secrets.Default}
-	// TERMIX_EXPLORER_HOME: separate data directory and secret namespace,
-	// e.g. for tests or a second Termix instance. No v1 migration there.
-	custom := os.Getenv("TERMIX_EXPLORER_HOME")
+	s := &Store{Dir: filepath.Join(base, DataDirName), Secrets: secrets.Default}
+	// RAXOON_HOME (old: TERMIX_EXPLORER_HOME): separate data directory and secret
+	// namespace, e.g. for tests or a second Termix instance. No migration there.
+	custom := Env("HOME")
 	if custom != "" {
 		if abs, err := filepath.Abs(custom); err == nil {
 			custom = abs // also normalises / vs \
@@ -130,11 +144,17 @@ func Open() (*Store, error) {
 		s.Dir = custom
 		secrets.UseNamespace(strings.ToLower(custom))
 	}
+	_, existed := os.Stat(s.Dir)
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	if home, err := os.UserHomeDir(); err == nil && custom == "" {
-		s.MigrateV1(home)
+	if custom == "" {
+		if existed != nil {
+			s.MigrateLegacy(filepath.Join(base, legacyDataDirName), filepath.Join(base, legacyDataDirName+".exe"))
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			s.MigrateV1(home)
+		}
 	}
 	return s, nil
 }
