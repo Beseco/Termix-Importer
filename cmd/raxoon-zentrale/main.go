@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"termix-explorer/internal/zentrale"
@@ -48,6 +49,30 @@ func certificate() (tls.Certificate, error) {
 	return tls.X509KeyPair(data, data)
 }
 
+// settings liest die Tier-Regel (RAXOON_CONFIG_FILE, JSON), den Vertrauensmodus und das Betreiber-Token.
+func settings() (zentrale.Config, error) {
+	cfg := zentrale.DefaultConfig()
+	if f := os.Getenv("RAXOON_CONFIG_FILE"); f != "" {
+		var err error
+		if cfg, err = zentrale.LoadConfigFile(f); err != nil {
+			return cfg, err
+		}
+	}
+	cfg.TrustTest = os.Getenv("RAXOON_TRUST") == "test"
+	cfg.AdminToken = os.Getenv("RAXOON_ADMIN_TOKEN")
+	if f := os.Getenv("RAXOON_ADMIN_TOKEN_FILE"); f != "" {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.AdminToken = strings.TrimSpace(string(data))
+	}
+	if cfg.AdminToken != "" && len(cfg.AdminToken) < 16 {
+		return cfg, errors.New("Das Betreiber-Token muss mindestens 16 Zeichen lang sein")
+	}
+	return cfg, nil
+}
+
 func main() {
 	cert, err := certificate()
 	if err != nil {
@@ -57,7 +82,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("Testbetrieb ohne Anmeldung. Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
-	srv := http.Server{Addr: ":8443", Handler: zentrale.Handler(db), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+	cfg, err := settings()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
+	if cfg.TrustTest {
+		log.Print("WARNUNG: RAXOON_TRUST=test – neue Geräteschlüssel werden ohne Freigabe angenommen. Nur für Tests!")
+	}
+	if cfg.AdminToken == "" {
+		log.Print("Hinweis: Kein Betreiber-Token gesetzt (RAXOON_ADMIN_TOKEN). Verwalter müssen dann über eine Gruppe mit Merkmal „admin“ gepflegt werden, die es beim ersten Start noch nicht gibt.")
+	}
+	srv := http.Server{Addr: ":8443", Handler: zentrale.New(db, cfg), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
 	log.Fatal(srv.ListenAndServeTLS("", ""))
 }

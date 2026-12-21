@@ -1,6 +1,7 @@
 package zentrale
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -56,7 +57,24 @@ func Open(path string) (*sql.DB, error) {
 	_, err = db.Exec(`
  CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT UNIQUE NOT NULL);
  CREATE TABLE IF NOT EXISTS hosts(id INTEGER PRIMARY KEY AUTOINCREMENT,
- folder TEXT REFERENCES folders(path) ON UPDATE CASCADE, data TEXT NOT NULL);`)
+ folder TEXT REFERENCES folders(path) ON UPDATE CASCADE, data TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ account TEXT UNIQUE COLLATE NOCASE NOT NULL, display TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT UNIQUE COLLATE NOCASE NOT NULL, admin INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS members(group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(group_id,user_id));
+ CREATE TABLE IF NOT EXISTS grants(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+ host_id INTEGER REFERENCES hosts(id) ON DELETE CASCADE, folder TEXT,
+ perm TEXT NOT NULL CHECK(perm IN ('connect','manage')),
+ CHECK((host_id IS NULL) != (folder IS NULL)));
+ CREATE UNIQUE INDEX IF NOT EXISTS grants_unique ON grants(group_id, coalesce(host_id,0), coalesce(folder,char(0)), perm);
+ CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, computer TEXT NOT NULL,
+ pubkey TEXT UNIQUE NOT NULL, approved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_seen TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
+ action TEXT NOT NULL, detail TEXT NOT NULL);`)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -64,111 +82,461 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-type resource struct {
-	table, projection, insert, update string
-	decode                            func(*json.Decoder, int) []any
-}
-
-func Handler(db *sql.DB) http.Handler {
+// New liefert die komplette API. Ohne gültiges Token (Geräteanmeldung oder Betreiber-Token) gibt es nichts.
+func New(db *sql.DB, cfg Config) http.Handler {
+	s := &server{db: db, cfg: cfg, challenges: map[string]challenge{}, sessions: map[string]session{}}
 	mux := http.NewServeMux()
-	for _, res := range []resource{
-		{"folders", `json_object('id',id,'path',path)`, "(path) VALUES (?)", "path=?", func(d *json.Decoder, id int) []any {
-			var f Folder
-			if d.Decode(&f) != nil || (f.ID != 0 && f.ID != id) || strings.ContainsRune(f.Path, 0) {
-				return nil
-			}
-			for _, part := range strings.Split(f.Path, " / ") {
-				if part == "" || strings.TrimSpace(part) != part || strings.Contains(part, "/") {
-					return nil
-				}
-			}
-			return []any{f.Path}
-		}},
-		{"hosts", `json_set(data,'$.id',id,'$.folder',coalesce(folder,''))`,
-			"(folder,data) VALUES (nullif(?,''),?)", "folder=nullif(?,''),data=?", func(d *json.Decoder, id int) []any {
-				var h Host
-				if d.Decode(&h) != nil || (h.ID != 0 && h.ID != id) || strings.TrimSpace(h.IP) == "" {
-					return nil
-				}
-				for _, p := range []int{h.Port, h.SSHPort, h.RDPPort, h.VNCPort, h.TelnetPort} {
-					if p < 0 || p > 65535 {
-						return nil
-					}
-				}
-				folder := h.Folder
-				h.Folder = ""
-				data, _ := json.Marshal(h)
-				return []any{folder, string(data)}
-			}},
-	} {
-		path := "/api/v1/" + res.table
-		for _, pattern := range []string{"GET " + path, "POST " + path, "GET " + path + "/{id}", "PUT " + path + "/{id}", "DELETE " + path + "/{id}"} {
-			mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { res.serve(db, w, r) })
-		}
-	}
-	return mux
+	const v = "/api/v1/"
+	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
+	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)
+	mux.HandleFunc("GET "+v+"me", s.authed(s.handleMe))
+
+	mux.HandleFunc("GET "+v+"hosts", s.authed(s.listHosts))
+	mux.HandleFunc("POST "+v+"hosts", s.authed(s.saveHost))
+	mux.HandleFunc("GET "+v+"hosts/{id}", s.authed(s.getHost))
+	mux.HandleFunc("PUT "+v+"hosts/{id}", s.authed(s.saveHost))
+	mux.HandleFunc("DELETE "+v+"hosts/{id}", s.authed(s.deleteHost))
+	mux.HandleFunc("GET "+v+"folders", s.authed(s.listFolders))
+	mux.HandleFunc("POST "+v+"folders", s.authed(s.saveFolder))
+	mux.HandleFunc("GET "+v+"folders/{id}", s.authed(s.getFolder))
+	mux.HandleFunc("PUT "+v+"folders/{id}", s.authed(s.saveFolder))
+	mux.HandleFunc("DELETE "+v+"folders/{id}", s.authed(s.deleteFolder))
+	s.adminRoutes(mux, v)
+	return noStore(mux)
 }
 
-func (s resource) serve(db *sql.DB, w http.ResponseWriter, r *http.Request) {
+func noStore(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		h.ServeHTTP(w, r)
+	})
+}
+
+type handler func(w http.ResponseWriter, r *http.Request, p *principal)
+
+func (s *server) authed(h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := s.who(r)
+		if p == nil {
+			fail(w, 401)
+			return
+		}
+		h(w, r, p)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	fail := func(code int) {
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(map[string]string{"error": http.StatusText(code)})
+	w.WriteHeader(code)
+	if code != 204 {
+		json.NewEncoder(w).Encode(v)
 	}
-	id := 0
-	if raw := r.PathValue("id"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			fail(400)
-			return
-		}
-		id = n
+}
+
+func fail(w http.ResponseWriter, code int) { failMsg(w, code, http.StatusText(code)) }
+
+func failMsg(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// readJSON liest genau ein JSON-Objekt ohne unbekannte Felder.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+		fail(w, 400)
+		return false
 	}
-	// SQL-Fragmente stammen ausschließlich aus der festen Liste oben.
-	query := "SELECT " + s.projection + " FROM " + s.table + " WHERE id=?"
-	args := []any{id}
-	status := 200
-	switch r.Method {
-	case "POST", "PUT":
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-		d.DisallowUnknownFields()
-		args = s.decode(d, id)
-		if args == nil || d.Decode(new(any)) != io.EOF {
-			fail(400)
-			return
-		}
-		if id == 0 {
-			query = "INSERT INTO " + s.table + s.insert + " RETURNING " + s.projection
-			status = 201
-		} else {
-			query = "UPDATE " + s.table + " SET " + s.update + " WHERE id=? RETURNING " + s.projection
-			args = append(args, id)
-		}
-	case "DELETE":
-		query = "DELETE FROM " + s.table + " WHERE id=? RETURNING id"
-		status = 204
+	return true
+}
+
+func dbFail(w http.ResponseWriter, err error) {
+	var e *sqlite.Error
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		fail(w, 404)
+	case errors.As(err, &e) && e.Code()&255 == 19:
+		fail(w, 409)
 	default:
-		if id == 0 {
-			query = "SELECT json_group_array(" + s.projection + " ORDER BY id) FROM " + s.table
-			args = nil
-		}
+		fail(w, 500)
 	}
-	var data string
-	err := db.QueryRowContext(r.Context(), query, args...).Scan(&data)
-	if err != nil {
-		var e *sqlite.Error
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			fail(404)
-		case errors.As(err, &e) && e.Code()&255 == 19:
-			fail(409)
-		default:
-			fail(500)
-		}
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (int, bool) {
+	n, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || n <= 0 {
+		fail(w, 400)
+		return 0, false
+	}
+	return n, true
+}
+
+func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p *principal) {
+	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest}
+	if p.all {
+		out["groups"] = []string{}
+		writeJSON(w, 200, out)
 		return
 	}
-	w.WriteHeader(status)
-	if status != 204 {
-		io.WriteString(w, data)
+	out["baseName"], out["tier"] = p.base, nil
+	if p.hasTier {
+		out["tier"] = p.rule.Tier
 	}
+	if p.groups == nil {
+		out["groups"] = []string{}
+	}
+	writeJSON(w, 200, out)
+}
+
+// ---- Hosts ----
+
+type hostOut struct {
+	Host
+	Access Access `json:"access"`
+}
+
+func (s *server) hostRows(ctx context.Context, where string, args ...any) ([]Host, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, coalesce(folder,''), data FROM hosts "+where+" ORDER BY id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Host
+	for rows.Next() {
+		var h Host
+		var data string
+		if err := rows.Scan(&h.ID, &h.Folder, &data); err != nil {
+			return nil, err
+		}
+		id, folder := h.ID, h.Folder
+		if err := json.Unmarshal([]byte(data), &h); err != nil {
+			return nil, err
+		}
+		h.ID, h.Folder = id, folder
+		if h.Tags == nil {
+			h.Tags = []string{}
+		}
+		if h.JumpHostIDs == nil {
+			h.JumpHostIDs = []int{}
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *server) listHosts(w http.ResponseWriter, r *http.Request, p *principal) {
+	hosts, err := s.hostRows(r.Context(), "")
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	out := []hostOut{}
+	for _, h := range hosts {
+		if a := p.hostAccess(s.cfg, h); a.Visible() {
+			out = append(out, hostOut{h, a})
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// oneHost lädt einen Host; ohne Sichtrecht ist er für den Benutzer „nicht vorhanden“ (404).
+func (s *server) oneHost(w http.ResponseWriter, r *http.Request, p *principal) (hostOut, bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return hostOut{}, false
+	}
+	hosts, err := s.hostRows(r.Context(), "WHERE id=?", id)
+	if err != nil {
+		fail(w, 500)
+		return hostOut{}, false
+	}
+	if len(hosts) == 0 {
+		fail(w, 404)
+		return hostOut{}, false
+	}
+	a := p.hostAccess(s.cfg, hosts[0])
+	if !a.Visible() {
+		fail(w, 404)
+		return hostOut{}, false
+	}
+	return hostOut{hosts[0], a}, true
+}
+
+func (s *server) getHost(w http.ResponseWriter, r *http.Request, p *principal) {
+	if h, ok := s.oneHost(w, r, p); ok {
+		writeJSON(w, 200, h)
+	}
+}
+
+func decodeHost(d *json.Decoder, id int) (Host, bool) {
+	var h Host
+	if d.Decode(&h) != nil || (h.ID != 0 && h.ID != id) || strings.TrimSpace(h.IP) == "" {
+		return h, false
+	}
+	for _, p := range []int{h.Port, h.SSHPort, h.RDPPort, h.VNCPort, h.TelnetPort} {
+		if p < 0 || p > 65535 {
+			return h, false
+		}
+	}
+	return h, true
+}
+
+func (s *server) saveHost(w http.ResponseWriter, r *http.Request, p *principal) {
+	id := 0
+	var old hostOut
+	if r.Method == "PUT" {
+		var ok bool
+		if old, ok = s.oneHost(w, r, p); !ok {
+			return
+		}
+		if !old.Access.Manage {
+			fail(w, 403)
+			return
+		}
+		id = old.ID
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	d.DisallowUnknownFields()
+	h, ok := decodeHost(d, id)
+	if !ok || d.Decode(new(any)) != io.EOF {
+		fail(w, 400)
+		return
+	}
+	// Ein neuer oder verschobener Host muss in einem Ordner liegen, den man verwalten darf.
+	if (id == 0 || h.Folder != old.Folder) && !p.manageFolder(h.Folder) {
+		fail(w, 403)
+		return
+	}
+	folder := h.Folder
+	h.Folder = ""
+	data, _ := json.Marshal(h)
+	var err error
+	status := 200
+	if id == 0 {
+		status = 201
+		err = s.db.QueryRowContext(r.Context(), `INSERT INTO hosts(folder,data) VALUES (nullif(?,''),?) RETURNING id`, folder, string(data)).Scan(&id)
+	} else {
+		_, err = s.db.ExecContext(r.Context(), `UPDATE hosts SET folder=nullif(?,''),data=? WHERE id=?`, folder, string(data), id)
+	}
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	s.audit(r.Context(), p.name, map[int]string{200: "host-ändern", 201: "host-anlegen"}[status], strconv.Itoa(id)+" "+h.Name)
+	hosts, err := s.hostRows(r.Context(), "WHERE id=?", id)
+	if err != nil || len(hosts) == 0 {
+		fail(w, 500)
+		return
+	}
+	writeJSON(w, status, hostOut{hosts[0], p.hostAccess(s.cfg, hosts[0])})
+}
+
+func (s *server) deleteHost(w http.ResponseWriter, r *http.Request, p *principal) {
+	h, ok := s.oneHost(w, r, p)
+	if !ok {
+		return
+	}
+	if !h.Access.Manage {
+		fail(w, 403)
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM hosts WHERE id=?`, h.ID); err != nil {
+		dbFail(w, err)
+		return
+	}
+	s.audit(r.Context(), p.name, "host-löschen", strconv.Itoa(h.ID)+" "+h.Name)
+	writeJSON(w, 204, nil)
+}
+
+// ---- Ordner ----
+
+type folderOut struct {
+	Folder
+	Manage bool `json:"manage"`
+}
+
+func (s *server) folders(ctx context.Context, where string, args ...any) ([]Folder, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, path FROM folders "+where+" ORDER BY id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Folder
+	for rows.Next() {
+		var f Folder
+		if err := rows.Scan(&f.ID, &f.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// folderVisible: Ordner mit verwaltbarem Inhalt, mit sichtbaren Hosts darin oder darunter
+// (so bleibt der Baum bis zum Host zusammenhängend).
+func folderVisible(p *principal, f Folder, hostFolders []string) bool {
+	if p.manageFolder(f.Path) {
+		return true
+	}
+	for _, hf := range hostFolders {
+		if hf == f.Path || strings.HasPrefix(hf, f.Path+" / ") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) visibleHostFolders(ctx context.Context, p *principal) ([]string, error) {
+	hosts, err := s.hostRows(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, h := range hosts {
+		if h.Folder != "" && p.hostAccess(s.cfg, h).Visible() {
+			out = append(out, h.Folder)
+		}
+	}
+	return out, nil
+}
+
+func (s *server) listFolders(w http.ResponseWriter, r *http.Request, p *principal) {
+	all, err := s.folders(r.Context(), "")
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	hf, err := s.visibleHostFolders(r.Context(), p)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	out := []folderOut{}
+	for _, f := range all {
+		if folderVisible(p, f, hf) {
+			out = append(out, folderOut{f, p.manageFolder(f.Path)})
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *server) oneFolder(w http.ResponseWriter, r *http.Request, p *principal) (Folder, bool) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return Folder{}, false
+	}
+	fs, err := s.folders(r.Context(), "WHERE id=?", id)
+	if err != nil {
+		fail(w, 500)
+		return Folder{}, false
+	}
+	if len(fs) == 0 {
+		fail(w, 404)
+		return Folder{}, false
+	}
+	hf, err := s.visibleHostFolders(r.Context(), p)
+	if err != nil {
+		fail(w, 500)
+		return Folder{}, false
+	}
+	if !folderVisible(p, fs[0], hf) {
+		fail(w, 404)
+		return Folder{}, false
+	}
+	return fs[0], true
+}
+
+func (s *server) getFolder(w http.ResponseWriter, r *http.Request, p *principal) {
+	if f, ok := s.oneFolder(w, r, p); ok {
+		writeJSON(w, 200, folderOut{f, p.manageFolder(f.Path)})
+	}
+}
+
+func validFolderPath(path string) bool {
+	if strings.ContainsRune(path, 0) {
+		return false
+	}
+	for _, part := range strings.Split(path, " / ") {
+		if part == "" || strings.TrimSpace(part) != part || strings.Contains(part, "/") {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *server) saveFolder(w http.ResponseWriter, r *http.Request, p *principal) {
+	var old Folder
+	if r.Method == "PUT" {
+		var ok bool
+		if old, ok = s.oneFolder(w, r, p); !ok {
+			return
+		}
+	}
+	var f Folder
+	if !readJSON(w, r, &f) {
+		return
+	}
+	if (f.ID != 0 && f.ID != old.ID) || !validFolderPath(f.Path) {
+		fail(w, 400)
+		return
+	}
+	if (old.ID != 0 && !p.manageFolder(old.Path)) || !p.manageFolder(f.Path) {
+		fail(w, 403)
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	defer tx.Rollback()
+	status := 200
+	if old.ID == 0 {
+		status = 201
+		err = tx.QueryRowContext(r.Context(), `INSERT INTO folders(path) VALUES (?) RETURNING id`, f.Path).Scan(&f.ID)
+	} else {
+		f.ID = old.ID
+		if _, err = tx.ExecContext(r.Context(), `UPDATE folders SET path=? WHERE id=?`, f.Path, f.ID); err == nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE grants SET folder=? WHERE folder=?`, f.Path, old.Path)
+		}
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	s.audit(r.Context(), p.name, map[int]string{200: "ordner-umbenennen", 201: "ordner-anlegen"}[status], old.Path+" -> "+f.Path)
+	writeJSON(w, status, folderOut{f, true})
+}
+
+func (s *server) deleteFolder(w http.ResponseWriter, r *http.Request, p *principal) {
+	f, ok := s.oneFolder(w, r, p)
+	if !ok {
+		return
+	}
+	if !p.manageFolder(f.Path) {
+		fail(w, 403)
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(r.Context(), `DELETE FROM folders WHERE id=?`, f.ID); err == nil {
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM grants WHERE folder=?`, f.Path)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	s.audit(r.Context(), p.name, "ordner-löschen", f.Path)
+	writeJSON(w, 204, nil)
 }

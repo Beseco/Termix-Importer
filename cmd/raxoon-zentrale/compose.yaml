@@ -3,14 +3,17 @@ services:
     build:
       context: ../..
       dockerfile: cmd/raxoon-zentrale/Dockerfile
-    # Ohne Anmeldung nur lokal betreiben.
+    # Nur lokal veröffentlicht; für den Betrieb im Netz Adresse anpassen.
     ports:
       - "127.0.0.1:18443:8443"
     volumes:
       - daten:/data
     # Für ein eigenes Zertifikat zusätzlich unter volumes einhängen
     #  - ./tls:/tls:ro
-    # environment:
+    environment:
+      RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
+      # RAXOON_TRUST: test   # nur Test: neue Geräteschlüssel ohne Freigabe annehmen
+      # RAXOON_CONFIG_FILE: /config/tiers.json
     #   RAXOON_TLS_CERT_FILE: /tls/server.crt
     #   RAXOON_TLS_KEY_FILE: /tls/server.key
 volumes:
