@@ -467,7 +467,7 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 	if err := c.do(ctx, "GET", "hosts", nil, &hs); err != nil {
 		return hostsource.Snapshot{}, err
 	}
-	var fs []struct{ Path string }
+	var fs []folderRec
 	if err := c.do(ctx, "GET", "folders", nil, &fs); err != nil {
 		return hostsource.Snapshot{}, err
 	}
@@ -478,6 +478,9 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 	}
 	for _, f := range fs {
 		snap.Folders = append(snap.Folders, f.Path)
+		if f.Manage {
+			snap.ManagedFolders = append(snap.ManagedFolders, f.Path)
+		}
 	}
 	c.mu.Lock()
 	c.access = snap.Access
@@ -534,8 +537,9 @@ func (c *Central) MoveHosts(ctx context.Context, ids []int, folder string) error
 }
 
 type folderRec struct {
-	ID   int    `json:"id"`
-	Path string `json:"path"`
+	Manage bool   `json:"manage"`
+	ID     int    `json:"id"`
+	Path   string `json:"path"`
 }
 
 func (c *Central) folders(ctx context.Context) ([]folderRec, error) {

@@ -101,7 +101,7 @@ func (t *Termix) RenameFolder(ctx context.Context, oldName, newName string) erro
 	return t.c.RenameFolder(oldName, newName)
 }
 
-// DeleteFolder: Termix' API has no way to delete a folder record.
+// DeleteFolder: Termix DELETE /folders/:name/hosts also deletes hosts, even ones added after a check.
 func (t *Termix) DeleteFolder(context.Context, string) error { return ErrUnsupported }
 
 // ── TermixExtras ──

@@ -197,10 +197,11 @@ func (a *App) ListRoles() ([]termix.Role, error) {
 // ── Hosts ─────────────────────────────────────────────────────────
 
 type HostsResult struct {
-	Hosts   []termix.Host `json:"hosts"`
-	Folders []string      `json:"folders"`
-	Server  string        `json:"server"`
-	Mode    string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
+	ManagedFolders []string      `json:"managedFolders"`
+	Hosts          []termix.Host `json:"hosts"`
+	Folders        []string      `json:"folders"`
+	Server         string        `json:"server"`
+	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
 	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
 	LoginMethod string `json:"loginMethod"`
 	Account     string `json:"account"`
@@ -277,7 +278,7 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
+	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
 	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
@@ -480,6 +481,26 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func (a *App) DeleteFolder(name string) error {
+	if a.locked() {
+		return errLocked
+	}
+	if clean, err := termix.CleanFolder(name); err != nil || clean == "" || clean != name {
+		return errors.New("Ungültiger Ordnername")
+	}
+	a.mu.Lock()
+	mode := a.mode
+	a.mu.Unlock()
+	if mode != hostsource.ModeLocal && mode != hostsource.ModeCentral {
+		return hoststore.ErrUnsupported
+	}
+	c, err := a.backend()
+	if err != nil {
+		return err
+	}
+	return c.DeleteFolder(a.bg(), name)
 }
 
 // MoveHosts puts hosts into a folder ("" = no folder).

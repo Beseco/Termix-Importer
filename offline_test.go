@@ -164,3 +164,36 @@ func TestLocalSwitch(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestDeleteFolderBySource(t *testing.T) {
+	a, srv := offlineApp(t)
+	defer srv.Close()
+	if _, err := a.LoadHosts(); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := a.CreateFolder("Leer"); err != nil || !stored {
+		t.Fatal(stored, err)
+	}
+	if a.DeleteFolder("Leer") == nil {
+		t.Fatal("Termix darf keine Hosts mitlöschen")
+	}
+	srv.Close()
+	if r, err := a.LoadHosts(); err != nil || r.Mode != hostsource.ModeCache || a.DeleteFolder("Leer") == nil {
+		t.Fatal(r, err)
+	}
+	if err := a.store.SaveSettings(store.Settings{HostSource: hostsource.ModeLocal}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LoadHosts(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.CreateFolder("Leer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteFolder("Leer"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := a.LoadHosts(); err != nil || len(r.Folders) != 0 {
+		t.Fatal(r, err)
+	}
+}

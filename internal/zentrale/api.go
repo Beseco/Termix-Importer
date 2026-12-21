@@ -591,8 +591,20 @@ func (s *server) deleteFolder(w http.ResponseWriter, r *http.Request, p *princip
 		return
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(r.Context(), `DELETE FROM folders WHERE id=?`, f.ID); err == nil {
-		_, err = tx.ExecContext(r.Context(), `DELETE FROM grants WHERE folder=?`, f.Path)
+	// Check the complete subtree, including hosts invisible to the caller.
+	const subtree = `(path = ?1 OR instr(path, ?1 || ' / ') = 1)`
+	var empty bool
+	err = tx.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM folders WHERE path=?1 AND id=?2)
+ AND NOT EXISTS(SELECT 1 FROM hosts JOIN folders ON hosts.folder=folders.path WHERE `+subtree+`)`, f.Path, f.ID).Scan(&empty)
+	if err == nil && !empty {
+		fail(w, 409)
+		return
+	}
+	if err == nil {
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM grants WHERE folder IN (SELECT path FROM folders WHERE `+subtree+`)`, f.Path)
+	}
+	if err == nil {
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM folders WHERE `+subtree, f.Path)
 	}
 	if err == nil {
 		err = tx.Commit()

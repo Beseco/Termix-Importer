@@ -340,6 +340,7 @@ export namespace main {
 		}
 	}
 	export class HostsResult {
+	    managedFolders: string[];
 	    hosts: termix.Host[];
 	    folders: string[];
 	    server: string;
@@ -361,6 +362,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.hosts = this.convertValues(source["hosts"], termix.Host);
 	        this.folders = source["folders"];
+	        this.managedFolders = source["managedFolders"];
 	        this.server = source["server"];
 	        this.mode = source["mode"];
 	        this.loginMethod = source["loginMethod"];

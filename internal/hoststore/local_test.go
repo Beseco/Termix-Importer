@@ -45,3 +45,30 @@ func TestLocalRestart(t *testing.T) {
 		t.Fatal(r, e)
 	}
 }
+
+func TestDeleteEmptyTree(t *testing.T) {
+	ctx := t.Context()
+	l := Local{t.TempDir()}
+	for _, f := range []string{"A", "A / B", "AB"} {
+		if err := l.CreateFolder(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := l.CreateHost(ctx, termix.Host{Name: "Server", Folder: "A / B"}, termix.AuthEdit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.DeleteFolder(ctx, "A") == nil {
+		t.Fatal("Ordner mit Server gelöscht")
+	}
+	if err = l.DeleteHost(ctx, h.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = l.DeleteFolder(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := l.List(ctx)
+	if err != nil || len(s.Folders) != 1 || s.Folders[0] != "AB" {
+		t.Fatal(s, err)
+	}
+}

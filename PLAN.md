@@ -84,3 +84,4 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Raxoon speichert am Einzelplatz Server und Ordner für den eigenen Windows-Benutzer. Eine vorhandene Termix-Liste lässt sich auf Wunsch übernehmen (Todo #2227).
 - [ ] [läuft] Umbenennung in Raxoon: Name im Programm, Datenordner und gespeicherte Zugangsdaten werden aus dem alten Namen übernommen (alter Ordner bleibt), ein altes Programm zieht beim ersten Start nach Raxoon um. Offen: Logo-Auswahl (3 Entwürfe in `docs/logo`) und Entscheidung zum Update-Weg (Todo #2228).
 - [x] [erledigt] Ausgewählte Anmeldeprofile ohne Passwörter im Team weitergeben und vor dem Einlesen prüfen. Bei gleichen Namen kann man überspringen, ersetzen oder umbenennen (Todo #2229).
+- [x] [erledigt] Leere Ordner samt leeren Unterordnern am Einzelplatz und in der Zentrale nach Rückfrage löschen (Todo #2230).

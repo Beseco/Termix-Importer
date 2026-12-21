@@ -204,11 +204,24 @@ func TestCentralWriting(t *testing.T) {
 	if len(h) != 5 || !contains(snap.Folders, "Firma / Neuer") {
 		t.Fatalf("nach Verschieben: %v %v", h, snap.Folders)
 	}
+	if !contains(snap.ManagedFolders, "Firma / Neuer") {
+		t.Fatal("Verwaltungsrecht fehlt")
+	}
+	if verw.DeleteFolder(ctx, "Firma / Neuer") == nil || verw.DeleteFolder(ctx, "Firma") == nil {
+		t.Fatal("Ordner mit Server gelöscht")
+	}
+	if err := verw.CreateFolder(ctx, "Firma / Neuer / Leer"); err != nil {
+		t.Fatal(err)
+	}
 	if err := verw.DeleteHost(ctx, n.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := verw.DeleteFolder(ctx, "Firma / Neuer"); err != nil {
 		t.Fatal(err)
+	}
+	_, after := listed(t, verw)
+	if contains(after.Folders, "Firma / Neuer / Leer") || contains(after.Folders, "Firma / Neuer") {
+		t.Fatal(after.Folders)
 	}
 	if err := koll.CreateFolder(ctx, "Firma / X"); err == nil {
 		t.Error("Kollege darf keinen Ordner anlegen")

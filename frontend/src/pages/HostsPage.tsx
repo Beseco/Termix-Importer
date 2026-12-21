@@ -235,6 +235,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [newFolder, setNewFolder] = useState<string | null>(null)
     // Folders created on a Termix without folder records: shown until a reload.
     const [localFolders, setLocalFolders] = useState<string[]>([])
+    const [managedFolders, setManagedFolders] = useState<string[]>([])
+    const [deleteFolder, setDeleteFolder] = useState<string | null>(null)
     const [dissolving, setDissolving] = useState<string | null>(null)
     // Folders in the old notation ("A\B"): renamed only after asking once.
     const [oldFolders, setOldFolders] = useState<termix.FolderRename[]>([])
@@ -256,6 +258,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         try {
             const r = await App.LoadHosts()
             setHosts(r.hosts ?? [])
+            setManagedFolders(r.managedFolders ?? [])
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
@@ -462,7 +465,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         setSessions(list => list.map(x => (x.sid === sid ? {...x, state} : x))), [])
 
     // Native RDP windows sit above the web page — hide them while an overlay needs the space.
-    const overlayOpen = !!(editing || moving || deleting || renaming || newFolder !== null || dissolving || hostMenu || folderMenu || quick)
+    const overlayOpen = !!(editing || moving || deleting || renaming || newFolder !== null || deleteFolder || dissolving || hostMenu || folderMenu || quick)
 
     // ── Host actions ────────────────────────────────────────────────
 
@@ -1007,6 +1010,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                   onClick={() => setNewFolder(folderMenu?.path ? `${folderMenu.path}${FOLDER_SEP}` : '')}>Unterordner anlegen…</MenuItem>
                         <MenuDivider/>
                         <MenuItem icon={<Edit20Regular/>} disabled={readOnly} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
+                        <MenuItem icon={<Delete20Regular/>}
+                                  disabled={!folderMenu || readOnly || (source.mode !== 'local' &&
+                                      !(source.mode === 'central' && managedFolders.includes(folderMenu.path))) ||
+                                      hosts.some(h => inFolder(h.folder, folderMenu.path))}
+                                  onClick={() => setDeleteFolder(folderMenu?.path ?? null)}>Ordner löschen…</MenuItem>
                         <MenuItem icon={<FolderProhibited20Regular/>} disabled={readOnly} onClick={() => setDissolving(folderMenu?.path ?? null)}>
                             Ordner auflösen…
                         </MenuItem>
@@ -1064,6 +1072,21 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           onClose={() => setRenaming(null)}/>
 
             <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+
+            <ConfirmDialog open={!!deleteFolder} title="Ordner löschen?" confirmLabel="Endgültig löschen" danger
+                           onConfirm={async () => {
+                               if (!deleteFolder) return
+                               try {
+                                   await App.DeleteFolder(deleteFolder)
+                                   if (selFolder && inFolder(selFolder, deleteFolder)) setSelFolder(null)
+                               } catch (e) {
+                                   notify('error', 'Ordner konnte nicht gelöscht werden', errMsg(e))
+                               }
+                               await load()
+                           }}
+                           onClose={() => setDeleteFolder(null)}>
+                „{deleteFolder}“ mit allen leeren Unterordnern endgültig löschen?
+            </ConfirmDialog>
 
             <ConfirmDialog open={!!dissolving} title="Ordner auflösen?" confirmLabel="Auflösen"
                            onConfirm={() => {

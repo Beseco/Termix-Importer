@@ -24,6 +24,8 @@ export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ConnectHost(arg1:number):Promise<string>;
 
+export function DeleteFolder(arg1:string):Promise<void>;
+
 export function CreateFolder(arg1:string):Promise<boolean>;
 
 export function CreateHost(arg1:termix.Host,arg2:termix.AuthEdit):Promise<termix.Host>;

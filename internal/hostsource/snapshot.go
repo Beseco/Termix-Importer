@@ -26,8 +26,9 @@ var ErrNoCache = errors.New("keine Offline-Kopie vorhanden")
 
 // Snapshot is a host list as stored in the offline copy and the host file.
 type Snapshot struct {
-	Version int       `json:"version"`
-	SavedAt time.Time `json:"savedAt"`
+	ManagedFolders []string  `json:"-"` // live permissions only
+	Version        int       `json:"version"`
+	SavedAt        time.Time `json:"savedAt"`
 	// ExpiresAt: only in a signed export file – after this date the Explorer warns (but still shows the list).
 	ExpiresAt time.Time     `json:"expiresAt,omitzero"`
 	Server    string        `json:"server"` // Termix URL it came from, "" for a hand-written file
