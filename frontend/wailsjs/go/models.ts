@@ -153,6 +153,28 @@ export namespace filexfer {
 
 export namespace hostsource {
 	
+	export class ExportInfo {
+	    keyId: string;
+	    createdAt: string;
+	    expiresAt: string;
+	    expired: boolean;
+	    keySource: string;
+	    previousAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.keyId = source["keyId"];
+	        this.createdAt = source["createdAt"];
+	        this.expiresAt = source["expiresAt"];
+	        this.expired = source["expired"];
+	        this.keySource = source["keySource"];
+	        this.previousAt = source["previousAt"];
+	    }
+	}
 	export class HostAccess {
 	    connect: boolean;
 	    manage: boolean;
@@ -265,6 +287,26 @@ export namespace main {
 	        this.firstError = source["firstError"];
 	    }
 	}
+	export class ExportKeyStatus {
+	    fingerprint: string;
+	    error: string;
+	    admin: boolean;
+	    adminFile: string;
+	    adminFingerprint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportKeyStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fingerprint = source["fingerprint"];
+	        this.error = source["error"];
+	        this.admin = source["admin"];
+	        this.adminFile = source["adminFile"];
+	        this.adminFingerprint = source["adminFingerprint"];
+	    }
+	}
 	export class FileListing {
 	    path: string;
 	    entries: filexfer.Entry[];
@@ -306,6 +348,7 @@ export namespace main {
 	    account: string;
 	    access: Record<number, hostsource.HostAccess>;
 	    fingerprint: string;
+	    export?: hostsource.ExportInfo;
 	    savedAt: string;
 	    notice: string;
 	    oldFolders: termix.FolderRename[];
@@ -324,6 +367,7 @@ export namespace main {
 	        this.account = source["account"];
 	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
 	        this.fingerprint = source["fingerprint"];
+	        this.export = this.convertValues(source["export"], hostsource.ExportInfo);
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
 	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
@@ -701,6 +745,7 @@ export namespace store {
 	    centralUrl: string;
 	    centralPin: string;
 	    hostFile: string;
+	    exportKey: string;
 	    onlyReachable: boolean;
 	    tier: string;
 	
@@ -730,6 +775,7 @@ export namespace store {
 	        this.centralUrl = source["centralUrl"];
 	        this.centralPin = source["centralPin"];
 	        this.hostFile = source["hostFile"];
+	        this.exportKey = source["exportKey"];
 	        this.onlyReachable = source["onlyReachable"];
 	        this.tier = source["tier"];
 	    }

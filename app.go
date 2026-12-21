@@ -83,7 +83,7 @@ var errNoTermix = errors.New("Im Offline- bzw. Dateimodus nicht verfügbar — T
 // offline reports whether Termix must not be used: the hosts come from the
 // offline copy or a host file, or file mode is set (even if loading failed).
 func (a *App) offline() bool {
-	if s, err := a.store.Settings(); err == nil && (s.HostSource == hostsource.ModeFile || s.HostSource == hostsource.ModeCentral) {
+	if s, err := a.store.Settings(); err == nil && (s.HostSource == hostsource.ModeFile || s.HostSource == hostsource.ModeExport || s.HostSource == hostsource.ModeCentral) {
 		return true
 	}
 	a.mu.Lock()
@@ -195,6 +195,8 @@ type HostsResult struct {
 	Access map[int]hostsource.HostAccess `json:"access"`
 	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).
 	Fingerprint string `json:"fingerprint"`
+	// Export: what was checked on a signed export file (Mode export).
+	Export *hostsource.ExportInfo `json:"export"`
 	SavedAt     string `json:"savedAt"` // RFC3339: when the offline copy / file was written
 	Notice      string `json:"notice"`  // why the offline copy is shown
 	// Folders in the old "\" notation the user was not asked about yet.
@@ -210,6 +212,13 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		return HostsResult{}, err
 	}
 	cfg := hostsource.Config{Source: s.HostSource, File: s.HostFile, CacheDir: a.store.Dir}
+	if s.HostSource == hostsource.ModeExport {
+		keys, src, err := hostsource.ExportKeys(s.ExportKey)
+		if err != nil {
+			return HostsResult{}, err
+		}
+		cfg.ExportKeys, cfg.ExportKeySource = keys, src
+	}
 	if s.HostSource == hostsource.ModeCentral {
 		if pending, ok := a.centralPending(s); ok {
 			return pending, nil
@@ -270,6 +279,10 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	}
 	if r.Mode == hostsource.ModeFile {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
+	}
+	if r.Mode == hostsource.ModeExport {
+		res.Server = "Exportdatei: " + filepath.Base(s.HostFile)
+		res.Export = r.Export
 	}
 	return res, nil
 }
@@ -640,7 +653,7 @@ func (a *App) exportSnapshot(ids []int) hostsource.Snapshot {
 		}
 	}
 	snap := hostsource.Snapshot{SavedAt: time.Now(), Hosts: hosts, Folders: keys(folders)}
-	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile {
+	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile && mode != hostsource.ModeExport {
 		snap.Server = serverID(s)
 	}
 	return snap

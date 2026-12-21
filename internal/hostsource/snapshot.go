@@ -26,11 +26,13 @@ var ErrNoCache = errors.New("keine Offline-Kopie vorhanden")
 
 // Snapshot is a host list as stored in the offline copy and the host file.
 type Snapshot struct {
-	Version int           `json:"version"`
-	SavedAt time.Time     `json:"savedAt"`
-	Server  string        `json:"server"` // Termix URL it came from, "" for a hand-written file
-	Hosts   []termix.Host `json:"hosts"`
-	Folders []string      `json:"folders"`
+	Version int       `json:"version"`
+	SavedAt time.Time `json:"savedAt"`
+	// ExpiresAt: only in a signed export file – after this date the Explorer warns (but still shows the list).
+	ExpiresAt time.Time     `json:"expiresAt,omitzero"`
+	Server    string        `json:"server"` // Termix URL it came from, "" for a hand-written file
+	Hosts     []termix.Host `json:"hosts"`
+	Folders   []string      `json:"folders"`
 	// SyncStatus is the notes text of the Server-Sync status host (see
 	// serversync.StatusTag). The host itself is removed from Hosts.
 	SyncStatus string `json:"syncStatus,omitempty"`
@@ -65,6 +67,16 @@ func ReadFile(path string) (Snapshot, error) {
 // that may hold secrets are left out: notes and login fields other than the
 // domain.
 func WriteFile(path string, s Snapshot) error {
+	b, err := json.MarshalIndent(StripSecrets(s), "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, b, 0o644)
+}
+
+// StripSecrets returns s without free-text fields that may hold secrets (notes,
+// login fields other than the domain) and sets the format version.
+func StripSecrets(s Snapshot) Snapshot {
 	s.Version = formatVersion
 	hosts := make([]termix.Host, len(s.Hosts))
 	for i, h := range s.Hosts {
@@ -82,11 +94,8 @@ func WriteFile(path string, s Snapshot) error {
 		hosts[i] = h
 	}
 	s.Hosts = hosts
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(path, b, 0o644)
+	s.Access = nil
+	return s
 }
 
 // ReadCache reads the offline copy from dir.
@@ -121,6 +130,12 @@ func WriteCache(dir string, s Snapshot) error {
 }
 
 func decode(b []byte) (Snapshot, error) {
+	var probe struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(b, &probe) == nil && probe.Format != "" {
+		return Snapshot{}, errors.New("Das ist eine unterschriebene Exportdatei — bitte als Hostquelle „Exportdatei“ wählen")
+	}
 	var s Snapshot
 	if err := json.Unmarshal(b, &s); err != nil {
 		return Snapshot{}, fmt.Errorf("kein gültiges JSON: %v", err)

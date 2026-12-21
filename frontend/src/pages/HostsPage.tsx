@@ -174,10 +174,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
-    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string; loginMethod?: string; account?: string }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string; loginMethod?: string; account?: string; export?: hostsource.ExportInfo }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
     // Termix-only functions need Termix; writing needs a live store (not the offline copy or a host file).
     const offline = source.mode !== 'termix'
-    const readOnly = source.mode === 'cache' || source.mode === 'file'
+    const readOnly = source.mode === 'cache' || source.mode === 'file' || source.mode === 'export'
     // With the Zentrale: what it allows per host. Greyed out = visible but not connectable / not manageable.
     const [access, setAccess] = useState<Record<number, hostsource.HostAccess>>({})
     const blockedWhy = (h: Host | null | undefined) => {
@@ -259,7 +259,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
-            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account})
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account, export: r.export})
             setAccess(r.access ?? {})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
@@ -546,6 +546,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         }
     }
     const NEEDS_TERMIX = 'Nur mit Termix-Verbindung'
+    const fmtDate = (d: string) => new Date(d).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'})
     const offlineSince = source.savedAt
         ? new Date(source.savedAt).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'})
         : ''
@@ -790,6 +791,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             <MessageBarActions>
                                 <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
                             </MessageBarActions>
+                        </MessageBar>
+                    )}
+                    {source.mode === 'export' && source.export && (
+                        <MessageBar intent={source.export.expired ? 'warning' : 'info'} className={s.error}>
+                            <MessageBarBody>
+                                <MessageBarTitle>Unterschriebene Exportdatei – nur lesen</MessageBarTitle>
+                                Unterschrift geprüft (Schlüssel {source.export.keyId}). Erstellt am {fmtDate(source.export.createdAt)}
+                                {source.export.expiresAt ? `, gültig bis ${fmtDate(source.export.expiresAt)}` : ''}.
+                                {source.export.expired ? ' Die Datei ist abgelaufen – die Liste kann veraltet sein. Bitte bei der Zentrale eine neue Exportdatei holen.' : ''}
+                                {' '}Bearbeiten ist hier nicht möglich; Kennwörter werden beim Verbinden abgefragt.
+                            </MessageBarBody>
                         </MessageBar>
                     )}
                     {error && (

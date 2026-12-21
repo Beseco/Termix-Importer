@@ -62,6 +62,10 @@ export function ExportOffline(arg1) {
   return window['go']['main']['App']['ExportOffline'](arg1);
 }
 
+export function ExportKeyInfo(arg1) {
+  return window['go']['main']['App']['ExportKeyInfo'](arg1);
+}
+
 export function ExportServerProfiles() {
   return window['go']['main']['App']['ExportServerProfiles']();
 }

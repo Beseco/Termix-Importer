@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/zentrale"
 )
 
@@ -47,6 +48,44 @@ func certificate() (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	return tls.X509KeyPair(data, data)
+}
+
+// exportKey lädt den Schlüssel, mit dem Exportdateien unterschrieben werden (Ed25519, PKCS#8-PEM),
+// oder legt ihn beim ersten Start an. Er liegt als eigene Datei im Datenvolumen, nicht in der Datenbank.
+func exportKey() (ed25519.PrivateKey, error) {
+	file := os.Getenv("RAXOON_EXPORT_KEY_FILE")
+	if file == "" {
+		file = "/data/export-key.pem"
+	}
+	if b, err := os.ReadFile(file); err == nil {
+		blk, _ := pem.Decode(b)
+		if blk == nil {
+			return nil, errors.New("Schlüsseldatei für Exportdateien ist kein PEM: " + file)
+		}
+		k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		priv, ok := k.(ed25519.PrivateKey)
+		if !ok {
+			return nil, errors.New("Schlüsseldatei für Exportdateien ist kein Ed25519-Schlüssel: " + file)
+		}
+		return priv, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
+		return nil, err
+	}
+	return priv, nil
 }
 
 // settings liest die Tier-Regel (RAXOON_CONFIG_FILE, JSON), den Vertrauensmodus und das Betreiber-Token.
@@ -99,6 +138,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if cfg.ExportKey, err = exportKey(); err != nil {
+		log.Fatal(err)
+	}
+	pub := cfg.ExportKey.Public().(ed25519.PublicKey)
+	log.Printf("Schlüssel für Exportdateien (Fingerabdruck): %s", hostsource.Fingerprint(pub))
+	log.Printf("Öffentlicher Schlüssel für Exportdateien: %s", hostsource.FormatPublicKey(pub))
 	log.Printf("Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
 	log.Printf("Anmeldeweg: %s", cfg.Auth)
 	if cfg.Auth == zentrale.AuthLDAP {

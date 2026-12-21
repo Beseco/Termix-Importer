@@ -152,6 +152,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("PUT "+v+"folders/{id}", s.authed(s.saveFolder))
 	mux.HandleFunc("DELETE "+v+"folders/{id}", s.authed(s.deleteFolder))
 	s.adminRoutes(mux, v)
+	s.exportRoutes(mux, v)
 	return noStore(mux)
 }
 

@@ -14,9 +14,11 @@ import {
     RadioGroup,
     Spinner,
     Switch,
+    Textarea,
+    tokens,
 } from '@fluentui/react-components'
 import {Open20Regular, PlugConnected20Regular, Save20Regular} from '@fluentui/react-icons'
-import {App, errMsg, Settings, store, termix} from '../api'
+import {App, errMsg, main, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 import {UpdateSettings} from '../components/UpdatePanel'
@@ -48,6 +50,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const [saving, setSaving] = useState(false)
     const [creds, setCreds] = useState<termix.Credential[]>([])
     const [roles, setRoles] = useState<termix.Role[]>([])
+    const [keyInfo, setKeyInfo] = useState<main.ExportKeyStatus | null>(null)
     const [probe, setProbe] = useState<{ fp: string; error: string; busy: boolean } | null>(null)
 
     const dirty = !!s && JSON.stringify(s) !== saved
@@ -60,6 +63,12 @@ export default function SettingsPage(p: { onSaved: () => void }) {
         App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
     }
 
+    const exportKey = s?.hostSource === 'export' ? s.exportKey : null
+    useEffect(() => {
+        if (exportKey === null) return
+        const t = setTimeout(() => App.ExportKeyInfo(exportKey).then(setKeyInfo).catch(() => setKeyInfo(null)), 300)
+        return () => clearTimeout(t)
+    }, [exportKey])
     useEffect(() => {
         App.GetSettings().then(st => {
             setS(st)
@@ -133,6 +142,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                     <Radio value="termix" label="Termix-Server (bei Ausfall die zuletzt geladene Liste offline)"/>
                     <Radio value="central" label="Zentrale (Raxoon) – nur die für dich freigegebenen Server"/>
                     <Radio value="file" label="Lokale Hostdatei (ohne Termix)"/>
+                    <Radio value="export" label="Unterschriebene Exportdatei der Zentrale (nur lesen, z. B. für Tier 0)"/>
                 </RadioGroup>
                 {s.hostSource === 'central' && (
                     <>
@@ -193,14 +203,55 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                     </div>
                 )}
             </Section>
+            {s.hostSource === 'export' && (
+                <Section title="Exportdatei der Zentrale"
+                         description="Für PCs ohne Zugang zur Zentrale (z. B. Tier 0): Die Zentrale unterschreibt eine Datei mit den Servern dieses Tiers. Raxoon zeigt sie nur an und lehnt Dateien ab, die verändert wurden oder von einem anderen Schlüssel stammen. Die Datei enthält keine Kennwörter.">
+                    <div className={f.row}>
+                        <Field label="Exportdatei" required style={{flexGrow: 1}}>
+                            <Input value={s.hostFile} placeholder="D:\Admin\raxoon-export.json"
+                                   onChange={(_, d) => set({hostFile: d.value})}/>
+                        </Field>
+                        <Button style={{alignSelf: 'flex-end'}} onClick={async () => {
+                            const path = await App.PickFile('Exportdatei wählen', '*.json')
+                            if (path) set({hostFile: path})
+                        }}>Durchsuchen …</Button>
+                    </div>
+                    {keyInfo?.admin ? (
+                        <MessageBar intent="info">
+                            <MessageBarBody>
+                                Der Schlüssel ist von einem Administrator festgelegt (Datei {keyInfo.adminFile}) und kann hier nicht geändert werden.
+                                <br/>Fingerabdruck: <b>{keyInfo.adminFingerprint}</b>
+                            </MessageBarBody>
+                        </MessageBar>
+                    ) : (
+                        <>
+                            <Field label="Öffentlicher Schlüssel der Zentrale" required
+                                   hint="Den Schlüssel („raxoon-ed25519:…“) zeigt die Zentrale in ihrem Protokoll und unter /api/v1/export/key. Einmal eintragen, danach zählen nur noch Dateien mit dieser Unterschrift.">
+                                <Textarea rows={2} value={s.exportKey} placeholder="raxoon-ed25519:…" resize="vertical"
+                                          style={{fontFamily: tokens.fontFamilyMonospace}}
+                                          onChange={(_, d) => set({exportKey: d.value})}/>
+                            </Field>
+                            {keyInfo?.error && <MessageBar intent="error"><MessageBarBody>{keyInfo.error}</MessageBarBody></MessageBar>}
+                            {keyInfo?.fingerprint && (
+                                <MessageBar intent="warning">
+                                    <MessageBarBody>
+                                        Fingerabdruck des Schlüssels: <b>{keyInfo.fingerprint}</b><br/>
+                                        Nur speichern, wenn er mit dem Fingerabdruck übereinstimmt, den die Zentrale anzeigt.
+                                    </MessageBarBody>
+                                </MessageBar>
+                            )}
+                        </>
+                    )}
+                </Section>
+            )}
             {s.hostSource !== 'central' && <Section title="Termix-Server"
                      description="Den API-Key erzeugst du in Termix unter Profil → API-Keys. Er wird im Windows-Anmeldeinformationsspeicher abgelegt.">
                 <div className={f.grid}>
-                    <Field label="Server-URL" required={s.hostSource !== 'file'}>
+                    <Field label="Server-URL" required={s.hostSource !== 'file' && s.hostSource !== 'export'}>
                         <Input value={s.termixUrl} placeholder="http://termix.example.lan:8080"
                                onChange={(_, d) => set({termixUrl: d.value})}/>
                     </Field>
-                    <Field label="API-Key" required={s.hostSource !== 'file'}>
+                    <Field label="API-Key" required={s.hostSource !== 'file' && s.hostSource !== 'export'}>
                         <Input type="password" value={s.apiKey} placeholder="tmx_…"
                                onChange={(_, d) => set({apiKey: d.value})}/>
                     </Field>

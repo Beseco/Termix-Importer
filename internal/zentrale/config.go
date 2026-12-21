@@ -1,6 +1,7 @@
 package zentrale
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,6 +28,9 @@ type Config struct {
 	// zusätzlich die Geräteanmeldung wieder ein. Nur für Tests!
 	TrustTest  bool   `json:"-"`
 	AdminToken string `json:"-"` // Betreiber-Zugang für die erste Einrichtung
+
+	// ExportKey unterschreibt Exportdateien (Ed25519). Liegt nur im Datenvolumen, nie in der Datenbank.
+	ExportKey ed25519.PrivateKey `json:"-"`
 
 	// Auth ist der Anmeldeweg: AuthDevice (Stufe 1), AuthPassword (eigenes Passwort) oder AuthLDAP (AD).
 	Auth string     `json:"-"`

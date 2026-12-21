@@ -38,6 +38,8 @@ export function ExportHosts(arg1:Array<number>):Promise<string>;
 
 export function ExportOffline(arg1:Array<number>):Promise<string>;
 
+export function ExportKeyInfo(arg1:string):Promise<main.ExportKeyStatus>;
+
 export function ExportServerProfiles():Promise<main.ServerExport>;
 
 export function FilesClose(arg1:string):Promise<void>;

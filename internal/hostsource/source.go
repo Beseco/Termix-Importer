@@ -2,6 +2,7 @@ package hostsource
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log"
@@ -28,7 +29,8 @@ type Online interface {
 type Result struct {
 	Snapshot
 	Mode   string
-	Notice string // why the offline copy is shown
+	Notice string      // why the offline copy is shown
+	Export *ExportInfo // signed export file: what was checked
 }
 
 // Config selects the source.
@@ -40,6 +42,9 @@ type Config struct {
 	// CacheServer: only an offline copy that came from this server is used ("" = any).
 	CacheServer string
 	Now         func() time.Time
+	// Signed export file (Source == ModeExport): accepted public keys and where they came from.
+	ExportKeys      []ed25519.PublicKey
+	ExportKeySource string
 }
 
 var errNotConfigured = errors.New("Bitte zuerst Termix-Server und API-Key in den Einstellungen hinterlegen")
@@ -50,9 +55,15 @@ var ErrCentralNotConfigured = errors.New("Bitte zuerst die Adresse der Zentrale 
 // Load returns the host list: from the host file in file mode, otherwise from
 // Termix (refreshing the offline copy) or — when Termix fails — the offline copy.
 func Load(c Config) (Result, error) {
+	if c.Source == ModeExport {
+		return loadExport(c)
+	}
 	if c.Source == ModeFile {
 		if c.File == "" {
 			return Result{}, errors.New("Keine Hostdatei ausgewählt — bitte in den Einstellungen festlegen")
+		}
+		if keys, _, _ := ExportKeys(""); len(keys) > 0 {
+			return Result{}, errors.New("Auf diesem PC sind nur unterschriebene Exportdateien erlaubt — bitte als Hostquelle „Exportdatei“ wählen")
 		}
 		s, err := ReadFile(c.File)
 		if err != nil {

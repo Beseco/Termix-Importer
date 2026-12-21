@@ -11,7 +11,7 @@ rev=$(git rev-parse --short HEAD)
 rm -rf $B/paket $B/download; mkdir -p $B/paket/raxoon-zentrale/data $B/download
 touch $B/paket/raxoon-zentrale/data/.keep
 cp $B/raxoon-zentrale tools/zentrale-paket/Dockerfile tools/zentrale-paket/compose.yaml tools/testdaten-zentrale.sh $B/paket/raxoon-zentrale/
-cp docs/test/raxoon-3.0-testprogramm-2.md $B/paket/raxoon-zentrale/ANLEITUNG.md
+cp docs/test/raxoon-3.0-testprogramm-3.md $B/paket/raxoon-zentrale/ANLEITUNG.md
 docker run --rm --volumes-from klaus -w "$ROOT" -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 \
 	go build -buildvcs=false -trimpath -ldflags '-s -w' -o $B/paket/raxoon-zentrale/raxoon-anmelden ./tools/raxoon-anmelden
 cp $B/TermixExplorer.exe $B/download/TermixExplorer-3.0-$rev.exe
