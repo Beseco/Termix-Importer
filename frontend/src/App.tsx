@@ -147,7 +147,7 @@ export default function App() {
         // First start without server → open the settings.
         Promise.all([Api.GetSettings(), Api.StartPage()]).then(([s, start]) => {
             if (start) setPage(start.split('/')[0] as Page)
-            else if (!s.termixUrl || !s.apiKey) setPage('settings')
+            else if (s.hostSource === 'termix' && (!s.termixUrl || !s.apiKey)) setPage('settings')
         }).catch(() => undefined)
     }, [reloadSettings])
 

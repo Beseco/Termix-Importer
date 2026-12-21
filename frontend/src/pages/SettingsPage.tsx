@@ -71,8 +71,9 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     }, [exportKey])
     useEffect(() => {
         App.GetSettings().then(st => {
-            setS(st)
             setSaved(JSON.stringify(st))
+            if (st.hostSource === 'termix' && !st.termixUrl && !st.apiKey) st.hostSource = 'local'
+            setS(st)
         }).catch(e => notify('error', 'Einstellungen nicht lesbar', errMsg(e)))
         loadLists()
         // Leaving the page never loses changes: save what was entered.
@@ -95,7 +96,9 @@ export default function SettingsPage(p: { onSaved: () => void }) {
         setSaving(true)
         try {
             await App.SaveSettings(s)
-            setSaved(JSON.stringify(s))
+            const stored = store.Settings.createFrom({...s, importLocal: false})
+            setS(stored)
+            setSaved(JSON.stringify(stored))
             if (!quiet) notify('success', 'Einstellungen gespeichert')
             p.onSaved()
             loadLists()
@@ -136,14 +139,17 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
             </>}
         >
-            <Section title="Hostquelle"
+            <Section title="Speicherort"
                      description="Für Jump-Hosts ohne Verbindung zum Termix-Server: Hosts aus einer Datei laden. Die Datei erzeugst du in der Hostübersicht mit „Als Offline-Hostliste exportieren“. Kennwörter werden beim Verbinden abgefragt.">
-                <RadioGroup value={s.hostSource || 'termix'} onChange={(_, d) => set({hostSource: d.value})}>
+                <RadioGroup value={s.hostSource || 'termix'} onChange={(_, d) => set({hostSource: d.value, importLocal: false})}>
+                    <Radio value="local" label="Einzelplatz – Server nur für mich auf diesem PC speichern"/>
                     <Radio value="termix" label="Termix-Server (bei Ausfall die zuletzt geladene Liste offline)"/>
                     <Radio value="central" label="Zentrale (Raxoon) – nur die für dich freigegebenen Server"/>
                     <Radio value="file" label="Lokale Hostdatei (ohne Termix)"/>
                     <Radio value="export" label="Unterschriebene Exportdatei der Zentrale (nur lesen, z. B. für Tier 0)"/>
                 </RadioGroup>
+                {s.hostSource === 'local' && saved && JSON.parse(saved).hostSource === 'termix' && s.termixUrl && s.apiKey &&
+                    <Switch label="Termix-Liste in leeren Einzelplatz übernehmen (ohne Passwörter und Notizen)" checked={!!s.importLocal} onChange={(_, d) => set({importLocal: d.checked})}/>}
                 {s.hostSource === 'central' && (
                     <>
                         <Field label="Adresse der Zentrale" required
@@ -244,7 +250,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                     )}
                 </Section>
             )}
-            {s.hostSource !== 'central' && <Section title="Termix-Server"
+            {s.hostSource !== 'local' && s.hostSource !== 'central' && <Section title="Termix-Server"
                      description="Den API-Key erzeugst du in Termix unter Profil → API-Keys. Er wird im Windows-Anmeldeinformationsspeicher abgelegt.">
                 <div className={f.grid}>
                     <Field label="Server-URL" required={s.hostSource !== 'file' && s.hostSource !== 'export'}>
@@ -271,7 +277,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 )}
             </Section>}
 
-            {s.hostSource !== 'central' && <Section title="Termix"
+            {s.hostSource !== 'local' && s.hostSource !== 'central' && <Section title="Termix"
                      description="Die Termix-Weboberfläche (Einstellungen, Benutzer, Credentials, Plugins). Termix erlaubt kein Einbetten in andere Programme — sie öffnet sich daher als eigenes App-Fenster.">
                 <div className={f.row}>
                     <Button icon={<Open20Regular/>} disabled={!s.termixUrl}

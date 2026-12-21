@@ -117,6 +117,10 @@ func ReadCache(dir string) (Snapshot, error) {
 
 // WriteCache stores the offline copy in dir, readable only by this Windows user.
 func WriteCache(dir string, s Snapshot) error {
+	return writeProtected(dir, CacheFile, s)
+}
+func WriteLocal(dir string, s Snapshot) error { return writeProtected(dir, "einzelplatz.bin", s) }
+func writeProtected(dir, name string, s Snapshot) error {
 	s.Version = formatVersion
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -126,7 +130,7 @@ func WriteCache(dir string, s Snapshot) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(dir, CacheFile), enc, 0o600)
+	return writeAtomic(filepath.Join(dir, name), enc, 0o600)
 }
 
 func decode(b []byte) (Snapshot, error) {
@@ -195,4 +199,22 @@ func writeAtomic(path string, b []byte, perm os.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// ReadLocal never falls back to another source on a damaged list.
+func ReadLocal(dir string) (Snapshot, error) {
+	b, e := os.ReadFile(filepath.Join(dir, "einzelplatz.bin"))
+	if errors.Is(e, os.ErrNotExist) {
+		s := Snapshot{}
+		normalize(&s)
+		return s, nil
+	}
+	if e != nil {
+		return Snapshot{}, e
+	}
+	plain, e := unprotect(b)
+	if e != nil {
+		return Snapshot{}, e
+	}
+	return decode(plain)
 }

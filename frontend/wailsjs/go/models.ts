@@ -741,6 +741,7 @@ export namespace store {
 	    appLock: boolean;
 	    autoLockMinutes: number;
 	    updateCheck: boolean;
+        importLocal?: boolean;
 	    hostSource: string;
 	    centralUrl: string;
 	    centralPin: string;
@@ -771,6 +772,7 @@ export namespace store {
 	        this.appLock = source["appLock"];
 	        this.autoLockMinutes = source["autoLockMinutes"];
 	        this.updateCheck = source["updateCheck"];
+            this.importLocal = source["importLocal"];
 	        this.hostSource = source["hostSource"];
 	        this.centralUrl = source["centralUrl"];
 	        this.centralPin = source["centralPin"];

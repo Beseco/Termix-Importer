@@ -723,7 +723,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     />
                 </div>
                 <Caption1 className={s.navFoot}>
-                    {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
+                    {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{source.mode === 'local' ? ' · Einzelplatz' : server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
@@ -836,7 +836,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <ToolbarDivider/>
                         <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
                                 onClick={() => openSession(one)}>Verbinden</Button>
-                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host in Termix anlegen'}
+                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host anlegen'}
                                  relationship="description">
                             <Button icon={<Add20Regular/>} disabled={readOnly}
                                     onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
@@ -1019,10 +1019,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                            onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
             )}
 
-            <HostEditor host={editing} folders={allFolders} central={source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+            <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
 
             <PromptDialog open={newFolder !== null} title="Neuer Ordner" label="Name des Ordners"
-                          hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird in Termix angelegt und bleibt auch leer erhalten."
+                          hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird angelegt und bleibt auch leer erhalten."
                           initial={newFolder ?? ''} confirmLabel="Anlegen"
                           onConfirm={createFolder} onClose={() => setNewFolder(null)}/>
 
@@ -1044,8 +1044,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>
                 {deleting?.length === 1
-                    ? <>„{byId.get(deleting[0])?.name}“ wird aus Termix gelöscht.</>
-                    : <>{deleting?.length} Hosts werden aus Termix gelöscht.</>}
+                    ? <>„{byId.get(deleting[0])?.name}“ wird gelöscht.</>
+                    : <>{deleting?.length} Hosts werden gelöscht.</>}
                 {' '}Das lässt sich nicht rückgängig machen.
             </ConfirmDialog>
 

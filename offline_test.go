@@ -138,3 +138,29 @@ func TestFileModeWithBrokenFileNeverUsesTermix(t *testing.T) {
 		t.Fatalf("file mode must never use Termix, even after a failed load: %v", err)
 	}
 }
+
+func TestLocalSwitch(t *testing.T) {
+	a, srv := offlineApp(t)
+	defer srv.Close()
+	s, err := a.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.HostSource, s.ImportLocal = hostsource.ModeLocal, true
+	if err := a.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	a = NewApp(a.store)
+	r, err := a.LoadHosts()
+	if err != nil || r.Mode != hostsource.ModeLocal || len(r.Hosts) != 1 || r.Hosts[0].Name != "jump01" {
+		t.Fatal(r, err)
+	}
+	if _, err := a.DeleteHosts([]int{r.Hosts[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = NewApp(a.store).LoadHosts()
+	if err != nil || len(r.Hosts) != 0 {
+		t.Fatal(r, err)
+	}
+}

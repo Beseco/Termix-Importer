@@ -11,6 +11,7 @@ import (
 
 // Where the current host list came from.
 const (
+	ModeLocal  = "local"
 	ModeTermix = "termix" // live from the Termix server
 	ModeCache  = "cache"  // offline copy of the last Termix list
 	ModeFile   = "file"   // host file, Termix is not used
@@ -55,6 +56,10 @@ var ErrCentralNotConfigured = errors.New("Bitte zuerst die Adresse der Zentrale 
 // Load returns the host list: from the host file in file mode, otherwise from
 // Termix (refreshing the offline copy) or — when Termix fails — the offline copy.
 func Load(c Config) (Result, error) {
+	if c.Source == ModeLocal {
+		s, e := ReadLocal(c.CacheDir)
+		return Result{Snapshot: s, Mode: ModeLocal}, e
+	}
 	if c.Source == ModeExport {
 		return loadExport(c)
 	}
