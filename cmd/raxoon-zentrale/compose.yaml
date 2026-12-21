@@ -1,0 +1,17 @@
+services:
+  raxoon-zentrale:
+    build:
+      context: ../..
+      dockerfile: cmd/raxoon-zentrale/Dockerfile
+    # Ohne Anmeldung nur lokal betreiben.
+    ports:
+      - "127.0.0.1:18443:8443"
+    volumes:
+      - daten:/data
+    # Für ein eigenes Zertifikat zusätzlich unter volumes einhängen
+    #  - ./tls:/tls:ro
+    # environment:
+    #   RAXOON_TLS_CERT_FILE: /tls/server.crt
+    #   RAXOON_TLS_KEY_FILE: /tls/server.key
+volumes:
+  daten:
