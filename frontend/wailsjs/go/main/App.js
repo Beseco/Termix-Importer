@@ -309,3 +309,15 @@ export function UnlockWithPassword() {
 export function Version() {
   return window['go']['main']['App']['Version']();
 }
+
+export function ExportLoginProfiles(selected) {
+  return window['go']['main']['App']['ExportLoginProfiles'](selected);
+}
+
+export function PreviewLoginProfiles() {
+  return window['go']['main']['App']['PreviewLoginProfiles']();
+}
+
+export function ImportLoginProfiles(selected, replace) {
+  return window['go']['main']['App']['ImportLoginProfiles'](selected, replace);
+}

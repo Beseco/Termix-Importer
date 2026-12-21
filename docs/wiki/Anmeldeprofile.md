@@ -94,3 +94,7 @@ Welches Profil ein Host nutzt, steht als Tag `anmeldung:<Name>` in Termix – f�
 Das gilt für SSH, Dateibrowser, Remote Desktop und Sprung-Hosts. Ein selbst eingetipptes Passwort geht ohne Rückfrage nur an den Host, für den du es eingibst; für einen Sprung-Host mit demselben Profil fragt der Explorer nach. Der SSH-Agent ist davon nicht betroffen.
 
 Empfehlung: Passwörter hoher Stufen (Tier 0/1) gar nicht speichern („Speichern verboten“) oder den SSH-Agent nutzen. Prüfe die Adresse in der Rückfrage, bevor du mit „Ja“ bestätigst.
+
+## Profile im Team weitergeben
+
+Speichere deine Änderungen und wähle **Profile weitergeben…**. Markiere die gewünschten Profile und speichere die JSON-Datei. Sie enthält Benutzernamen, Domänen, Anmeldearten und die Regel zum Speichern, aber keine Passwörter. Öffne eine erhaltene Datei mit **Profile einlesen…** und prüfe die Vorschau. Gleichnamige Profile werden zunächst übersprungen. Mit **Umbenennen** behältst du beide Profile. **Ersetzen** entfernt auch das bisherige lokale Passwort. Erst **Profile übernehmen** speichert die Auswahl. Passe danach bei Bedarf den Benutzernamen an und gib dein eigenes Passwort ein.

@@ -67,7 +67,6 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Entscheidung des Users (Frage #1912): „Erst einmal nichts Neues, bis 2.13 draußen ist“. Vorschläge des Ideengebers, zurückgestellt:
   - Vorab-Prüfungen vor einer Veröffentlichung mit einem Befehl ausführen
   - Versionsnummer und Update-Adressen vor dem Release automatisch gegenprüfen
-  - Anmeldeprofile ohne Passwörter an Kollegen weitergeben
   - Programm schneller starten, weil Seiten erst bei Bedarf geladen werden
 
 ## Meilenstein 3.0: Raxoon – Explorer fürs Team
@@ -84,3 +83,4 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Übernahme aus Termix und Sync in der Zentrale: Die Zentrale holt Server, Ordner und Merkmale (Tier, Anmeldeprofil) einmalig aus Termix – erst als Vorschau, dann mit `--schreiben`; Passwörter und Schlüssel werden nie übernommen, ein zweiter Lauf legt nichts doppelt an, Ordner mit „\“ werden gemeldet statt still umbenannt. Der automatische Abgleich aus VMware, Proxmox und Dateien schreibt jetzt direkt in die Zentrale (läuft im Container der Zentrale mit, Termix bleibt als Ziel möglich), die Anzeige „letzter Server-Sync“ funktioniert auch damit. Anleitung `docs/test/raxoon-3.0-testprogramm-4.md` (Todo #2226)
 - [x] [erledigt] Raxoon speichert am Einzelplatz Server und Ordner für den eigenen Windows-Benutzer. Eine vorhandene Termix-Liste lässt sich auf Wunsch übernehmen (Todo #2227).
 - [ ] [läuft] Umbenennung in Raxoon: Name im Programm, Datenordner und gespeicherte Zugangsdaten werden aus dem alten Namen übernommen (alter Ordner bleibt), ein altes Programm zieht beim ersten Start nach Raxoon um. Offen: Logo-Auswahl (3 Entwürfe in `docs/logo`) und Entscheidung zum Update-Weg (Todo #2228).
+- [x] [erledigt] Ausgewählte Anmeldeprofile ohne Passwörter im Team weitergeben und vor dem Einlesen prüfen. Bei gleichen Namen kann man überspringen, ersetzen oder umbenennen (Todo #2229).

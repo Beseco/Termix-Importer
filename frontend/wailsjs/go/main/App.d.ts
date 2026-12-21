@@ -161,3 +161,7 @@ export function Unlock():Promise<void>;
 export function UnlockWithPassword():Promise<void>;
 
 export function Version():Promise<string>;
+
+export function ExportLoginProfiles(selected:Array<logins.Profile>):Promise<boolean>;
+export function PreviewLoginProfiles():Promise<Array<logins.Profile>>;
+export function ImportLoginProfiles(selected:Array<logins.Profile>,replace:Array<string>):Promise<Array<logins.Profile>>;
