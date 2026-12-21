@@ -153,6 +153,28 @@ export namespace filexfer {
 
 export namespace hostsource {
 	
+	export class HostAccess {
+	    connect: boolean;
+	    manage: boolean;
+	    account?: string;
+	    domain?: string;
+	    tier: number;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostAccess(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connect = source["connect"];
+	        this.manage = source["manage"];
+	        this.account = source["account"];
+	        this.domain = source["domain"];
+	        this.tier = source["tier"];
+	        this.reason = source["reason"];
+	    }
+	}
 	export class SyncStatusInfo {
 	    state: string;
 	    time: string;
@@ -280,6 +302,8 @@ export namespace main {
 	    folders: string[];
 	    server: string;
 	    mode: string;
+	    access: Record<number, hostsource.HostAccess>;
+	    fingerprint: string;
 	    savedAt: string;
 	    notice: string;
 	    oldFolders: termix.FolderRename[];
@@ -294,6 +318,8 @@ export namespace main {
 	        this.folders = source["folders"];
 	        this.server = source["server"];
 	        this.mode = source["mode"];
+	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
+	        this.fingerprint = source["fingerprint"];
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
 	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
@@ -668,6 +694,8 @@ export namespace store {
 	    autoLockMinutes: number;
 	    updateCheck: boolean;
 	    hostSource: string;
+	    centralUrl: string;
+	    centralPin: string;
 	    hostFile: string;
 	    onlyReachable: boolean;
 	    tier: string;
@@ -695,6 +723,8 @@ export namespace store {
 	        this.autoLockMinutes = source["autoLockMinutes"];
 	        this.updateCheck = source["updateCheck"];
 	        this.hostSource = source["hostSource"];
+	        this.centralUrl = source["centralUrl"];
+	        this.centralPin = source["centralPin"];
 	        this.hostFile = source["hostFile"];
 	        this.onlyReachable = source["onlyReachable"];
 	        this.tier = source["tier"];

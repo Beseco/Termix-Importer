@@ -14,6 +14,10 @@ export function CancelPreview() {
   return window['go']['main']['App']['CancelPreview']();
 }
 
+export function CentralProbe(arg1) {
+  return window['go']['main']['App']['CentralProbe'](arg1);
+}
+
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
@@ -272,6 +276,10 @@ export function SourceTypes() {
 
 export function StartPage() {
   return window['go']['main']['App']['StartPage']();
+}
+
+export function TrustCentral(arg1, arg2) {
+  return window['go']['main']['App']['TrustCentral'](arg1, arg2);
 }
 
 export function TestConnection(arg1) {

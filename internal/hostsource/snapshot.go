@@ -34,6 +34,18 @@ type Snapshot struct {
 	// SyncStatus is the notes text of the Server-Sync status host (see
 	// serversync.StatusTag). The host itself is removed from Hosts.
 	SyncStatus string `json:"syncStatus,omitempty"`
+	// Access is what the Zentrale allows per host ID (only with the Zentrale as source).
+	Access map[int]HostAccess `json:"access,omitempty"`
+}
+
+// HostAccess is what the current user may do with one host of the Zentrale.
+type HostAccess struct {
+	Connect bool   `json:"connect"`
+	Manage  bool   `json:"manage"`
+	Account string `json:"account,omitempty"` // account to connect with (tier account)
+	Domain  string `json:"domain,omitempty"`
+	Tier    int    `json:"tier"`
+	Reason  string `json:"reason,omitempty"` // why it is greyed out
 }
 
 // ReadFile reads a host file (plain JSON).

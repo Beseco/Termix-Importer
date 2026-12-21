@@ -83,6 +83,8 @@ export default function HostEditor(p: {
     onClose: () => void
     /** created: the new host when one was added ("Neuer Host"). */
     onSaved: (created?: Host) => void
+    /** With the Zentrale: no passwords or Termix credentials are stored, only login profiles. */
+    central?: boolean
 }) {
     const s = useStyles()
     const notify = useNotify()
@@ -231,7 +233,7 @@ export default function HostEditor(p: {
                                   onOptionSelect={(_, d) => setA({mode: d.optionValue ?? 'none', clearPassword: false})}>
                             {p.host?.authType === 'key' && !savedProfile &&
                                 <Option value="key">SSH-Schlüssel (in Termix gespeichert)</Option>}
-                            {Object.entries(AUTH_LABEL).map(([k, v]) =>
+                            {Object.entries(AUTH_LABEL).filter(([k]) => !p.central || k === 'none' || k === 'profile').map(([k, v]) =>
                                 <Option key={k} value={k} disabled={k === 'password' && !!lockingProfile}>{v}</Option>)}
                         </Dropdown>
                     </Field>

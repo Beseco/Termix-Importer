@@ -70,7 +70,7 @@ import {
     WindowConsole20Regular,
     WindowNew20Regular,
 } from '@fluentui/react-icons'
-import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
+import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
 import HostEditor, {newHost} from '../components/HostEditor'
 import SshTerminal from '../components/SshTerminal'
@@ -173,8 +173,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
-    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string }>({mode: 'termix', savedAt: '', notice: ''})
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
+    // Termix-only functions need Termix; writing needs a live store (not the offline copy or a host file).
     const offline = source.mode !== 'termix'
+    const readOnly = source.mode === 'cache' || source.mode === 'file'
+    // With the Zentrale: what it allows per host. Greyed out = visible but not connectable / not manageable.
+    const [access, setAccess] = useState<Record<number, hostsource.HostAccess>>({})
+    const blockedWhy = (h: Host | null | undefined) => {
+        const a = h ? access[h.id] : undefined
+        return a && !a.connect ? (a.reason || 'Nur zum Verwalten freigegeben') : ''
+    }
+    const blockedMap = useMemo(() => Object.fromEntries(Object.entries(access).filter(([, a]) => !a.connect)
+        .map(([id, a]) => [id, a.reason || 'Nur zum Verwalten freigegeben'])), [access])
+    const manageOff = (ids: number[]) => readOnly || ids.some(id => access[id] && !access[id].manage)
+    const NO_MANAGE = 'Dafür fehlt dir die Berechtigung „Verwalten“'
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
 
@@ -246,7 +258,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
-            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice})
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint})
+            setAccess(r.access ?? {})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
             setError(errMsg(e))
@@ -391,6 +404,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
     const openSession = async (h: Host | null, forceExternal = false) => {
         if (!h) return
+        const why = blockedWhy(h)
+        if (why) {
+            notify('info', `${h.name} ist nicht verbindbar`, why)
+            return
+        }
         addRecent(h.id)
         const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : 'web'
         if (kind === 'web' || external || forceExternal) {
@@ -677,6 +695,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         selectedHost={selHost}
                         selectedFolder={selFolder}
                         openHosts={openHosts}
+                        blocked={blockedMap}
                         status={status}
                         favorites={favorites}
                         onToggleFavorite={id => toggleFavorite(id)}
@@ -698,7 +717,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         onOpenWeb={openWeb}
                         onHostMenu={(e, h) => setHostMenu({target: virtual(e), ids: [h.id]})}
                         onFolderMenu={(e, f) => setFolderMenu({target: virtual(e), path: f})}
-                        onDropHosts={(f, ids) => offline ? notify('info', NEEDS_TERMIX, 'Verschieben ist offline nicht möglich.') : move(ids, f)}
+                        onDropHosts={(f, ids) => readOnly ? notify('info', NEEDS_TERMIX, 'Verschieben ist offline nicht möglich.') : manageOff(ids) ? notify('info', NO_MANAGE) : move(ids, f)}
                     />
                 </div>
                 <Caption1 className={s.navFoot}>
@@ -740,11 +759,29 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
                 {/* Overview */}
                 <div className={mergeClasses(s.pane, activeTab !== 'overview' && s.hidden)}>
+                    {source.mode === 'central-trust' && (
+                        <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>
+                            <MessageBarBody>
+                                <MessageBarTitle>Zentrale noch nicht bestätigt</MessageBarTitle>
+                                Fingerabdruck des Zertifikats: <b>{source.fingerprint}</b>. Bitte mit dem Fingerabdruck vergleichen, den die Zentrale beim Start im Protokoll ausgibt, und nur bei Übereinstimmung bestätigen.
+                            </MessageBarBody>
+                            <MessageBarActions>
+                                <Button size="small" appearance="primary" onClick={async () => {
+                                    try {
+                                        await App.TrustCentral(server, source.fingerprint)
+                                        await load()
+                                    } catch (e) {
+                                        notify('error', 'Bestätigung fehlgeschlagen', errMsg(e))
+                                    }
+                                }}>Stimmt, vertrauen</Button>
+                            </MessageBarActions>
+                        </MessageBar>
+                    )}
                     {source.mode === 'cache' && (
                         <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>
                             <MessageBarBody>
                                 <MessageBarTitle>Offline{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
-                                {source.notice} Kennwörter werden beim Verbinden abgefragt; Bearbeiten ist erst wieder mit Termix möglich.
+                                {source.notice} Kennwörter werden beim Verbinden abgefragt; Bearbeiten ist erst wieder mit Verbindung zum Server möglich.
                             </MessageBarBody>
                             <MessageBarActions>
                                 <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
@@ -783,14 +820,14 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <ToolbarDivider/>
                         <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
                                 onClick={() => openSession(one)}>Verbinden</Button>
-                        <Tooltip content={offline ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host in Termix anlegen'}
+                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host in Termix anlegen'}
                                  relationship="description">
-                            <Button icon={<Add20Regular/>} disabled={offline}
+                            <Button icon={<Add20Regular/>} disabled={readOnly}
                                     onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
                         </Tooltip>
-                        <Tooltip content={offline ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
+                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
                                  relationship="description">
-                            <Button icon={<FolderAdd20Regular/>} disabled={offline}
+                            <Button icon={<FolderAdd20Regular/>} disabled={readOnly}
                                     onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
                         </Tooltip>
                         <Toolbar size="small">
@@ -806,17 +843,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                                }}/>
                             </Tooltip>
                             <Tooltip content="In eigenem Fenster verbinden" relationship="label">
-                                <ToolbarButton icon={<WindowNew20Regular/>} disabled={!one} onClick={() => openSession(one, true)}/>
+                                <ToolbarButton icon={<WindowNew20Regular/>} disabled={!one || !!blockedWhy(one)} onClick={() => openSession(one, true)}/>
                             </Tooltip>
                             <Tooltip content="Bearbeiten (F2)" relationship="label">
-                                <ToolbarButton icon={<Edit20Regular/>} disabled={!one || offline} onClick={() => setEditing(one)}/>
+                                <ToolbarButton icon={<Edit20Regular/>} disabled={!one || manageOff(selectedIds)} onClick={() => setEditing(one)}/>
                             </Tooltip>
                             <Tooltip content="In Ordner verschieben (oder im Baum auf einen Ordner ziehen)" relationship="label">
-                                <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length || offline}
+                                <ToolbarButton icon={<FolderArrowRight20Regular/>} disabled={!selectedIds.length || manageOff(selectedIds)}
                                                onClick={() => setMoving(selectedIds)}/>
                             </Tooltip>
                             <Tooltip content="Tier zuweisen" relationship="label">
-                                <ToolbarButton icon={<Layer20Regular/>} disabled={!selectedIds.length || offline}
+                                <ToolbarButton icon={<Layer20Regular/>} disabled={!selectedIds.length || manageOff(selectedIds)}
                                                onClick={() => setTiering(selectedIds)}/>
                             </Tooltip>
                             <Tooltip content="An Termix-Rollen freigeben (z. B. für das Team)" relationship="label">
@@ -830,7 +867,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <ToolbarButton icon={<DocumentArrowDown20Regular/>} disabled={!hosts.length} onClick={exportOffline}/>
                             </Tooltip>
                             <Tooltip content="Löschen" relationship="label">
-                                <ToolbarButton icon={<Delete20Regular/>} disabled={!selectedIds.length || offline}
+                                <ToolbarButton icon={<Delete20Regular/>} disabled={!selectedIds.length || manageOff(selectedIds)}
                                                onClick={() => setDeleting(selectedIds)}/>
                             </Tooltip>
                         </Toolbar>
@@ -859,6 +896,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                             key={rowId}
                                             selectionCell={{checkboxIndicator: {'aria-label': 'Auswählen'}}}
                                             draggable
+                                            style={blockedWhy(item) ? {opacity: 0.5} : undefined}
+                                            title={blockedWhy(item) || undefined}
                                             onDragStart={(e: React.DragEvent) => {
                                                 const ids = selected.has(item.id) ? selectedIds : [item.id]
                                                 e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify(ids))
@@ -867,7 +906,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                             onDoubleClick={() => openSession(item)}
                                             onKeyDown={(e: React.KeyboardEvent) => {
                                                 if (e.key === 'Enter') openSession(item)
-                                                if (e.key === 'F2' && !offline) setEditing(item)
+                                                if (e.key === 'F2' && !manageOff([item.id])) setEditing(item)
                                             }}
                                             onContextMenu={(e: MouseEvent) => {
                                                 const ids = selected.has(item.id) ? selectedIds : [item.id]
@@ -911,10 +950,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                   positioning={{target: hostMenu?.target}}>
                 <MenuPopover>
                     <MenuList>
-                        <MenuItem icon={<PlugConnected20Regular/>} disabled={!menuHost} onClick={() => openSession(menuHost)}>
+                        <MenuItem icon={<PlugConnected20Regular/>} disabled={!menuHost || !!blockedWhy(menuHost)} onClick={() => openSession(menuHost)}>
                             <b>Verbinden</b>
                         </MenuItem>
-                        <MenuItem icon={<WindowNew20Regular/>} disabled={!menuHost || menuHost.connectionType === 'vnc'}
+                        <MenuItem icon={<WindowNew20Regular/>} disabled={!menuHost || menuHost.connectionType === 'vnc' || !!blockedWhy(menuHost)}
                                   onClick={() => openSession(menuHost, true)}>In eigenem Fenster verbinden</MenuItem>
                         {menuHost && (menuHost.connectionType === 'ssh' || menuHost.enableSsh) && (
                             <MenuItem icon={<FolderOpen20Regular/>} onClick={() => openFiles(menuHost)}>Dateien (SFTP)</MenuItem>
@@ -932,12 +971,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                   disabled={!menuHost} onClick={() => menuHost && toggleFavorite(menuHost.id)}>
                             {menuHost && favorites.includes(menuHost.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
                         </MenuItem>
-                        <MenuItem icon={<Edit20Regular/>} disabled={!menuHost || offline} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
-                        <MenuItem icon={<FolderArrowRight20Regular/>} disabled={offline} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
-                        <MenuItem icon={<Layer20Regular/>} disabled={offline} onClick={() => setTiering(hostMenu?.ids ?? [])}>Tier zuweisen…</MenuItem>
+                        <MenuItem icon={<Edit20Regular/>} disabled={!menuHost || manageOff(hostMenu?.ids ?? [])} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
+                        <MenuItem icon={<FolderArrowRight20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
+                        <MenuItem icon={<Layer20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setTiering(hostMenu?.ids ?? [])}>Tier zuweisen…</MenuItem>
                         <MenuItem icon={<PeopleTeam20Regular/>} disabled={offline} onClick={() => setSharing(hostMenu?.ids ?? [])}>Freigeben…</MenuItem>
                         <MenuDivider/>
-                        <MenuItem icon={<Delete20Regular/>} disabled={offline} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
+                        <MenuItem icon={<Delete20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
                     </MenuList>
                 </MenuPopover>
             </Menu>
@@ -946,13 +985,13 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                   positioning={{target: folderMenu?.target}}>
                 <MenuPopover>
                     <MenuList>
-                        <MenuItem icon={<Add20Regular/>} disabled={offline}
+                        <MenuItem icon={<Add20Regular/>} disabled={readOnly}
                                   onClick={() => setEditing(newHost(folderMenu?.path ?? ''))}>Neuer Host hier…</MenuItem>
-                        <MenuItem icon={<FolderAdd20Regular/>} disabled={offline}
+                        <MenuItem icon={<FolderAdd20Regular/>} disabled={readOnly}
                                   onClick={() => setNewFolder(folderMenu?.path ? `${folderMenu.path}${FOLDER_SEP}` : '')}>Unterordner anlegen…</MenuItem>
                         <MenuDivider/>
-                        <MenuItem icon={<Edit20Regular/>} disabled={offline} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
-                        <MenuItem icon={<FolderProhibited20Regular/>} disabled={offline} onClick={() => setDissolving(folderMenu?.path ?? null)}>
+                        <MenuItem icon={<Edit20Regular/>} disabled={readOnly} onClick={() => setRenaming(folderMenu?.path ?? null)}>Umbenennen…</MenuItem>
+                        <MenuItem icon={<FolderProhibited20Regular/>} disabled={readOnly} onClick={() => setDissolving(folderMenu?.path ?? null)}>
                             Ordner auflösen…
                         </MenuItem>
                     </MenuList>
@@ -964,7 +1003,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                            onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
             )}
 
-            <HostEditor host={editing} folders={allFolders} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+            <HostEditor host={editing} folders={allFolders} central={source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
 
             <PromptDialog open={newFolder !== null} title="Neuer Ordner" label="Name des Ordners"
                           hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird in Termix angelegt und bleibt auch leer erhalten."

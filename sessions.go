@@ -50,6 +50,10 @@ func (s *sessions) closeAll() {
 // password or key — credential, inherited folder credential, shared host).
 // A host that names a login profile uses this user's profile of that name instead.
 func (a *App) login(h termix.Host) termix.Login {
+	return a.withTierAccount(h, a.baseLogin(h))
+}
+
+func (a *App) baseLogin(h termix.Host) termix.Login {
 	if lg, _, ok := a.profileLogin(h); ok {
 		return lg
 	}
@@ -160,6 +164,9 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 // sshTarget builds the SSH target of a host: login profile or Termix login
 // (or what the user typed in the tab), jump hosts and the trusted fingerprint.
 func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
+	if why := a.connectBlocked(h.ID); why != "" {
+		return sshterm.Target{}, SSHResult{Code: "error", Message: why}, false
+	}
 	lg := a.login(h)
 	t := connect.TargetFor(h, lg)
 	key, keyPass := lg.Key, lg.KeyPassword
@@ -275,6 +282,9 @@ func (a *App) SSHClose(sid string) {
 // asks for it.
 // A login profile without a usable password asks in the tab as well.
 func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options, string, error) {
+	if why := a.connectBlocked(h.ID); why != "" {
+		return rdphost.Options{}, "", errors.New(why)
+	}
 	lg := a.login(h)
 	typed := password
 	if user != "" {

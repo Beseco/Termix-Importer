@@ -7,6 +7,7 @@ import {
     Field,
     Input,
     MessageBar,
+    MessageBarActions,
     MessageBarBody,
     Option,
     Radio,
@@ -47,6 +48,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const [saving, setSaving] = useState(false)
     const [creds, setCreds] = useState<termix.Credential[]>([])
     const [roles, setRoles] = useState<termix.Role[]>([])
+    const [probe, setProbe] = useState<{ fp: string; error: string; busy: boolean } | null>(null)
 
     const dirty = !!s && JSON.stringify(s) !== saved
     // Latest state for the save-on-leave cleanup below.
@@ -129,8 +131,55 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                      description="Für Jump-Hosts ohne Verbindung zum Termix-Server: Hosts aus einer Datei laden. Die Datei erzeugst du in der Hostübersicht mit „Als Offline-Hostliste exportieren“. Kennwörter werden beim Verbinden abgefragt.">
                 <RadioGroup value={s.hostSource || 'termix'} onChange={(_, d) => set({hostSource: d.value})}>
                     <Radio value="termix" label="Termix-Server (bei Ausfall die zuletzt geladene Liste offline)"/>
+                    <Radio value="central" label="Zentrale (Raxoon) – nur die für dich freigegebenen Server"/>
                     <Radio value="file" label="Lokale Hostdatei (ohne Termix)"/>
                 </RadioGroup>
+                {s.hostSource === 'central' && (
+                    <>
+                        <Field label="Adresse der Zentrale" required
+                               hint="Dein Windows-Benutzername und ein Schlüssel dieses PCs werden an die Zentrale gesendet. Ein Verwalter muss diesen PC einmal freigeben. Die Zentrale speichert keine Passwörter – Zugangsdaten bleiben in deinen Anmeldeprofilen.">
+                            <Input value={s.centralUrl} placeholder="https://zentrale.example.lan:8443"
+                                   onChange={(_, d) => {
+                                       setProbe(null)
+                                       set({centralUrl: d.value})
+                                   }}/>
+                        </Field>
+                        <div className={f.row}>
+                            <Button icon={probe?.busy ? <Spinner size="tiny"/> : <PlugConnected20Regular/>} disabled={!s.centralUrl || probe?.busy}
+                                    onClick={async () => {
+                                        setProbe({fp: '', error: '', busy: true})
+                                        try {
+                                            setProbe({fp: await App.CentralProbe(s.centralUrl), error: '', busy: false})
+                                        } catch (e) {
+                                            setProbe({fp: '', error: errMsg(e), busy: false})
+                                        }
+                                    }}>Fingerabdruck der Zentrale prüfen</Button>
+                            {s.centralPin && !probe && <Badge appearance="tint" color="success">Zertifikat bestätigt</Badge>}
+                        </div>
+                        {probe?.error && <MessageBar intent="error"><MessageBarBody>{probe.error}</MessageBarBody></MessageBar>}
+                        {probe?.fp && (
+                            <MessageBar intent="warning">
+                                <MessageBarBody>
+                                    Fingerabdruck des Zertifikats: <b>{probe.fp}</b><br/>
+                                    Nur bestätigen, wenn er mit dem Fingerabdruck im Protokoll der Zentrale übereinstimmt. Danach wird jedes andere Zertifikat abgelehnt.
+                                </MessageBarBody>
+                                <MessageBarActions>
+                                    <Button size="small" appearance="primary" onClick={async () => {
+                                        try {
+                                            await App.TrustCentral(s.centralUrl, probe.fp)
+                                            const fresh = await App.GetSettings()
+                                            set({centralUrl: fresh.centralUrl, centralPin: fresh.centralPin})
+                                            setProbe(null)
+                                            notify('success', 'Zentrale bestätigt', 'Speichere die Einstellungen, damit die Zentrale benutzt wird.')
+                                        } catch (e) {
+                                            setProbe({fp: '', error: errMsg(e), busy: false})
+                                        }
+                                    }}>Stimmt, vertrauen</Button>
+                                </MessageBarActions>
+                            </MessageBar>
+                        )}
+                    </>
+                )}
                 {s.hostSource === 'file' && (
                     <div className={f.row}>
                         <Field label="Hostdatei" required style={{flexGrow: 1}}>
@@ -144,7 +193,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                     </div>
                 )}
             </Section>
-            <Section title="Termix-Server"
+            {s.hostSource !== 'central' && <Section title="Termix-Server"
                      description="Den API-Key erzeugst du in Termix unter Profil → API-Keys. Er wird im Windows-Anmeldeinformationsspeicher abgelegt.">
                 <div className={f.grid}>
                     <Field label="Server-URL" required={s.hostSource !== 'file'}>
@@ -169,9 +218,9 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         <MessageBarBody>{test.msg}</MessageBarBody>
                     </MessageBar>
                 )}
-            </Section>
+            </Section>}
 
-            <Section title="Termix"
+            {s.hostSource !== 'central' && <Section title="Termix"
                      description="Die Termix-Weboberfläche (Einstellungen, Benutzer, Credentials, Plugins). Termix erlaubt kein Einbetten in andere Programme — sie öffnet sich daher als eigenes App-Fenster.">
                 <div className={f.row}>
                     <Button icon={<Open20Regular/>} disabled={!s.termixUrl}
@@ -179,7 +228,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         Termix öffnen
                     </Button>
                 </div>
-            </Section>
+            </Section>}
 
             <Section title="Verbinden"
                      description="Doppelklick auf einen Host öffnet die Sitzung als Tab im Explorer. Die Anmeldung nutzt das Termix-Credential des Hosts, sonst SSH-Schlüssel aus %USERPROFILE%\.ssh bzw. den ssh-agent — oder fragt nach dem Passwort.">

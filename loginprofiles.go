@@ -157,7 +157,7 @@ func (a *App) typedTrusted(target, j termix.Host, name string) bool {
 
 func (a *App) confirmTrust(h termix.Host, name, title, msg string) bool {
 	s, _ := a.store.Settings()
-	key := logins.TrustKey(s.TermixURL, h.ID, h.IP, name)
+	key := logins.TrustKey(serverID(s), h.ID, h.IP, name)
 	if a.trust.Allowed(key) {
 		return true
 	}
@@ -202,7 +202,7 @@ func (a *App) rememberer(h termix.Host, proto, password string, remember bool) f
 			return
 		}
 		st, _ := a.store.Settings()
-		_ = a.hostVault().Remember(st.TermixURL, h.ID, proto, h.IP, h.Port, password)
+		_ = a.hostVault().Remember(serverID(st), h.ID, proto, h.IP, h.Port, password)
 	}
 }
 
@@ -226,7 +226,7 @@ func (a *App) rememberedHostPassword(h termix.Host, proto string) string {
 		return ""
 	}
 	st, _ := a.store.Settings()
-	return a.hostVault().Get(st.TermixURL, h.ID, proto, h.IP, h.Port)
+	return a.hostVault().Get(serverID(st), h.ID, proto, h.IP, h.Port)
 }
 
 // profileHint names the profile in messages for jump hosts.

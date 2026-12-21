@@ -38,7 +38,9 @@ type Settings struct {
 	AppLock          bool     `json:"appLock"`          // lock at start, on Windows lock and when idle
 	AutoLockMinutes  int      `json:"autoLockMinutes"`  // 0 = only at start and on Windows lock
 	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions at start (git.lrafs.net, GitHub)
-	HostSource       string   `json:"hostSource"`       // termix | file (host file, Termix is not used)
+	HostSource       string   `json:"hostSource"`       // termix | central (Zentrale) | file (host file, Termix is not used)
+	CentralURL       string   `json:"centralUrl"`       // https address of the Zentrale (HostSource "central")
+	CentralPin       string   `json:"centralPin"`       // confirmed certificate fingerprint (hex); only set by App.TrustCentral
 	HostFile         string   `json:"hostFile"`         // path of the host file for HostSource "file"
 	OnlyReachable    bool     `json:"onlyReachable"`    // host list: check every host from this PC, hide unreachable ones
 	Tier             string   `json:"tier"`             // host list: only hosts with this tier tag ("" = all)

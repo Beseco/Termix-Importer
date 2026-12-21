@@ -42,6 +42,8 @@ type App struct {
 	plans   map[string]engine.Plan
 	sess    *sessions
 	prober  *reach.Prober
+	access  map[int]hostsource.HostAccess // what the Zentrale allows per host (nil without Zentrale)
+	central *centralHandle
 
 	// One instance each: their mutex guards the files behind them.
 	vault *logins.HostVault
@@ -81,7 +83,7 @@ var errNoTermix = errors.New("Im Offline- bzw. Dateimodus nicht verfügbar — T
 // offline reports whether Termix must not be used: the hosts come from the
 // offline copy or a host file, or file mode is set (even if loading failed).
 func (a *App) offline() bool {
-	if s, err := a.store.Settings(); err == nil && s.HostSource == hostsource.ModeFile {
+	if s, err := a.store.Settings(); err == nil && (s.HostSource == hostsource.ModeFile || s.HostSource == hostsource.ModeCentral) {
 		return true
 	}
 	a.mu.Lock()
@@ -92,12 +94,15 @@ func (a *App) offline() bool {
 // backend is the writable place the hosts live in (hoststore.Store). In
 // offline copy and host file mode there is none.
 func (a *App) backend() (hoststore.Store, error) {
-	if a.offline() {
-		return nil, errNoTermix
-	}
 	s, err := a.store.Settings()
 	if err != nil {
 		return nil, err
+	}
+	if s.HostSource == hostsource.ModeCentral {
+		return a.centralBackend(s)
+	}
+	if a.offline() {
+		return nil, errNoTermix
 	}
 	if s.TermixURL == "" || s.APIKey == "" {
 		return nil, errors.New("Bitte zuerst Termix-Server und API-Key in den Einstellungen hinterlegen")
@@ -140,6 +145,14 @@ func (a *App) SaveSettings(s store.Settings) error {
 	if a.locked() {
 		return errLocked
 	}
+	// The confirmed fingerprint is only set by TrustCentral, never by the page.
+	if old, err := a.store.Settings(); err == nil {
+		s.CentralURL = strings.TrimSpace(s.CentralURL)
+		s.CentralPin = old.CentralPin
+		if sameURL(old.CentralURL, s.CentralURL) == false {
+			s.CentralPin = ""
+		}
+	}
 	return a.store.SaveSettings(s)
 }
 
@@ -174,9 +187,13 @@ type HostsResult struct {
 	Hosts   []termix.Host `json:"hosts"`
 	Folders []string      `json:"folders"`
 	Server  string        `json:"server"`
-	Mode    string        `json:"mode"`    // termix | cache | file
-	SavedAt string        `json:"savedAt"` // RFC3339: when the offline copy / file was written
-	Notice  string        `json:"notice"`  // why the offline copy is shown
+	Mode    string        `json:"mode"` // termix | central | central-trust | cache | file
+	// Access is what the Zentrale allows per host ID (only with the Zentrale; offline copy too).
+	Access map[int]hostsource.HostAccess `json:"access"`
+	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).
+	Fingerprint string `json:"fingerprint"`
+	SavedAt     string `json:"savedAt"` // RFC3339: when the offline copy / file was written
+	Notice      string `json:"notice"`  // why the offline copy is shown
 	// Folders in the old "\" notation the user was not asked about yet.
 	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
@@ -190,7 +207,19 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		return HostsResult{}, err
 	}
 	cfg := hostsource.Config{Source: s.HostSource, File: s.HostFile, CacheDir: a.store.Dir}
-	if s.TermixURL != "" && s.APIKey != "" {
+	if s.HostSource == hostsource.ModeCentral {
+		if pending, ok := a.centralPending(s); ok {
+			return pending, nil
+		}
+		cfg.CacheServer = strings.TrimRight(s.CentralURL, "/")
+		if s.CentralURL != "" {
+			c, err := a.centralClient(s)
+			if err != nil {
+				return HostsResult{}, err
+			}
+			cfg.Remote = c
+		}
+	} else if s.TermixURL != "" && s.APIKey != "" {
 		cfg.Remote = hoststore.NewTermix(clientFor(s))
 	}
 	r, err := hostsource.Load(cfg)
@@ -213,14 +242,15 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.hosts = cache
 	a.mode = r.Mode
 	a.syncSt = r.SyncStatus
+	a.access = r.Access
 	a.savedAt = time.Time{}
-	if r.Mode != hostsource.ModeTermix {
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral {
 		a.savedAt = r.SavedAt
 	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice}
-	if r.Mode != hostsource.ModeTermix && !r.SavedAt.IsZero() {
+	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
 	res.OldFolders = []termix.FolderRename{}
@@ -511,6 +541,9 @@ func (a *App) ConnectHost(id int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if why := a.connectBlocked(id); why != "" {
+		return "", errors.New(why)
+	}
 	s, err := a.store.Settings()
 	if err != nil {
 		return "", err
@@ -602,7 +635,7 @@ func (a *App) exportSnapshot(ids []int) hostsource.Snapshot {
 	}
 	snap := hostsource.Snapshot{SavedAt: time.Now(), Hosts: hosts, Folders: keys(folders)}
 	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile {
-		snap.Server = s.TermixURL
+		snap.Server = serverID(s)
 	}
 	return snap
 }

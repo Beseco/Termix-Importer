@@ -1,0 +1,222 @@
+package hoststore_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/hoststore"
+	"termix-explorer/internal/termix"
+	"termix-explorer/internal/zentrale"
+)
+
+const centralAdmin = "betreiber-test-token-1234"
+
+// centralEnv is a real Zentrale (HTTPS, SQLite) with the Abnahmebeispiel from the concept.
+type centralEnv struct {
+	t   *testing.T
+	srv *httptest.Server
+	fp  string
+}
+
+func newCentral(t *testing.T) *centralEnv {
+	t.Helper()
+	db, err := zentrale.Open(t.TempDir() + "/z.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	cfg := zentrale.DefaultConfig()
+	cfg.TrustTest, cfg.AdminToken = true, centralAdmin
+	srv := httptest.NewTLSServer(zentrale.New(db, cfg))
+	t.Cleanup(srv.Close)
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	e := &centralEnv{t, srv, hex.EncodeToString(sum[:])}
+	e.seed()
+	return e
+}
+
+func (e *centralEnv) post(path, body string) int {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/"+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+centralAdmin)
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var v struct{ ID int }
+	json.NewDecoder(resp.Body).Decode(&v)
+	if resp.StatusCode > 299 {
+		e.t.Fatalf("POST %s: %d", path, resp.StatusCode)
+	}
+	return v.ID
+}
+
+func (e *centralEnv) seed() {
+	e.post("folders", `{"path":"Firma"}`)
+	e.post("folders", `{"path":"Firma / Labor"}`)
+	for _, h := range []struct{ name, tag string }{{"A", "tier3"}, {"B", "tier2"}, {"C", "tier1"}, {"D", "tier0"}} {
+		e.post("hosts", `{"name":"`+h.name+`","ip":"192.0.2.1","folder":"Firma / Labor","tags":["`+h.tag+`"]}`)
+	}
+	admins := e.post("groups", `{"name":"Admins"}`)
+	verw := e.post("groups", `{"name":"Verwalter"}`)
+	e.post("grants", `{"groupId":`+strconv.Itoa(admins)+`,"folder":"Firma","perm":"connect"}`)
+	e.post("grants", `{"groupId":`+strconv.Itoa(verw)+`,"folder":"Firma","perm":"manage"}`)
+	for _, a := range []string{"Nachname", "T0-Nachname", "Kollege"} {
+		u := e.post("users", `{"account":"`+a+`"}`)
+		e.post("groups/"+strconv.Itoa(admins)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
+		if a == "Nachname" {
+			e.post("groups/"+strconv.Itoa(verw)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
+		}
+	}
+}
+
+// as is the Explorer of a Windows user; the pin is trusted unless pin is "-".
+func (e *centralEnv) as(account, pin string) *hoststore.Central {
+	e.t.Helper()
+	key, err := hoststore.DeviceKey(e.t.TempDir())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if pin == "" {
+		pin = e.fp
+	} else if pin == "-" {
+		pin = ""
+	}
+	return &hoststore.Central{URL: e.srv.URL, Pin: pin, Account: `FIRMA\` + account, Computer: "PC-1", Key: key}
+}
+
+func listed(t *testing.T, c *hoststore.Central) (map[string]hostsource.HostAccess, hostsource.Snapshot) {
+	t.Helper()
+	s, err := c.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]hostsource.HostAccess{}
+	for _, h := range s.Hosts {
+		m[h.Name] = s.Access[h.ID]
+	}
+	return m, s
+}
+
+func TestCentralFingerprint(t *testing.T) {
+	e := newCentral(t)
+	_, err := e.as("Nachname", "-").List(context.Background())
+	var fe *hoststore.FingerprintError
+	if !errors.As(err, &fe) || fe.Fingerprint != e.fp {
+		t.Fatalf("ohne Bestätigung: %v", err)
+	}
+	if fp, err := hoststore.ProbeFingerprint(context.Background(), e.srv.URL); err != nil || fp != e.fp {
+		t.Fatalf("Probe: %q %v", fp, err)
+	}
+	_, err = e.as("Nachname", strings.Repeat("ab", 32)).List(context.Background())
+	if !errors.Is(err, hoststore.ErrFingerprintChanged) {
+		t.Fatalf("falscher Fingerabdruck wurde nicht abgelehnt: %v", err)
+	}
+	if hoststore.NormalizeFingerprint(hoststore.FormatFingerprint(e.fp)) != e.fp || hoststore.NormalizeFingerprint("xyz") != "" {
+		t.Error("Fingerabdruck-Format")
+	}
+}
+
+func TestCentralAbnahmebeispiel(t *testing.T) {
+	e := newCentral(t)
+	h, snap := listed(t, e.as("Nachname", ""))
+	if len(h) != 4 || snap.Server != e.srv.URL || len(snap.Folders) < 2 {
+		t.Fatalf("Nachname: %+v %+v", h, snap.Folders)
+	}
+	if a := h["A"]; !a.Connect || a.Account != "Nachname" || !a.Manage {
+		t.Errorf("A: %+v", a)
+	}
+	if a := h["B"]; !a.Connect || a.Account != "T2-Nachname" {
+		t.Errorf("B: %+v", a)
+	}
+	for _, n := range []string{"C", "D"} {
+		if a := h[n]; a.Connect || !a.Manage || a.Reason == "" {
+			t.Errorf("%s soll ausgegraut und verwaltbar sein: %+v", n, a)
+		}
+	}
+	h, _ = listed(t, e.as("T0-Nachname", ""))
+	if a, ok := h["D"]; len(h) != 1 || !ok || !a.Connect || a.Account != "T0-Nachname" || a.Manage {
+		t.Errorf("T0-Nachname: %+v", h)
+	}
+	h, _ = listed(t, e.as("Kollege", ""))
+	if len(h) != 2 || h["A"].Manage || h["B"].Account != "T2-Kollege" {
+		t.Errorf("Kollege: %+v", h)
+	}
+}
+
+func TestCentralWriting(t *testing.T) {
+	e := newCentral(t)
+	ctx := context.Background()
+	verw, koll := e.as("Nachname", ""), e.as("Kollege", "")
+	_, snap := listed(t, verw)
+	var a termix.Host
+	for _, h := range snap.Hosts {
+		if h.Name == "A" {
+			a = h
+		}
+	}
+	a.Notes = "geändert"
+	if err := verw.UpdateHost(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if acc := verw.Access(a); !acc.Manage || !acc.Connect {
+		t.Errorf("Access nach Schreiben: %+v", acc)
+	}
+	// ohne Verwalten: abgelehnt, auch wenn der Explorer es versucht
+	listed(t, koll)
+	if err := koll.UpdateHost(ctx, a); err == nil {
+		t.Error("Kollege darf nicht ändern")
+	}
+	if err := koll.DeleteHost(ctx, a.ID); err == nil {
+		t.Error("Kollege darf nicht löschen")
+	}
+	// keine Passwörter in der Zentrale
+	if _, err := verw.CreateHost(ctx, termix.Host{Name: "N", IP: "192.0.2.9", Folder: "Firma"}, termix.AuthEdit{Mode: termix.AuthPassword, Password: "geheim"}); err == nil {
+		t.Error("Passwort hätte abgelehnt werden müssen")
+	}
+	n, err := verw.CreateHost(ctx, termix.Host{Name: "N", IP: "192.0.2.9", Folder: "Firma", Tags: []string{"tier3"}}, termix.AuthEdit{Mode: termix.AuthNone})
+	if err != nil || n.ID == 0 {
+		t.Fatalf("anlegen: %v", err)
+	}
+	if err := verw.CreateFolder(ctx, "Firma / Neu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verw.MoveHosts(ctx, []int{n.ID}, "Firma / Neu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verw.RenameFolder(ctx, "Firma / Neu", "Firma / Neuer"); err != nil {
+		t.Fatal(err)
+	}
+	h, snap := listed(t, verw)
+	if len(h) != 5 || !contains(snap.Folders, "Firma / Neuer") {
+		t.Fatalf("nach Verschieben: %v %v", h, snap.Folders)
+	}
+	if err := verw.DeleteHost(ctx, n.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := verw.DeleteFolder(ctx, "Firma / Neuer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := koll.CreateFolder(ctx, "Firma / X"); err == nil {
+		t.Error("Kollege darf keinen Ordner anlegen")
+	}
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

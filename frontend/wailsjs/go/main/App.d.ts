@@ -14,6 +14,8 @@ export function CLICommand(arg1:string):Promise<string>;
 
 export function CancelPreview():Promise<void>;
 
+export function CentralProbe(arg1:string):Promise<string>;
+
 export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ConnectHost(arg1:number):Promise<string>;
@@ -143,6 +145,8 @@ export function ShareHosts(arg1:Array<number>,arg2:Array<number>):Promise<main.B
 export function SourceTypes():Promise<Array<main.SourceType>>;
 
 export function StartPage():Promise<string>;
+
+export function TrustCentral(arg1:string,arg2:string):Promise<void>;
 
 export function TestConnection(arg1:store.Settings):Promise<string>;
 
