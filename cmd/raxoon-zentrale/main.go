@@ -110,9 +110,11 @@ func settings() (zentrale.Config, error) {
 		return cfg, errors.New("Das Betreiber-Token muss mindestens 16 Zeichen lang sein")
 	}
 	switch cfg.Auth = strings.ToLower(strings.TrimSpace(os.Getenv("RAXOON_AUTH"))); cfg.Auth {
-	case "", zentrale.AuthDevice:
+	case zentrale.AuthDevice:
+		// Die Geräteanmeldung (Kontoname nur behauptet) gilt nur, wenn sie ausdrücklich gewählt wird.
 		cfg.Auth = zentrale.AuthDevice
-	case zentrale.AuthPassword:
+	case "", zentrale.AuthPassword:
+		cfg.Auth = zentrale.AuthPassword
 	case zentrale.AuthLDAP:
 		l, err := zentrale.LDAPFromEnv()
 		if err != nil {

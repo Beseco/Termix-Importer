@@ -37,6 +37,7 @@ type challenge struct {
 
 type session struct {
 	account  string
+	userID   int    // Benutzer-Nummer bei der Anmeldung (0 = unbekannt); gilt nicht für einen gleichnamigen neuen Eintrag
 	deviceID int    // 0: Anmeldung mit Passwort oder AD
 	method   string // geraet | passwort | ldap
 	exp      time.Time
@@ -196,7 +197,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.db.ExecContext(ctx, `UPDATE devices SET last_seen=?, computer=? WHERE id=?`, stamp(), c.computer, devID)
 	exp := time.Now().Add(sessionTTL)
-	token := s.newSession(session{account: canonical, deviceID: devID, method: AuthDevice, exp: exp})
+	token := s.newSession(session{account: canonical, userID: userID, deviceID: devID, method: AuthDevice, exp: exp})
 	s.audit(ctx, canonical, "anmeldung", AuthDevice+" "+c.computer)
 	writeJSON(w, 200, map[string]any{"token": token, "expires": exp.UTC().Format(time.RFC3339), "account": canonical})
 }
@@ -259,6 +260,9 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 		}
 	} else if err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, sess.account).Scan(&p.userID); err != nil {
 		return nil, errors.New("Sitzung ungültig")
+	}
+	if sess.userID != 0 && sess.userID != p.userID {
+		return nil, errors.New("Sitzung ungültig") // Konto wurde gelöscht und unter gleichem Namen neu angelegt
 	}
 	p.rule, p.base, p.hasTier = s.cfg.matchAccount(sess.account)
 	// Gruppen: eingetragene Mitgliedschaft oder (nur bei AD-Anmeldung) verknüpfte AD-Gruppe.

@@ -46,7 +46,7 @@ func TestLDAPIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			// direkt in raxoon-verwalter, über raxoon-verwalter verschachtelt in raxoon-admins
-			for _, g := range []string{"raxoon-verwalter", "raxoon-admins", "cn=raxoon-admins,ou=gruppen,dc=firma,dc=test"} {
+			for _, g := range []string{"cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test", "cn=raxoon-admins,ou=gruppen,dc=firma,dc=test"} {
 				if !slices.Contains(u.groups, g) {
 					t.Fatalf("Gruppe %s fehlt: %v", g, u.groups)
 				}
@@ -64,7 +64,7 @@ func TestLDAPIntegration(t *testing.T) {
 				t.Fatalf("Platzhalter im Namen: %v", err)
 			}
 			g, err := a.refresh(ctx, "t0-nachname")
-			if err != nil || !slices.Contains(g, "raxoon-admins") || slices.Contains(g, "raxoon-verwalter") {
+			if err != nil || !slices.Contains(g, "cn=raxoon-admins,ou=gruppen,dc=firma,dc=test") || slices.Contains(g, "cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test") {
 				t.Fatalf("T0-Nachname: %v %v", g, err)
 			}
 			// Ohne passendes Zertifikat wird nicht verbunden.

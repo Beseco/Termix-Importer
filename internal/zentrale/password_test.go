@@ -185,8 +185,8 @@ func TestLDAPGroupsControlGrants(t *testing.T) {
 	ad := &fakeAD{
 		users: map[string]string{"Nachname": "ad-passwort-1", "T0-Nachname": "ad-passwort-2", "Kollege": "ad-passwort-3"},
 		groups: map[string][]string{
-			"Nachname":    {"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test", "raxoon-admins", "cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test", "raxoon-verwalter"},
-			"T0-Nachname": {"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test", "raxoon-admins"},
+			"Nachname":    {"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test", "cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test"},
+			"T0-Nachname": {"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test"},
 			"Kollege":     {"cn=andere,dc=firma,dc=test", "andere"},
 		},
 	}
@@ -198,10 +198,10 @@ func TestLDAPGroupsControlGrants(t *testing.T) {
 	}
 	// Verknüpfung einmal per DN (Groß-/Kleinschreibung egal), einmal per Name.
 	admins := e.id(a, "groups", `{"name":"Admins","adGroup":"CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=test"}`)
-	verw := e.id(a, "groups", `{"name":"Verwalter","adGroup":"raxoon-verwalter"}`)
+	verw := e.id(a, "groups", `{"name":"Verwalter","adGroup":"CN=Raxoon-Verwalter,OU=Gruppen,DC=firma,DC=test"}`)
 	e.id(a, "grants", `{"groupId":`+itoa(admins)+`,"folder":"Firma","perm":"connect"}`)
 	e.id(a, "grants", `{"groupId":`+itoa(verw)+`,"folder":"Firma","perm":"manage"}`)
-	if !strings.Contains(e.must(a, "GET", "groups", "", 200), `"adGroup":"raxoon-verwalter"`) {
+	if !strings.Contains(e.must(a, "GET", "groups", "", 200), `"adGroup":"CN=Raxoon-Verwalter,OU=Gruppen,DC=firma,DC=test"`) {
 		t.Fatal("Verknüpfung nicht gespeichert")
 	}
 
@@ -229,7 +229,7 @@ func TestLDAPGroupsControlGrants(t *testing.T) {
 		t.Fatalf("users: %s", u)
 	}
 	// Nach 15 Minuten werden die Gruppen neu geholt: entzogene AD-Gruppe wirkt.
-	ad.groups["Nachname"] = []string{"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test", "raxoon-admins"}
+	ad.groups["Nachname"] = []string{"cn=raxoon-admins,ou=gruppen,dc=firma,dc=test"}
 	s.mu.Lock()
 	for k, v := range s.sessions {
 		v.adChecked = time.Now().Add(-adGroupRefresh - time.Minute)

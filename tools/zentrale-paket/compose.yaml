@@ -9,6 +9,7 @@ services:
       - daten:/data
       - ./sync:/config:ro
     environment:
+      # Für den Dauerbetrieb besser RAXOON_ADMIN_TOKEN_FILE mit Docker-Secret nutzen (die Umgebungsvariable ist per „docker inspect“ lesbar).
       RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
       # Server-Sync in der Zentrale (VMware, Proxmox, Dateien …): Profildatei im eingehängten Ordner ./sync.
       # Ohne Wert läuft kein Sync. Beispiel: RAXOON_SYNC_CONFIG=/config/beispiel-profile.json

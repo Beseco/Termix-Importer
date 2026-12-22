@@ -71,13 +71,13 @@ Dafür braucht die Zentrale die Daten des echten AD. In `compose.yaml` bzw. als 
 
 Dateien (Passwort des Dienstkontos, CA) unter `volumes:` einhängen, z. B. `- ./config:/config:ro`.
 
-Gruppen der Zentrale mit AD-Gruppen verknüpfen (Name oder vollständiger DN):
+Gruppen der Zentrale mit AD-Gruppen verknüpfen (vollständiger DN, den Eintrag mit Namen und OU an das eigene AD anpassen):
 
 ```sh
 T="Authorization: Bearer $RAXOON_ADMIN_TOKEN"; api=https://127.0.0.1:18443/api/v1
 curl -ksS -H "$T" $api/groups                                    # Nummern ansehen
-curl -ksS -X PUT -H "$T" $api/groups/1 --json '{"name":"Alle Kollegen","adGroup":"Raxoon-Benutzer"}'
-curl -ksS -X PUT -H "$T" $api/groups/2 --json '{"name":"Verwalter","adGroup":"Raxoon-Verwalter"}'
+curl -ksS -X PUT -H "$T" $api/groups/1 --json '{"name":"Alle Kollegen","adGroup":"CN=Raxoon-Benutzer,OU=Gruppen,DC=firma,DC=local"}'
+curl -ksS -X PUT -H "$T" $api/groups/2 --json '{"name":"Verwalter","adGroup":"CN=Raxoon-Verwalter,OU=Gruppen,DC=firma,DC=local"}'
 ```
 
 Dann im Explorer mit dem eigenen Windows-Konto und AD-Passwort anmelden. Erwartet: Man sieht genau die Server der Gruppen, in denen man im AD ist (auch über verschachtelte Gruppen). Wird man im AD aus der Gruppe entfernt, gilt das spätestens nach 15 Minuten.

@@ -95,7 +95,7 @@ func migrate(db *sql.DB) error {
 	add := []struct{ table, col, def string }{
 		{"users", "source", "TEXT NOT NULL DEFAULT 'lokal'"}, // lokal | ad
 		{"users", "pwhash", "TEXT"},                          // argon2id, nur Passwortmodus
-		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},   // verknüpfte AD-Gruppe (DN oder Name)
+		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},   // verknüpfte AD-Gruppe (vollständiger DN)
 	}
 	for _, a := range add {
 		var n int

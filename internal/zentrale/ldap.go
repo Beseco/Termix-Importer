@@ -102,9 +102,10 @@ func (c *LDAPConfig) normalize() error {
 }
 
 type adUser struct {
+	upn     string // userPrincipalName des gefundenen Eintrags (falls vorhanden)
 	account string // Kontoname aus dem AD (Schreibweise des AD)
 	dn      string
-	groups  []string // DN und Name (cn) aller Gruppen, auch verschachtelt, klein geschrieben
+	groups  []string // DNs aller Gruppen, auch verschachtelt, klein und normalisiert (normDN)
 }
 
 var errLDAPBadLogin = errors.New("Konto oder Passwort falsch")
@@ -182,6 +183,11 @@ func (a *ldapAuth) authenticate(ctx context.Context, name, password string) (*ad
 	if err != nil {
 		return nil, err
 	}
+	if a.cfg.BindDN == "" && u.upn != "" && !strings.EqualFold(u.upn, name+"@"+a.cfg.UPNDomain) {
+		// Ohne Dienstkonto stammt die Identität aus der Suche, nicht aus dem Bind: Der gefundene Eintrag
+		// muss derselbe sein, an dem sich der Benutzer angemeldet hat (sonst abweichender UPN eines anderen Kontos).
+		return nil, errLDAPBadLogin
+	}
 	if a.cfg.BindDN != "" {
 		// Passwort des Benutzers prüfen, danach wieder als Dienstkonto weitersuchen.
 		if err := conn.Bind(u.dn, password); err != nil {
@@ -237,7 +243,7 @@ func (a *ldapAuth) userFilter(name string) string {
 }
 
 func (a *ldapAuth) findUser(conn *ldap.Conn, name string) (*adUser, error) {
-	es, err := a.search(conn, a.cfg.BaseDN, ldap.ScopeWholeSubtree, a.userFilter(name), []string{a.cfg.NameAttr}, 2)
+	es, err := a.search(conn, a.cfg.BaseDN, ldap.ScopeWholeSubtree, a.userFilter(name), []string{a.cfg.NameAttr, "userPrincipalName"}, 2)
 	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 		return nil, err
 	}
@@ -248,17 +254,15 @@ func (a *ldapAuth) findUser(conn *ldap.Conn, name string) (*adUser, error) {
 	if acc == "" {
 		acc = name
 	}
-	return &adUser{account: acc, dn: es[0].DN}, nil
+	return &adUser{account: acc, dn: es[0].DN, upn: es[0].GetAttributeValue("userPrincipalName")}, nil
 }
 
 // groups löst die Gruppenmitgliedschaft auf, auch über verschachtelte Gruppen.
 func (a *ldapAuth) groups(conn *ldap.Conn, dn string) ([]string, error) {
 	out := []string{}
 	add := func(e *ldap.Entry) {
-		out = append(out, strings.ToLower(e.DN))
-		if cn := e.GetAttributeValue("cn"); cn != "" {
-			out = append(out, strings.ToLower(cn))
-		}
+		// Nur der DN: der Kurzname (cn) ist im AD nicht eindeutig und darf keine Rechte vergeben.
+		out = append(out, normDN(e.DN))
 	}
 	if a.cfg.Nested == "ad" {
 		es, err := a.search(conn, a.cfg.BaseDN, ldap.ScopeWholeSubtree, "(member:1.2.840.113556.1.4.1941:="+ldap.EscapeFilter(dn)+")", []string{"cn"}, 0)
@@ -293,9 +297,26 @@ func (a *ldapAuth) groups(conn *ldap.Conn, dn string) ([]string, error) {
 	return out, nil
 }
 
-// adMatch: Eine Raxoon-Gruppe ist mit einer AD-Gruppe über DN oder Namen verknüpft.
+// normDN macht DNs vergleichbar: klein, ohne Leerzeichen um Kommas und Gleichheitszeichen.
+func normDN(dn string) string {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(dn)), ",")
+	for i, p := range parts {
+		if k, v, ok := strings.Cut(p, "="); ok {
+			p = strings.TrimSpace(k) + "=" + strings.TrimSpace(v)
+		}
+		parts[i] = strings.TrimSpace(p)
+	}
+	return strings.Join(parts, ",")
+}
+
+// validADLink: Verknüpfungen sind nur mit dem vollständigen DN zulässig (z. B. CN=Gruppe,OU=…,DC=…).
+func validADLink(link string) bool {
+	return link == "" || (strings.Contains(link, "=") && strings.Contains(link, ","))
+}
+
+// adMatch: Eine Raxoon-Gruppe ist mit einer AD-Gruppe über den vollständigen DN verknüpft.
 func adMatch(link string, groups []string) bool {
-	link = strings.ToLower(strings.TrimSpace(link))
+	link = normDN(link)
 	if link == "" {
 		return false
 	}

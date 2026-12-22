@@ -26,7 +26,7 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("POST "+v+"users", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}/password", s.adminOnly(s.setPassword))
-	mux.HandleFunc("DELETE "+v+"users/{id}", s.adminOnly(s.deleteByID("users", "benutzer-löschen")))
+	mux.HandleFunc("DELETE "+v+"users/{id}", s.adminOnly(s.deleteUser))
 	mux.HandleFunc("GET "+v+"groups", s.adminOnly(s.listGroups))
 	mux.HandleFunc("POST "+v+"groups", s.adminOnly(s.saveGroup))
 	mux.HandleFunc("PUT "+v+"groups/{id}", s.adminOnly(s.saveGroup))
@@ -61,6 +61,30 @@ func (s *server) deleteByID(table, action string) handler {
 		s.audit(r.Context(), p.name, action, strconv.Itoa(id))
 		writeJSON(w, 204, nil)
 	}
+}
+
+// deleteUser löscht einen Benutzer und beendet seine Sitzungen.
+func (s *server) deleteUser(w http.ResponseWriter, r *http.Request, p *principal) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var account string
+	s.db.QueryRowContext(r.Context(), `SELECT account FROM users WHERE id=?`, id).Scan(&account)
+	res, err := s.db.ExecContext(r.Context(), "DELETE FROM users WHERE id=?", id)
+	if err != nil {
+		dbFail(w, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		fail(w, 404)
+		return
+	}
+	if account != "" {
+		s.endSessions(account)
+	}
+	s.audit(r.Context(), p.name, "benutzer-löschen", strconv.Itoa(id))
+	writeJSON(w, 204, nil)
 }
 
 func (s *server) list(w http.ResponseWriter, r *http.Request, query string, scan func(interface{ Scan(...any) error }) (any, error)) {
@@ -120,13 +144,15 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request, p *principal) 
 			return
 		}
 		status, u.ID = 200, id
-		var n int
-		s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM users WHERE id=?`, id).Scan(&n)
-		if n == 0 {
+		var oldAccount string
+		if s.db.QueryRowContext(r.Context(), `SELECT account FROM users WHERE id=?`, id).Scan(&oldAccount) != nil {
 			fail(w, 404)
 			return
 		}
 		_, err = s.db.ExecContext(r.Context(), `UPDATE users SET account=?, display=? WHERE id=?`, u.Account, u.Display, id)
+		if err == nil && oldAccount != u.Account {
+			s.endSessions(oldAccount) // Umbenennen beendet die Sitzungen unter dem alten Namen
+		}
 	} else {
 		err = s.db.QueryRowContext(r.Context(), `INSERT INTO users(account,display) VALUES (?,?) RETURNING id`, u.Account, u.Display).Scan(&u.ID)
 	}
@@ -142,7 +168,7 @@ type groupOut struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
 	Admin   bool   `json:"admin"`
-	ADGroup string `json:"adGroup"` // verknüpfte AD-Gruppe (DN oder Name), "" = keine
+	ADGroup string `json:"adGroup"` // verknüpfte AD-Gruppe (vollständiger DN), "" = keine
 	Members []int  `json:"members"`
 }
 
@@ -192,6 +218,10 @@ func (s *server) saveGroup(w http.ResponseWriter, r *http.Request, p *principal)
 	g.Name, g.ADGroup = strings.TrimSpace(g.Name), strings.TrimSpace(g.ADGroup)
 	if g.Name == "" || len(g.Name) > 128 || len(g.ADGroup) > 1024 || strings.ContainsRune(g.ADGroup, 0) {
 		fail(w, 400)
+		return
+	}
+	if !validADLink(g.ADGroup) {
+		failMsg(w, 400, "Die AD-Gruppe muss mit dem vollständigen DN angegeben werden (z. B. CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local) – Kurznamen sind im AD nicht eindeutig")
 		return
 	}
 	admin := 0

@@ -1,12 +1,14 @@
 package zentrale
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +27,61 @@ const (
 	maxPasswordLen = 1024
 	maxFailures    = 5                // Fehlversuche je Konto …
 	lockTime       = 15 * time.Minute // … danach so lange gesperrt
+	maxIPFailures  = 30               // Fehlversuche je Absender-Adresse (über alle Konten) …
+	maxArgonJobs   = 4                // gleichzeitige Passwort-Berechnungen (je 64 MiB)
+	argonWait      = 3 * time.Second  // so lange wartet eine Anmeldung auf einen freien Platz
 )
+
+// argonSem begrenzt, wie viele argon2-Berechnungen gleichzeitig Speicher belegen.
+var argonSem = make(chan struct{}, maxArgonJobs)
+
+// acquireArgon wartet kurz auf einen freien Platz; false = Zentrale ausgelastet.
+func acquireArgon(ctx context.Context) bool {
+	select {
+	case argonSem <- struct{}{}:
+		return true
+	default:
+	}
+	t := time.NewTimer(argonWait)
+	defer t.Stop()
+	select {
+	case argonSem <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func releaseArgon() { <-argonSem }
+
+// checkPasswordLimited prüft das Passwort unter der Speicherbremse; busy=true, wenn kein Platz frei wurde.
+func checkPasswordLimited(ctx context.Context, hash, pw string) (ok, busy bool) {
+	if !acquireArgon(ctx) {
+		return false, true
+	}
+	defer releaseArgon()
+	return checkPassword(hash, pw), false
+}
+
+// hashLimited erzeugt den Hash unter der Speicherbremse; false = ausgelastet.
+func hashLimited(ctx context.Context, pw string) (string, bool) {
+	if !acquireArgon(ctx) {
+		return "", false
+	}
+	defer releaseArgon()
+	return HashPassword(pw), true
+}
+
+// ipKey: Schlüssel der Fehlversuchszählung je Absender-Adresse.
+func ipKey(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return "ip:" + host
+}
 
 // argon2id-Parameter (RFC 9106, zweite Empfehlung: 64 MiB, 3 Durchläufe).
 const (
@@ -91,7 +147,9 @@ func (s *server) locked(account string) bool {
 	return time.Now().Before(f.until)
 }
 
-func (s *server) noteFailure(account string) {
+func (s *server) noteFailure(account string) { s.noteFailureMax(account, maxFailures) }
+
+func (s *server) noteFailureMax(account string, limit int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.failures) > 10000 { // Speicher begrenzen
@@ -105,7 +163,7 @@ func (s *server) noteFailure(account string) {
 	k := strings.ToLower(account)
 	f := s.failures[k]
 	f.n++
-	if f.n >= maxFailures {
+	if f.n >= limit {
 		f.n, f.until = 0, time.Now().Add(lockTime)
 	}
 	s.failures[k] = f
@@ -135,7 +193,8 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		failMsg(w, 401, badLogin)
 		return
 	}
-	if s.locked(name) {
+	ip := ipKey(r)
+	if s.locked(name) || s.locked(ip) {
 		failMsg(w, 429, "Zu viele Fehlversuche – bitte in 15 Minuten erneut versuchen")
 		return
 	}
@@ -155,6 +214,7 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.noteFailure(name)
+			s.noteFailureMax(ip, maxIPFailures)
 			s.audit(ctx, name, "anmeldung-fehlgeschlagen", "ldap "+in.Computer)
 			failMsg(w, 401, badLogin)
 			return
@@ -178,15 +238,23 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		if !hash.Valid || h == "" {
 			h = dummyHash
 		}
-		if !checkPassword(h, in.Password) || !hash.Valid || err != nil {
+		okPw, busy := checkPasswordLimited(ctx, h, in.Password)
+		if busy {
+			w.Header().Set("Retry-After", "5")
+			failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
+			return
+		}
+		if !okPw || !hash.Valid || err != nil {
 			s.noteFailure(name)
+			s.noteFailureMax(ip, maxIPFailures)
 			s.audit(ctx, name, "anmeldung-fehlgeschlagen", "passwort "+in.Computer)
 			failMsg(w, 401, badLogin)
 			return
 		}
 	}
-	s.clearFailures(name)
+	s.clearFailures(name) // die Zählung je Adresse bleibt bewusst stehen
 	sess := session{account: canonical, method: mode, exp: time.Now().Add(sessionTTL)}
+	s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, canonical).Scan(&sess.userID)
 	if ad != nil {
 		sess.adGroups, sess.adChecked = ad.groups, time.Now()
 		if s.ldap == nil || !s.ldap.canRefresh() {
@@ -230,7 +298,13 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request, p *principa
 		dbFail(w, err)
 		return
 	}
-	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, HashPassword(in.Password), id); err != nil {
+	newHash, okHash := hashLimited(r.Context(), in.Password)
+	if !okHash {
+		w.Header().Set("Retry-After", "5")
+		failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, newHash, id); err != nil {
 		fail(w, 500)
 		return
 	}
@@ -254,7 +328,17 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 		return
 	}
 	var hash sql.NullString
-	if err := s.db.QueryRowContext(r.Context(), `SELECT pwhash FROM users WHERE id=?`, p.userID).Scan(&hash); err != nil || !hash.Valid || !checkPassword(hash.String, in.Old) {
+	var okOld, busy bool
+	err := s.db.QueryRowContext(r.Context(), `SELECT pwhash FROM users WHERE id=?`, p.userID).Scan(&hash)
+	if err == nil && hash.Valid {
+		okOld, busy = checkPasswordLimited(r.Context(), hash.String, in.Old)
+	}
+	if busy {
+		w.Header().Set("Retry-After", "5")
+		failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
+		return
+	}
+	if !okOld {
 		s.noteFailure(p.name)
 		failMsg(w, 403, "Das bisherige Passwort stimmt nicht")
 		return
@@ -263,7 +347,13 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 		failMsg(w, 400, err.Error())
 		return
 	}
-	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, HashPassword(in.New), p.userID); err != nil {
+	newHash, okHash := hashLimited(r.Context(), in.New)
+	if !okHash {
+		w.Header().Set("Retry-After", "5")
+		failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
+		return
+	}
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, newHash, p.userID); err != nil {
 		fail(w, 500)
 		return
 	}
