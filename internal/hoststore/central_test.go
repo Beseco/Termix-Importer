@@ -278,6 +278,16 @@ func TestCentralPasswordLogin(t *testing.T) {
 	if acc["A"].Account != "Nachname" || acc["B"].Account != "T2-Nachname" || acc["C"].Connect || !acc["C"].Manage {
 		t.Fatalf("Rechte: %+v", acc)
 	}
+	// Verwaltung über Call: als Nicht-Verwalter von der Zentrale abgelehnt, „me“ geht.
+	if out, err := c.Call(ctx, "GET", "me", nil); err != nil || !strings.Contains(string(out), `"admin":false`) {
+		t.Fatalf("Call me: %s %v", out, err)
+	}
+	if _, err := c.Call(ctx, "GET", "users", nil); err == nil {
+		t.Fatal("Nicht-Verwalter darf Benutzer lesen")
+	}
+	if _, err := c.Call(ctx, "POST", "groups", []byte("{kaputt")); err == nil {
+		t.Fatal("ungültiges JSON durchgereicht")
+	}
 	c.Logout()
 	if _, err := c.List(ctx); !errors.As(err, &ln) {
 		t.Fatalf("nach Abmelden: %v", err)

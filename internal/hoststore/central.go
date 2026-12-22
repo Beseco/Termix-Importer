@@ -592,3 +592,20 @@ func (c *Central) DeleteFolder(ctx context.Context, name string) error {
 	}
 	return termix.ErrNotFound
 }
+
+// Call is a plain request to the Zentrale's API as the signed-in user (administration).
+// body is JSON or empty; the answer comes back as raw JSON. The Zentrale checks the rights.
+func (c *Central) Call(ctx context.Context, method, path string, body []byte) ([]byte, error) {
+	var in any
+	if len(body) > 0 {
+		if !json.Valid(body) {
+			return nil, errors.New("Ungültige Anfrage")
+		}
+		in = json.RawMessage(body)
+	}
+	var out json.RawMessage
+	if err := c.do(ctx, method, path, in, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

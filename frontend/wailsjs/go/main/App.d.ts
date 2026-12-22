@@ -14,6 +14,10 @@ export function CLICommand(arg1:string):Promise<string>;
 
 export function CancelPreview():Promise<void>;
 
+export function CentralAdmin(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function CentralExport(arg1:number,arg2:string,arg3:number):Promise<string>;
+
 export function CentralLogin(arg1:string,arg2:string):Promise<void>;
 
 export function CentralLogout():Promise<void>;

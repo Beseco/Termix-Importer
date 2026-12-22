@@ -22,6 +22,9 @@ Beim ersten Start entsteht ein Zertifikat im Datenvolume. Den SHA-256-Fingerabdr
 
 **Tier-Regel.** Standard: `T0-{name}` sieht Tier 0, `T1-{name}` sieht Tier 1, `{name}` sieht Tier 3 und 2, Tier 2 wird nur als Verbindungskonto benutzt. Anpassbar mit einer JSON-Datei (`RAXOON_CONFIG_FILE`): `{"domain":"FIRMA","connectDomain":"FIRMA","defaultTier":3,"tiers":[{"tier":0,"pattern":"T0-{name}","sees":[0]}, …]}`. Hosts ohne Tier-Tag zählen als `defaultTier`.
 
+**Erste Einrichtung ohne curl.** Den ersten Verwalter im laufenden Container anlegen:
+`docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>` (Konto ohne Domäne). Das legt bei Bedarf die Gruppe „Zentrale-Betreiber“ (`admin: true`) an, nimmt das Konto auf und zeigt im Passwortmodus ein Startpasswort (jeder Aufruf setzt ein neues – so lässt sich ein vergessenes Passwort zurücksetzen; `--ohne-passwort` lässt es weg). Danach meldet sich der Verwalter in Raxoon an und pflegt unter **„Zentrale verwalten“** Benutzer, Gruppen, AD-Gruppen (DN), Freigaben, Geräte, Exportdatei und Protokoll; Freigaben auch per Rechtsklick auf Ordner oder Server → „Freigaben…“. Raxoon nutzt dafür die normale Anmeldung des Verwalters, nicht das Betreiber-Token. Zusätzliche Wege nur für Verwalter: `GET /api/v1/admin/targets` (alle Ordner und Server, nur Name/Adresse/Ordner/Tier) und `GET /api/v1/admin/settings` (Anmeldeweg, Tier-Kontoschema).
+
 **Einrichtung per curl** (Beispiel):
 
 ```sh

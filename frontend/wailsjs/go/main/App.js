@@ -14,6 +14,14 @@ export function CancelPreview() {
   return window['go']['main']['App']['CancelPreview']();
 }
 
+export function CentralAdmin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralAdmin'](arg1, arg2, arg3);
+}
+
+export function CentralExport(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralExport'](arg1, arg2, arg3);
+}
+
 export function CentralLogin(arg1, arg2) {
   return window['go']['main']['App']['CentralLogin'](arg1, arg2);
 }

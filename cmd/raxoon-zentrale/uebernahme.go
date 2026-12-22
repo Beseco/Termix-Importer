@@ -21,8 +21,10 @@ func command(args []string) int {
 	switch args[0] {
 	case "uebernahme":
 		return uebernahme(args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case "benutzer-anlegen":
+		return benutzerAnlegen(args[1:], os.Getenv, os.Stdout, os.Stderr)
 	}
-	fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q. Möglich: uebernahme [--schreiben]\n", args[0])
+	fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q. Möglich: uebernahme [--schreiben], benutzer-anlegen [--admin] <Konto>\n", args[0])
 	return 2
 }
 

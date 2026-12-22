@@ -1,0 +1,679 @@
+import {ReactNode, useCallback, useEffect, useMemo, useState} from 'react'
+import {
+    Badge, Button, Caption1, Checkbox, Combobox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface,
+    DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Radio, RadioGroup, Spinner, Switch, Tab,
+    Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, TabList, Text, tokens,
+} from '@fluentui/react-components'
+import {
+    Add20Regular, ArrowClockwise20Regular, ArrowDownload20Regular, Checkmark20Regular, Delete20Regular, Edit20Regular,
+    Key20Regular,
+} from '@fluentui/react-icons'
+import {App, errMsg, formatDate} from '../api'
+import {Page, Section} from '../components/layout'
+import {ConfirmDialog} from '../components/dialogs'
+import {useNotify} from '../components/notify'
+import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
+import {
+    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CSettings, CTargets, CUser, PERM_LABEL,
+} from '../lib/central'
+
+type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'settings' | 'audit'
+
+interface Data {
+    me: CMe | null
+    users: CUser[]
+    groups: CGroup[]
+    grants: CGrant[]
+    targets: CTargets
+    settings: CSettings | null
+}
+
+const EMPTY: Data = {me: null, users: [], groups: [], grants: [], targets: {folders: [], hosts: []}, settings: null}
+
+/** Readable start password (no 0/O, 1/l/I). */
+function randomPassword(): string {
+    const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const b = new Uint8Array(16)
+    crypto.getRandomValues(b)
+    return Array.from(b, (x, i) => (i > 0 && i % 4 === 0 ? '-' : '') + a[x % a.length]).join('')
+}
+
+const red = {color: tokens.colorPaletteRedForeground1}
+
+/** „Zentrale verwalten“: users, groups, AD links, grants, devices, tier scheme and export file. */
+export default function AdminPage() {
+    const notify = useNotify()
+    const [tab, setTab] = useState<Tab>('users')
+    const [d, setD] = useState<Data>(EMPTY)
+    const [loading, setLoading] = useState(true)
+    const [error, setError] = useState('')
+
+    const load = useCallback(async () => {
+        setLoading(true)
+        setError('')
+        try {
+            const [me, users, groups, grants, targets, settings] = await Promise.all([
+                call<CMe>('GET', 'me'), call<CUser[]>('GET', 'users'), call<CGroup[]>('GET', 'groups'),
+                call<CGrant[]>('GET', 'grants'), call<CTargets>('GET', 'admin/targets'), call<CSettings>('GET', 'admin/settings'),
+            ])
+            setD({me, users: users ?? [], groups: groups ?? [], grants: grants ?? [], targets: targets ?? EMPTY.targets, settings})
+        } catch (e) {
+            setError(errMsg(e))
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+    useEffect(() => {
+        load()
+    }, [load])
+
+    /** Runs a change, reports errors and reloads everything. */
+    const run = useCallback(async (what: string, f: () => Promise<unknown>, ok?: string) => {
+        try {
+            await f()
+            if (ok) notify('success', ok)
+            centralChanged()
+            return true
+        } catch (e) {
+            notify('error', what, errMsg(e))
+            return false
+        } finally {
+            load()
+        }
+    }, [load, notify])
+
+    return (
+        <Page title="Zentrale verwalten"
+              subtitle="Benutzer, Gruppen, AD-Gruppen und Freigaben der Zentrale – nur für Verwalter. Die Zentrale prüft jede Änderung selbst."
+              scroll
+              actions={<Button icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>} onClick={load}
+                               disabled={loading}>Neu laden</Button>}>
+            <TabList selectedValue={tab} onTabSelect={(_, x) => setTab(x.value as Tab)}>
+                <Tab value="users">Benutzer ({d.users.length})</Tab>
+                <Tab value="groups">Gruppen ({d.groups.length})</Tab>
+                <Tab value="grants">Freigaben ({d.grants.length})</Tab>
+                {d.settings?.deviceLogin && <Tab value="devices">Geräte</Tab>}
+                <Tab value="settings">Tier-Konten &amp; Export</Tab>
+                <Tab value="audit">Protokoll</Tab>
+            </TabList>
+            {error && (
+                <MessageBar intent="error"><MessageBarBody>
+                    {error} – Verwalten geht nur mit Verbindung zur Zentrale und als Mitglied einer Verwaltergruppe.
+                </MessageBarBody></MessageBar>
+            )}
+            {!error && loading && !d.me && <Spinner label="Zentrale wird gelesen …"/>}
+            {d.me && <>
+                {tab === 'users' && <UsersTab d={d} run={run}/>}
+                {tab === 'groups' && <GroupsTab d={d} run={run}/>}
+                {tab === 'grants' && <GrantsTab d={d} run={run} reload={load}/>}
+                {tab === 'devices' && <DevicesTab run={run}/>}
+                {tab === 'settings' && <SettingsTab d={d}/>}
+                {tab === 'audit' && <AuditTab/>}
+            </>}
+        </Page>
+    )
+}
+
+type Run = (what: string, f: () => Promise<unknown>, ok?: string) => Promise<boolean>
+
+function Actions(p: { children: ReactNode }) {
+    return <div style={{display: 'flex', gap: 4, justifyContent: 'flex-end'}}>{p.children}</div>
+}
+
+/** Small dialog frame with Abbrechen / confirm. */
+function FormDialog(p: {
+    open: boolean; title: string; confirm: string; disabled?: boolean; children: ReactNode
+    onConfirm: () => Promise<boolean | void>; onClose: () => void
+}) {
+    const [busy, setBusy] = useState(false)
+    const go = async () => {
+        setBusy(true)
+        try {
+            if ((await p.onConfirm()) !== false) p.onClose()
+        } finally {
+            setBusy(false)
+        }
+    }
+    return (
+        <Dialog open={p.open} onOpenChange={(_, x) => !x.open && !busy && p.onClose()}>
+            <DialogSurface style={{maxWidth: 560}}>
+                <DialogBody>
+                    <DialogTitle>{p.title}</DialogTitle>
+                    <DialogContent style={{display: 'flex', flexDirection: 'column', gap: 12}}>{p.children}</DialogContent>
+                    <DialogActions>
+                        <Button appearance="secondary" onClick={p.onClose} disabled={busy}>Abbrechen</Button>
+                        <Button appearance="primary" onClick={go} disabled={busy || p.disabled}
+                                icon={busy ? <Spinner size="tiny"/> : undefined}>{p.confirm}</Button>
+                    </DialogActions>
+                </DialogBody>
+            </DialogSurface>
+        </Dialog>
+    )
+}
+
+function PasswordField(p: { value: string; onChange: (v: string) => void; label: string; hint?: string; required?: boolean }) {
+    return (
+        <Field label={p.label} required={p.required}
+               hint={p.hint ?? 'Mindestens 10 Zeichen. Gib es dem Kollegen persönlich weiter; er kann es danach selbst ändern.'}
+               validationState={p.value && p.value.length < 10 ? 'error' : 'none'}
+               validationMessage={p.value && p.value.length < 10 ? 'Zu kurz (mindestens 10 Zeichen)' : undefined}>
+            <div style={{display: 'flex', gap: 8}}>
+                <Input value={p.value} onChange={(_, x) => p.onChange(x.value)} style={{flexGrow: 1}}
+                       autoComplete="new-password" spellCheck={false}/>
+                <Button onClick={() => p.onChange(randomPassword())}>Erzeugen</Button>
+            </div>
+        </Field>
+    )
+}
+
+function GroupChecks(p: { groups: CGroup[]; value: Set<number>; onChange: (v: Set<number>) => void }) {
+    if (!p.groups.length) return <Caption1>Es gibt noch keine Gruppen.</Caption1>
+    return (
+        <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
+            {p.groups.map(g => (
+                <Checkbox key={g.id} checked={p.value.has(g.id)}
+                          label={<>{g.name}{g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Verwalter</Badge>}</>}
+                          onChange={(_, x) => {
+                              const n = new Set(p.value)
+                              if (x.checked) n.add(g.id)
+                              else n.delete(g.id)
+                              p.onChange(n)
+                          }}/>
+            ))}
+        </div>
+    )
+}
+
+/** Adds and removes memberships so that user uid is in exactly the groups `want`. */
+async function syncMemberships(groups: CGroup[], uid: number, want: Set<number>) {
+    for (const g of groups) {
+        const has = g.members.includes(uid)
+        if (want.has(g.id) && !has) await call('POST', `groups/${g.id}/members`, {userId: uid})
+        if (!want.has(g.id) && has) await call('DELETE', `groups/${g.id}/members/${uid}`)
+    }
+}
+
+// ── Benutzer ──────────────────────────────────────────────
+
+function UsersTab(p: { d: Data; run: Run }) {
+    const {users, groups, settings, me} = p.d
+    const pwMode = settings?.auth === 'passwort'
+    const [edit, setEdit] = useState<CUser | 'new' | null>(null)
+    const [pw, setPw] = useState<CUser | null>(null)
+    const [del, setDel] = useState<CUser | null>(null)
+    const groupsOf = (u: CUser) => groups.filter(g => g.members.includes(u.id))
+    return (
+        <Section title="Benutzer"
+                 description={pwMode
+                     ? 'Kollegen melden sich mit Konto und Passwort der Zentrale an. Konto ohne Domäne eintragen (z. B. mustermann bzw. T0-mustermann).'
+                     : settings?.auth === 'ldap'
+                         ? 'Kollegen melden sich mit ihrem Windows-Konto (AD) an und werden dabei automatisch angelegt. Hier trägst du nur Konten ein, die du einzeln in Gruppen nehmen willst.'
+                         : 'Konto ohne Domäne eintragen.'}>
+            <div><Button appearance="primary" icon={<Add20Regular/>} onClick={() => setEdit('new')}>Benutzer anlegen</Button></div>
+            <Table size="small">
+                <TableHeader><TableRow>
+                    <TableHeaderCell>Konto</TableHeaderCell>
+                    <TableHeaderCell>Name</TableHeaderCell>
+                    <TableHeaderCell>Gruppen</TableHeaderCell>
+                    <TableHeaderCell>Anmeldung</TableHeaderCell>
+                    <TableHeaderCell style={{width: 130}}/>
+                </TableRow></TableHeader>
+                <TableBody>
+                    {users.map(u => (
+                        <TableRow key={u.id}>
+                            <TableCell><b>{u.account}</b>{me?.account.toLowerCase() === u.account.toLowerCase() && <Caption1> (du)</Caption1>}</TableCell>
+                            <TableCell>{u.display}</TableCell>
+                            <TableCell>
+                                <div style={{display: 'flex', gap: 4, flexWrap: 'wrap'}}>
+                                    {groupsOf(u).map(g => <Badge key={g.id} appearance="tint" color={g.admin ? 'important' : 'brand'}>{g.name}</Badge>)}
+                                </div>
+                            </TableCell>
+                            <TableCell>
+                                {u.source === 'ad' ? 'AD (automatisch angelegt)' : pwMode ? (u.hasPassword ? 'Passwort gesetzt' :
+                                    <span style={red}>Noch kein Passwort</span>) : u.source === 'lokal' ? 'lokal' : u.source}
+                            </TableCell>
+                            <TableCell>
+                                <Actions>
+                                    <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title="Bearbeiten" onClick={() => setEdit(u)}/>
+                                    {pwMode && <Button size="small" appearance="subtle" icon={<Key20Regular/>} title="Passwort setzen" onClick={() => setPw(u)}/>}
+                                    <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Löschen" onClick={() => setDel(u)}/>
+                                </Actions>
+                            </TableCell>
+                        </TableRow>
+                    ))}
+                </TableBody>
+            </Table>
+            {users.length === 0 && <Caption1>Noch keine Benutzer.</Caption1>}
+            <UserDialog user={edit} groups={groups} pwMode={pwMode} run={p.run} onClose={() => setEdit(null)}/>
+            <PasswordDialog user={pw} run={p.run} onClose={() => setPw(null)}/>
+            <ConfirmDialog open={!!del} title="Benutzer löschen?" confirmLabel="Endgültig löschen" danger
+                           onConfirm={async () => {
+                               if (del) await p.run('Benutzer nicht gelöscht', () => call('DELETE', `users/${del.id}`), `Benutzer „${del.account}“ gelöscht`)
+                           }} onClose={() => setDel(null)}>
+                „{del?.account}“ wird gelöscht und aus allen Gruppen genommen; seine Anmeldungen enden sofort.
+                {del && me?.account.toLowerCase() === del.account.toLowerCase() && <><br/><b style={red}>Das bist du selbst – danach kannst du nicht weiter verwalten.</b></>}
+            </ConfirmDialog>
+        </Section>
+    )
+}
+
+function UserDialog(p: { user: CUser | 'new' | null; groups: CGroup[]; pwMode: boolean; run: Run; onClose: () => void }) {
+    const isNew = p.user === 'new'
+    const [account, setAccount] = useState('')
+    const [display, setDisplay] = useState('')
+    const [password, setPassword] = useState('')
+    const [member, setMember] = useState<Set<number>>(new Set())
+    useEffect(() => {
+        if (!p.user) return
+        const u = p.user === 'new' ? null : p.user
+        setAccount(u?.account ?? '')
+        setDisplay(u?.display ?? '')
+        setPassword(p.user === 'new' && p.pwMode ? randomPassword() : '')
+        setMember(new Set(u ? p.groups.filter(g => g.members.includes(u.id)).map(g => g.id) : []))
+    }, [p.user, p.groups, p.pwMode])
+    const bad = /[\\@\s]/.test(account.trim())
+    const save = () => p.run(isNew ? 'Benutzer nicht angelegt' : 'Benutzer nicht gespeichert', async () => {
+        const body = {account: account.trim(), display: display.trim()}
+        const u = isNew
+            ? await call<CUser>('POST', 'users', body)
+            : await call<CUser>('PUT', `users/${(p.user as CUser).id}`, body)
+        await syncMemberships(p.groups, u.id, member)
+        if (isNew && password) await call('PUT', `users/${u.id}/password`, {password})
+    }, isNew ? `Benutzer „${account.trim()}“ angelegt` : 'Benutzer gespeichert')
+    return (
+        <FormDialog open={!!p.user} title={isNew ? 'Benutzer anlegen' : 'Benutzer bearbeiten'} confirm={isNew ? 'Anlegen' : 'Speichern'}
+                    disabled={!account.trim() || bad || (isNew && p.pwMode && password.length > 0 && password.length < 10)}
+                    onConfirm={save} onClose={p.onClose}>
+            <Field label="Konto" required hint="Ohne Domäne, z. B. mustermann oder T0-mustermann. Umbenennen beendet laufende Anmeldungen."
+                   validationState={bad ? 'error' : 'none'} validationMessage={bad ? 'Ohne Domäne, Leerzeichen, \\ und @' : undefined}>
+                <Input value={account} onChange={(_, x) => setAccount(x.value)} autoFocus/>
+            </Field>
+            <Field label="Anzeigename">
+                <Input value={display} onChange={(_, x) => setDisplay(x.value)} placeholder="z. B. Max Mustermann"/>
+            </Field>
+            {isNew && p.pwMode && <PasswordField label="Startpasswort" value={password} onChange={setPassword}
+                                                 hint="Leer lassen, um es später zu setzen. Mindestens 10 Zeichen; persönlich weitergeben."/>}
+            <Field label="Gruppen"><GroupChecks groups={p.groups} value={member} onChange={setMember}/></Field>
+        </FormDialog>
+    )
+}
+
+function PasswordDialog(p: { user: CUser | null; run: Run; onClose: () => void }) {
+    const [password, setPassword] = useState('')
+    useEffect(() => {
+        if (p.user) setPassword(randomPassword())
+    }, [p.user])
+    return (
+        <FormDialog open={!!p.user} title={`Passwort für „${p.user?.account ?? ''}“ setzen`} confirm="Passwort setzen"
+                    disabled={password.length < 10}
+                    onConfirm={() => p.run('Passwort nicht gesetzt', () => call('PUT', `users/${p.user?.id}/password`, {password}), 'Passwort gesetzt')}
+                    onClose={p.onClose}>
+            <Text>Das neue Passwort gilt sofort; laufende Anmeldungen dieses Kontos enden.</Text>
+            <PasswordField label="Neues Passwort" value={password} onChange={setPassword} required/>
+        </FormDialog>
+    )
+}
+
+// ── Gruppen ───────────────────────────────────────────────
+
+function GroupsTab(p: { d: Data; run: Run }) {
+    const {users, groups, grants, settings} = p.d
+    const [edit, setEdit] = useState<CGroup | 'new' | null>(null)
+    const [del, setDel] = useState<CGroup | null>(null)
+    const name = (id: number) => users.find(u => u.id === id)?.account ?? `#${id}`
+    return (
+        <Section title="Gruppen"
+                 description="Gruppen bekommen Freigaben an Ordnern und Servern. Mitglieder trägst du hier ein oder verknüpfst eine AD-Gruppe – dann zählen alle ihre Mitglieder automatisch dazu.">
+            <div><Button appearance="primary" icon={<Add20Regular/>} onClick={() => setEdit('new')}>Gruppe anlegen</Button></div>
+            <Table size="small">
+                <TableHeader><TableRow>
+                    <TableHeaderCell>Gruppe</TableHeaderCell>
+                    <TableHeaderCell>Mitglieder</TableHeaderCell>
+                    <TableHeaderCell>AD-Gruppe</TableHeaderCell>
+                    <TableHeaderCell>Freigaben</TableHeaderCell>
+                    <TableHeaderCell style={{width: 90}}/>
+                </TableRow></TableHeader>
+                <TableBody>
+                    {groups.map(g => (
+                        <TableRow key={g.id}>
+                            <TableCell>
+                                <b>{g.name}</b>
+                                {g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Verwalter</Badge>}
+                            </TableCell>
+                            <TableCell>{g.members.length ? g.members.map(name).join(', ') : <Caption1>keine eingetragen</Caption1>}</TableCell>
+                            <TableCell style={{wordBreak: 'break-all'}}>{g.adGroup || <Caption1>–</Caption1>}</TableCell>
+                            <TableCell>{grants.filter(x => x.groupId === g.id).length}</TableCell>
+                            <TableCell>
+                                <Actions>
+                                    <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title="Bearbeiten" onClick={() => setEdit(g)}/>
+                                    <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Löschen" onClick={() => setDel(g)}/>
+                                </Actions>
+                            </TableCell>
+                        </TableRow>
+                    ))}
+                </TableBody>
+            </Table>
+            {groups.length === 0 && <Caption1>Noch keine Gruppen.</Caption1>}
+            <GroupDialog group={edit} users={users} ldap={settings?.auth === 'ldap'} baseDn={settings?.ldapBaseDn ?? ''}
+                         run={p.run} onClose={() => setEdit(null)}/>
+            <ConfirmDialog open={!!del} title="Gruppe löschen?" confirmLabel="Endgültig löschen" danger
+                           onConfirm={async () => {
+                               if (del) await p.run('Gruppe nicht gelöscht', () => call('DELETE', `groups/${del.id}`), `Gruppe „${del.name}“ gelöscht`)
+                           }} onClose={() => setDel(null)}>
+                „{del?.name}“ wird gelöscht – mit allen {del ? grants.filter(x => x.groupId === del.id).length : 0} Freigaben der Gruppe.
+                Die Benutzer bleiben erhalten. Mitglieder verlieren sofort, was sie nur über diese Gruppe sehen durften.
+                {del?.admin && <><br/><b style={red}>Das ist eine Verwaltergruppe. Gibt es keine andere, kann danach niemand mehr in Raxoon verwalten.</b></>}
+            </ConfirmDialog>
+        </Section>
+    )
+}
+
+function GroupDialog(p: { group: CGroup | 'new' | null; users: CUser[]; ldap: boolean; baseDn: string; run: Run; onClose: () => void }) {
+    const isNew = p.group === 'new'
+    const [name, setName] = useState('')
+    const [admin, setAdmin] = useState(false)
+    const [ad, setAd] = useState('')
+    const [members, setMembers] = useState<Set<number>>(new Set())
+    useEffect(() => {
+        if (!p.group) return
+        const g = p.group === 'new' ? null : p.group
+        setName(g?.name ?? '')
+        setAdmin(g?.admin ?? false)
+        setAd(g?.adGroup ?? '')
+        setMembers(new Set(g?.members ?? []))
+    }, [p.group])
+    const adBad = ad.trim() !== '' && !/^cn=.+,.*dc=/i.test(ad.trim())
+    const save = () => p.run(isNew ? 'Gruppe nicht angelegt' : 'Gruppe nicht gespeichert', async () => {
+        const body = {name: name.trim(), admin, adGroup: ad.trim()}
+        const g = isNew ? await call<CGroup>('POST', 'groups', body) : await call<CGroup>('PUT', `groups/${(p.group as CGroup).id}`, body)
+        const had = isNew ? [] : (p.group as CGroup).members
+        for (const u of members) if (!had.includes(u)) await call('POST', `groups/${g.id}/members`, {userId: u})
+        for (const u of had) if (!members.has(u)) await call('DELETE', `groups/${g.id}/members/${u}`)
+    }, isNew ? `Gruppe „${name.trim()}“ angelegt` : 'Gruppe gespeichert')
+    return (
+        <FormDialog open={!!p.group} title={isNew ? 'Gruppe anlegen' : 'Gruppe bearbeiten'} confirm={isNew ? 'Anlegen' : 'Speichern'}
+                    disabled={!name.trim() || adBad} onConfirm={save} onClose={p.onClose}>
+            <Field label="Name" required><Input value={name} onChange={(_, x) => setName(x.value)} autoFocus placeholder="z. B. Alle Kollegen"/></Field>
+            <Switch checked={admin} onChange={(_, x) => setAdmin(x.checked)}
+                    label="Verwaltergruppe: Mitglieder dürfen die Zentrale verwalten (Benutzer, Gruppen, Freigaben)"/>
+            <Field label="Verknüpfte AD-Gruppe (vollständiger DN)"
+                   validationState={adBad ? 'error' : 'none'}
+                   validationMessage={adBad ? 'Bitte den vollständigen DN eintragen, z. B. CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local' : undefined}
+                   hint={<>
+                       {!p.ldap && 'Wirkt nur, wenn die Zentrale mit AD-Anmeldung läuft. '}
+                       So findest du den DN: In PowerShell <code>Get-ADGroup "Gruppenname" | Select DistinguishedName</code> –
+                       oder in „Active Directory-Benutzer und -Computer“: Ansicht → Erweiterte Features, Gruppe öffnen →
+                       Attribut-Editor → distinguishedName.{p.baseDn && <> Die Zentrale sucht unter {p.baseDn}.</>}
+                   </>}>
+                <Input value={ad} onChange={(_, x) => setAd(x.value)} placeholder="CN=Raxoon-Nutzer,OU=Gruppen,DC=firma,DC=local"/>
+            </Field>
+            <Field label="Mitglieder (zusätzlich zur AD-Gruppe)">
+                {p.users.length === 0 ? <Caption1>Es gibt noch keine Benutzer.</Caption1> : (
+                    <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
+                        {p.users.map(u => (
+                            <Checkbox key={u.id} checked={members.has(u.id)} label={u.display ? `${u.account} (${u.display})` : u.account}
+                                      onChange={(_, x) => setMembers(m => {
+                                          const n = new Set(m)
+                                          if (x.checked) n.add(u.id)
+                                          else n.delete(u.id)
+                                          return n
+                                      })}/>
+                        ))}
+                    </div>
+                )}
+            </Field>
+        </FormDialog>
+    )
+}
+
+// ── Freigaben ─────────────────────────────────────────────
+
+function GrantsTab(p: { d: Data; run: Run; reload: () => void }) {
+    const {grants, groups, targets} = p.d
+    const [target, setTarget] = useState<GrantTarget | null>(null)
+    const [query, setQuery] = useState('')
+    const [del, setDel] = useState<CGrant | null>(null)
+    const options = useMemo(() => {
+        const o: { key: string; label: string; target: GrantTarget }[] = [{key: 'f:', label: 'Alle Ordner (ganze Zentrale)', target: {kind: 'folder', path: ''}}]
+        for (const f of [...targets.folders].sort((a, b) => a.path.localeCompare(b.path))) {
+            o.push({key: 'f:' + f.path, label: `📁 ${f.path}`, target: {kind: 'folder', path: f.path}})
+        }
+        for (const h of [...targets.hosts].sort((a, b) => (a.name || a.ip).localeCompare(b.name || b.ip))) {
+            o.push({key: 'h:' + h.id, label: `🖥 ${h.name || h.ip}${h.folder ? ` (${h.folder})` : ''}`, target: {kind: 'host', ids: [h.id]}})
+        }
+        return o
+    }, [targets])
+    const shown = options.filter(o => o.label.toLowerCase().includes(query.toLowerCase())).slice(0, 300)
+    const groupName = (id: number) => groups.find(g => g.id === id)?.name ?? `Gruppe ${id}`
+    const where = (g: CGrant) => g.hostId !== undefined ? targetLabel({kind: 'host', ids: [g.hostId]}, targets) : targetLabel({kind: 'folder', path: g.folder ?? ''}, targets)
+    const hostsBelow = (g: CGrant) => g.folder !== undefined ? targets.hosts.filter(h => folderCovers(g.folder as string, h.folder)).length : 1
+    return (<>
+        <Section title="Freigabe vergeben"
+                 description="Ordner oder Server wählen und einer Gruppe „Verbinden“ oder „Verwalten“ geben. Schneller geht es mit Rechtsklick auf Ordner oder Server in der Hostliste → „Freigaben…“.">
+            <Field label="Ordner oder Server">
+                <Combobox placeholder="Suchen …" value={query} freeform
+                          onChange={e => setQuery(e.target.value)}
+                          onOptionSelect={(_, x) => {
+                              const o = options.find(y => y.key === x.optionValue)
+                              if (o) {
+                                  setTarget(o.target)
+                                  setQuery(o.label)
+                              }
+                          }}>
+                    {shown.map(o => <Option key={o.key} value={o.key} text={o.label}>{o.label}</Option>)}
+                </Combobox>
+            </Field>
+            {target && <GrantEditor key={JSON.stringify(target)} target={target} onChanged={p.reload}/>}
+        </Section>
+        <Section title="Alle Freigaben">
+            <Table size="small">
+                <TableHeader><TableRow>
+                    <TableHeaderCell>Gruppe</TableHeaderCell>
+                    <TableHeaderCell>Ordner / Server</TableHeaderCell>
+                    <TableHeaderCell>Recht</TableHeaderCell>
+                    <TableHeaderCell>Server</TableHeaderCell>
+                    <TableHeaderCell style={{width: 50}}/>
+                </TableRow></TableHeader>
+                <TableBody>
+                    {[...grants].sort((a, b) => groupName(a.groupId).localeCompare(groupName(b.groupId))).map(g => (
+                        <TableRow key={g.id}>
+                            <TableCell>{groupName(g.groupId)}</TableCell>
+                            <TableCell>{where(g)}</TableCell>
+                            <TableCell>{PERM_LABEL[g.perm]}</TableCell>
+                            <TableCell>{hostsBelow(g)}</TableCell>
+                            <TableCell><Actions>
+                                <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Freigabe entfernen" onClick={() => setDel(g)}/>
+                            </Actions></TableCell>
+                        </TableRow>
+                    ))}
+                </TableBody>
+            </Table>
+            {grants.length === 0 && <Caption1>Noch keine Freigaben – ohne Freigabe sehen Kollegen keine Server.</Caption1>}
+        </Section>
+        <ConfirmDialog open={!!del} title="Freigabe entfernen?" confirmLabel="Entfernen" danger
+                       onConfirm={async () => {
+                           if (del) await p.run('Freigabe nicht entfernt', () => call('DELETE', `grants/${del.id}`), 'Freigabe entfernt')
+                       }} onClose={() => setDel(null)}>
+            „{del ? groupName(del.groupId) : ''}“ verliert „{del ? PERM_LABEL[del.perm] : ''}“ an {del ? where(del) : ''}.
+        </ConfirmDialog>
+    </>)
+}
+
+// ── Geräte ────────────────────────────────────────────────
+
+function DevicesTab(p: { run: Run }) {
+    const [devices, setDevices] = useState<CDevice[] | null>(null)
+    const [error, setError] = useState('')
+    const [del, setDel] = useState<CDevice | null>(null)
+    const load = useCallback(() => {
+        call<CDevice[]>('GET', 'devices').then(x => setDevices(x ?? [])).catch(e => setError(errMsg(e)))
+    }, [])
+    useEffect(load, [load])
+    const act = async (what: string, f: () => Promise<unknown>, ok: string) => {
+        await p.run(what, f, ok)
+        load()
+    }
+    return (
+        <Section title="Geräte"
+                 description="Nur bei Anmeldung über den Geräteschlüssel (Testbetrieb): Ein neuer PC meldet sich mit seinem Schlüssel und wartet auf Freigabe. Vergleiche den Fingerabdruck mit dem, den der Kollege in Raxoon sieht.">
+            {error && <Text style={red}>{error}</Text>}
+            {!devices && !error && <Spinner size="tiny"/>}
+            {devices && (
+                <Table size="small">
+                    <TableHeader><TableRow>
+                        <TableHeaderCell>Konto</TableHeaderCell>
+                        <TableHeaderCell>Computer</TableHeaderCell>
+                        <TableHeaderCell>Fingerabdruck</TableHeaderCell>
+                        <TableHeaderCell>Zuletzt</TableHeaderCell>
+                        <TableHeaderCell>Status</TableHeaderCell>
+                        <TableHeaderCell style={{width: 140}}/>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                        {devices.map(x => (
+                            <TableRow key={x.id}>
+                                <TableCell>{x.account}</TableCell>
+                                <TableCell>{x.computer}</TableCell>
+                                <TableCell><code>{x.fingerprint}</code></TableCell>
+                                <TableCell>{formatDate(x.lastSeen)}</TableCell>
+                                <TableCell>{x.approved ? 'freigegeben' : <span style={red}>wartet</span>}</TableCell>
+                                <TableCell><Actions>
+                                    {!x.approved && <Button size="small" icon={<Checkmark20Regular/>}
+                                                            onClick={() => act('Gerät nicht freigegeben', () => call('POST', `devices/${x.id}/approve`), 'Gerät freigegeben')}>Freigeben</Button>}
+                                    <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Entfernen" onClick={() => setDel(x)}/>
+                                </Actions></TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            )}
+            {devices?.length === 0 && <Caption1>Keine Geräte.</Caption1>}
+            <ConfirmDialog open={!!del} title="Gerät entfernen?" confirmLabel="Entfernen" danger
+                           onConfirm={async () => {
+                               if (del) await act('Gerät nicht entfernt', () => call('DELETE', `devices/${del.id}`), 'Gerät entfernt')
+                           }} onClose={() => setDel(null)}>
+                Der PC „{del?.computer}“ von {del?.account} muss danach neu freigegeben werden.
+            </ConfirmDialog>
+        </Section>
+    )
+}
+
+// ── Tier-Konten & Export ──────────────────────────────────
+
+function SettingsTab(p: { d: Data }) {
+    const notify = useNotify()
+    const s = p.d.settings
+    const [key, setKey] = useState<{ publicKey: string; fingerprint: string } | null>(null)
+    const [kind, setKind] = useState<'tier' | 'group'>('tier')
+    const [tier, setTier] = useState(0)
+    const [group, setGroup] = useState('')
+    const [days, setDays] = useState('30')
+    const [busy, setBusy] = useState(false)
+    useEffect(() => {
+        call<{ publicKey: string; fingerprint: string }>('GET', 'export/key').then(setKey).catch(() => setKey(null))
+    }, [])
+    const exportFile = async () => {
+        setBusy(true)
+        try {
+            const path = await App.CentralExport(kind === 'tier' ? tier : -1, kind === 'group' ? group : '', Number(days) || 0)
+            if (path) notify('success', 'Exportdatei gespeichert', path)
+        } catch (e) {
+            notify('error', 'Export fehlgeschlagen', errMsg(e))
+        } finally {
+            setBusy(false)
+        }
+    }
+    const daysBad = !/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 365
+    return (<>
+        <Section title="Anmeldung und Tier-Konten"
+                 description="So ordnet die Zentrale Konten den Tiers zu. Geändert wird das in der Konfigurationsdatei der Zentrale (RAXOON_CONFIG_FILE) und mit einem Neustart des Containers.">
+            {s && <>
+                <Text>Anmeldung: <b>{AUTH_LABEL[s.auth] ?? s.auth}</b>{s.trustTest && <Badge color="danger" style={{marginLeft: 8}}>Testmodus</Badge>}</Text>
+                <Table size="small" style={{maxWidth: 640}}>
+                    <TableHeader><TableRow>
+                        <TableHeaderCell>Tier</TableHeaderCell>
+                        <TableHeaderCell>Kontomuster</TableHeaderCell>
+                        <TableHeaderCell>Mit diesem Konto angemeldet sieht man</TableHeaderCell>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                        {[...s.tiers].sort((a, b) => a.tier - b.tier).map(t => (
+                            <TableRow key={t.tier}>
+                                <TableCell>Tier {t.tier}</TableCell>
+                                <TableCell><code>{t.pattern.replace('{name}', 'Nachname')}</code></TableCell>
+                                <TableCell>{t.sees?.length ? t.sees.map(x => `Tier ${x}`).join(', ') : 'nichts (nur Verbindungskonto)'}</TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+                <Caption1>
+                    Server ohne Tier-Tag zählen als Tier {s.defaultTier}.
+                    {s.domain && ` Erwartete Windows-Domäne: ${s.domain}.`}
+                    {s.connectDomain && ` Verbindungskonten in der Domäne ${s.connectDomain}.`}
+                </Caption1>
+            </>}
+        </Section>
+        <Section title="Exportdatei für Tier 0"
+                 description="Für PCs ohne Zugang zur Zentrale (z. B. Sprung-Host im Tier 0): unterschriebene Serverliste ohne Notizen und Zugangsdaten, dort nur lesbar.">
+            <RadioGroup layout="horizontal" value={kind} onChange={(_, x) => setKind(x.value as 'tier' | 'group')}>
+                <Radio value="tier" label="Alle Server eines Tiers"/>
+                <Radio value="group" label="Freigaben einer Gruppe"/>
+            </RadioGroup>
+            <div style={{display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap'}}>
+                {kind === 'tier'
+                    ? <Field label="Tier"><Dropdown value={`Tier ${tier}`} selectedOptions={[String(tier)]}
+                                                    onOptionSelect={(_, x) => setTier(Number(x.optionValue))}>
+                        {[0, 1, 2, 3].map(t => <Option key={t} value={String(t)}>{`Tier ${t}`}</Option>)}
+                    </Dropdown></Field>
+                    : <Field label="Gruppe"><Dropdown placeholder="Gruppe wählen" value={group} selectedOptions={group ? [group] : []}
+                                                      onOptionSelect={(_, x) => setGroup(x.optionValue ?? '')}>
+                        {p.d.groups.map(g => <Option key={g.id} value={g.name}>{g.name}</Option>)}
+                    </Dropdown></Field>}
+                <Field label="Gültig (Tage)" validationState={daysBad ? 'error' : 'none'}>
+                    <Input value={days} onChange={(_, x) => setDays(x.value)} style={{width: 90}}/>
+                </Field>
+                <Button appearance="primary" icon={busy ? <Spinner size="tiny"/> : <ArrowDownload20Regular/>}
+                        disabled={busy || daysBad || (kind === 'group' && !group)} onClick={exportFile}>Exportdatei speichern …</Button>
+            </div>
+            {key && <Caption1>
+                Am Ziel-PC unter Einstellungen → Speicherort „Exportdatei“ diesen öffentlichen Schlüssel eintragen:
+                <br/><code style={{userSelect: 'all', wordBreak: 'break-all'}}>{key.publicKey}</code>
+                <br/>Fingerabdruck: <code>{key.fingerprint}</code>
+            </Caption1>}
+        </Section>
+    </>)
+}
+
+// ── Protokoll ─────────────────────────────────────────────
+
+function AuditTab() {
+    const [rows, setRows] = useState<CAudit[] | null>(null)
+    const [error, setError] = useState('')
+    useEffect(() => {
+        call<CAudit[]>('GET', 'audit').then(x => setRows(x ?? [])).catch(e => setError(errMsg(e)))
+    }, [])
+    return (
+        <Section title="Protokoll" description="Die letzten 200 Änderungen und Anmeldungen an der Zentrale.">
+            {error && <Text style={red}>{error}</Text>}
+            {!rows && !error && <Spinner size="tiny"/>}
+            {rows && (
+                <Table size="small">
+                    <TableHeader><TableRow>
+                        <TableHeaderCell style={{width: 150}}>Zeit</TableHeaderCell>
+                        <TableHeaderCell style={{width: 160}}>Wer</TableHeaderCell>
+                        <TableHeaderCell style={{width: 170}}>Was</TableHeaderCell>
+                        <TableHeaderCell>Details</TableHeaderCell>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                        {rows.map((r, i) => (
+                            <TableRow key={i}>
+                                <TableCell>{formatDate(r.ts)}</TableCell>
+                                <TableCell>{r.actor}</TableCell>
+                                <TableCell>{r.action}</TableCell>
+                                <TableCell style={{wordBreak: 'break-all'}}>{r.detail}</TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            )}
+        </Section>
+    )
+}

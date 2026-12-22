@@ -19,6 +19,8 @@ import {
     History24Regular,
     LockClosed24Regular,
     Navigation20Regular,
+    PeopleSettings24Filled,
+    PeopleSettings24Regular,
     Server24Filled,
     Server24Regular,
     Settings24Filled,
@@ -36,13 +38,16 @@ import HostsPage from './pages/HostsPage'
 import SyncPage from './pages/SyncPage'
 import HistoryPage from './pages/HistoryPage'
 import SettingsPage from './pages/SettingsPage'
+import AdminPage from './pages/AdminPage'
+import {useCentralAdmin} from './lib/central'
 
 const HostsIcon = bundleIcon(Server24Filled, Server24Regular)
 const SyncIcon = bundleIcon(ArrowSync24Filled, ArrowSync24Regular)
 const HistoryIcon = bundleIcon(History24Filled, History24Regular)
 const SettingsIcon = bundleIcon(Settings24Filled, Settings24Regular)
+const AdminIcon = bundleIcon(PeopleSettings24Filled, PeopleSettings24Regular)
 
-type Page = 'hosts' | 'sync' | 'history' | 'settings'
+type Page = 'hosts' | 'sync' | 'history' | 'settings' | 'admin'
 
 const useStyles = makeStyles({
     shell: {
@@ -120,6 +125,11 @@ export default function App() {
     }, [compact])
     const systemDark = useSystemDark()
     const dark = themeSetting === 'dark' || (themeSetting === 'system' && systemDark)
+    // „Zentrale verwalten“ only for Verwalter (the Zentrale checks every call itself).
+    const isAdmin = useCentralAdmin(settings?.hostSource === 'central' && !!settings?.centralPin && !lock?.locked, `${settingsRev}|${page}`)
+    useEffect(() => {
+        if (page === 'admin' && !isAdmin) setPage('hosts')
+    }, [page, isAdmin])
 
     const reloadSettings = useCallback(() => {
         Api.GetSettings().then(s => {
@@ -171,6 +181,7 @@ export default function App() {
                             <Tab value="hosts" icon={<HostsIcon/>} title="Hosts">{!compact && 'Hosts'}</Tab>
                             <Tab value="sync" icon={<SyncIcon/>} title="Sync">{!compact && 'Sync'}</Tab>
                             <Tab value="history" icon={<HistoryIcon/>} title="Verlauf">{!compact && 'Verlauf'}</Tab>
+                            {isAdmin && <Tab value="admin" icon={<AdminIcon/>} title="Zentrale verwalten">{!compact && 'Zentrale verwalten'}</Tab>}
                         </TabList>
                         {settings?.appLock && (
                             <Button appearance="subtle" icon={<LockClosed24Regular/>} title="Jetzt sperren"
@@ -197,6 +208,7 @@ export default function App() {
                                     {page === 'sync' && <SyncPage/>}
                                     {page === 'history' && <HistoryPage/>}
                                     {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
+                                    {page === 'admin' && <AdminPage/>}
                                 </ErrorBoundary>
                             </div>
                         )}

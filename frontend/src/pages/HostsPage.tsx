@@ -84,6 +84,8 @@ import {useNotify} from '../components/notify'
 import {CentralLoginBar} from '../components/CentralLoginBar'
 import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
+import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
+import {CENTRAL_CHANGED, CENTRAL_LOADED, useCentralAdmin} from '../lib/central'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
 
 /** The tree shows folders of both notations ("A\B", "A / B") under one path. */
@@ -241,6 +243,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     // Folders in the old notation ("A\B"): renamed only after asking once.
     const [oldFolders, setOldFolders] = useState<termix.FolderRename[]>([])
     const [sharing, setSharing] = useState<number[] | null>(null)
+    const [granting, setGranting] = useState<GrantTarget | null>(null)
     const [tiering, setTiering] = useState<number[] | null>(null)
     // View of this PC: tier ("" = all) and "only reachable from this PC" (stored in the settings).
     const [tier, setTierState] = useState(p.settings?.tier ?? '')
@@ -275,6 +278,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         load()
     }, [load, p.reloadToken])
+
+    // Zentrale: after signing in the navigation checks for „Zentrale verwalten“; changes made
+    // there (grants, groups) show up in the list right away.
+    useEffect(() => {
+        if (source.mode === 'central') window.dispatchEvent(new Event(CENTRAL_LOADED))
+    }, [source.mode])
+    useEffect(() => {
+        window.addEventListener(CENTRAL_CHANGED, load)
+        return () => window.removeEventListener(CENTRAL_CHANGED, load)
+    }, [load])
+    const centralAdmin = useCentralAdmin(source.mode === 'central', p.reloadToken)
 
     // Termix knows folders only by their stored name. A path that exists only in
     // the old notation ("A\B") is renamed folder by folder; if both notations
@@ -875,10 +889,15 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <ToolbarButton icon={<Layer20Regular/>} disabled={!selectedIds.length || manageOff(selectedIds)}
                                                onClick={() => setTiering(selectedIds)}/>
                             </Tooltip>
-                            <Tooltip content="An Termix-Rollen freigeben (z. B. für das Team)" relationship="label">
-                                <ToolbarButton icon={<PeopleTeam20Regular/>} disabled={!selectedIds.length || offline}
-                                               onClick={() => setSharing(selectedIds)}/>
-                            </Tooltip>
+                            {source.mode === 'central'
+                                ? centralAdmin && <Tooltip content="Freigaben an Gruppen der Zentrale" relationship="label">
+                                    <ToolbarButton icon={<PeopleTeam20Regular/>} disabled={!selectedIds.length}
+                                                   onClick={() => setGranting({kind: 'host', ids: selectedIds})}/>
+                                </Tooltip>
+                                : <Tooltip content="An Termix-Rollen freigeben (z. B. für das Team)" relationship="label">
+                                    <ToolbarButton icon={<PeopleTeam20Regular/>} disabled={!selectedIds.length || offline}
+                                                   onClick={() => setSharing(selectedIds)}/>
+                                </Tooltip>}
                             <Tooltip content="Exportieren (Auswahl oder alle sichtbaren)" relationship="label">
                                 <ToolbarButton icon={<ArrowExportUp20Regular/>} onClick={exportHosts}/>
                             </Tooltip>
@@ -993,7 +1012,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <MenuItem icon={<Edit20Regular/>} disabled={!menuHost || manageOff(hostMenu?.ids ?? [])} onClick={() => setEditing(menuHost)}>Bearbeiten…</MenuItem>
                         <MenuItem icon={<FolderArrowRight20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setMoving(hostMenu?.ids ?? [])}>Verschieben…</MenuItem>
                         <MenuItem icon={<Layer20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setTiering(hostMenu?.ids ?? [])}>Tier zuweisen…</MenuItem>
-                        <MenuItem icon={<PeopleTeam20Regular/>} disabled={offline} onClick={() => setSharing(hostMenu?.ids ?? [])}>Freigeben…</MenuItem>
+                        {source.mode === 'central'
+                            ? centralAdmin && <MenuItem icon={<PeopleTeam20Regular/>} onClick={() => setGranting({kind: 'host', ids: hostMenu?.ids ?? []})}>Freigaben…</MenuItem>
+                            : <MenuItem icon={<PeopleTeam20Regular/>} disabled={offline} onClick={() => setSharing(hostMenu?.ids ?? [])}>Freigeben…</MenuItem>}
                         <MenuDivider/>
                         <MenuItem icon={<Delete20Regular/>} disabled={manageOff(hostMenu?.ids ?? [])} onClick={() => setDeleting(hostMenu?.ids ?? [])}>Löschen…</MenuItem>
                     </MenuList>
@@ -1018,6 +1039,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <MenuItem icon={<FolderProhibited20Regular/>} disabled={readOnly} onClick={() => setDissolving(folderMenu?.path ?? null)}>
                             Ordner auflösen…
                         </MenuItem>
+                        {source.mode === 'central' && centralAdmin && folderMenu?.path && <>
+                            <MenuDivider/>
+                            <MenuItem icon={<PeopleTeam20Regular/>} onClick={() => setGranting({kind: 'folder', path: folderMenu.path})}>Freigaben…</MenuItem>
+                        </>}
                     </MenuList>
                 </MenuPopover>
             </Menu>
@@ -1048,6 +1073,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                          onDone={(done, failed, firstError) => failed
                              ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
                              : notify('success', `${done} Host(s) freigegeben`)}/>
+
+            <CentralGrantsDialog target={granting} onClose={() => setGranting(null)}/>
 
             <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>

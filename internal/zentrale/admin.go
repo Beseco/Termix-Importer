@@ -40,6 +40,60 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("POST "+v+"devices/{id}/approve", s.adminOnly(s.approveDevice))
 	mux.HandleFunc("DELETE "+v+"devices/{id}", s.adminOnly(s.deleteByID("devices", "gerät-löschen")))
 	mux.HandleFunc("GET "+v+"audit", s.adminOnly(s.listAudit))
+	mux.HandleFunc("GET "+v+"admin/targets", s.adminOnly(s.adminTargets))
+	mux.HandleFunc("GET "+v+"admin/settings", s.adminOnly(s.adminSettings))
+}
+
+// adminTargets listet alle Ordner und Server (nur Name, Adresse, Ordner, Tier), damit Verwalter
+// Freigaben auch an Einträgen vergeben können, die sie selbst nicht sehen. Ein Verwalter kann sich
+// ohnehin jede Freigabe geben; Notizen, Benutzernamen und Zugangsdaten bleiben draußen.
+func (s *server) adminTargets(w http.ResponseWriter, r *http.Request, p *principal) {
+	folders, err := s.folders(r.Context(), "")
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	hosts, err := s.hostRows(r.Context(), "")
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	type target struct {
+		ID     int    `json:"id"`
+		Name   string `json:"name"`
+		IP     string `json:"ip"`
+		Folder string `json:"folder"`
+		Tier   int    `json:"tier"`
+	}
+	out := struct {
+		Folders []Folder `json:"folders"`
+		Hosts   []target `json:"hosts"`
+	}{Folders: []Folder{}, Hosts: []target{}}
+	out.Folders = append(out.Folders, folders...)
+	for _, h := range hosts {
+		if !isSyncStatus(h) {
+			out.Hosts = append(out.Hosts, target{h.ID, h.Name, h.IP, h.Folder, s.cfg.hostTier(h.Tags)})
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// adminSettings zeigt die Einstellungen der Zentrale, die in der Verwaltung gebraucht werden
+// (Anmeldeweg, Tier-Kontoschema). Geändert werden sie in der Konfigurationsdatei am Server.
+func (s *server) adminSettings(w http.ResponseWriter, r *http.Request, p *principal) {
+	tiers := s.cfg.Tiers
+	if tiers == nil {
+		tiers = []TierRule{}
+	}
+	out := map[string]any{
+		"auth": s.cfg.authMode(), "tiers": tiers, "defaultTier": s.cfg.DefaultTier,
+		"domain": s.cfg.Domain, "connectDomain": s.cfg.ConnectDomain, "trustTest": s.cfg.TrustTest,
+		"deviceLogin": s.cfg.DeviceLogin(), "ldapBaseDn": "",
+	}
+	if s.cfg.authMode() == AuthLDAP {
+		out["ldapBaseDn"] = s.cfg.LDAP.BaseDN
+	}
+	writeJSON(w, 200, out)
 }
 
 // table stammt nur aus der festen Liste oben.
@@ -264,7 +318,11 @@ func (s *server) addMember(w http.ResponseWriter, r *http.Request, p *principal)
 	var in struct {
 		UserID int `json:"userId"`
 	}
-	if !readJSON(w, r, &in) || in.UserID <= 0 {
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.UserID <= 0 {
+		fail(w, 400)
 		return
 	}
 	if _, err := s.db.ExecContext(r.Context(), `INSERT OR IGNORE INTO members(group_id,user_id) VALUES (?,?)`, gid, in.UserID); err != nil {

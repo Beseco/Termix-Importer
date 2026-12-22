@@ -1,0 +1,64 @@
+import {useEffect, useState} from 'react'
+import {App} from '../api'
+
+/** Administration of the Zentrale. The Zentrale checks the rights on every call. */
+
+export interface CUser { id: number; account: string; display: string; source: string; hasPassword: boolean }
+export interface CGroup { id: number; name: string; admin: boolean; adGroup: string; members: number[] }
+export interface CGrant { id: number; groupId: number; hostId?: number; folder?: string; perm: 'connect' | 'manage' }
+export interface CDevice { id: number; account: string; computer: string; approved: boolean; fingerprint: string; created: string; lastSeen: string }
+export interface CAudit { ts: string; actor: string; action: string; detail: string }
+export interface CTargets {
+    folders: { id: number; path: string }[]
+    hosts: { id: number; name: string; ip: string; folder: string; tier: number }[]
+}
+export interface CTierRule { tier: number; pattern: string; sees: number[] | null }
+export interface CSettings {
+    auth: string; tiers: CTierRule[]; defaultTier: number; domain: string; connectDomain: string
+    trustTest: boolean; deviceLogin: boolean; ldapBaseDn: string
+}
+export interface CMe { account: string; admin: boolean; groups: string[]; login: string; tier?: number | null; baseName?: string }
+
+export async function call<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+    const out = await App.CentralAdmin(method, path, body === undefined ? '' : JSON.stringify(body))
+    return (out ? JSON.parse(out) : null) as T
+}
+
+export const PERM_LABEL: Record<string, string> = {connect: 'Verbinden', manage: 'Verwalten'}
+export const AUTH_LABEL: Record<string, string> = {
+    passwort: 'Eigenes Passwort der Zentrale',
+    ldap: 'Windows-Konto im AD (LDAP)',
+    geraet: 'Geräteschlüssel (nur Testbetrieb)',
+}
+
+/** Something at the Zentrale changed (grants, groups …): the host list reloads. */
+export const CENTRAL_CHANGED = 'raxoon:central-changed'
+/** The host list was loaded live from the Zentrale (e.g. after signing in). */
+export const CENTRAL_LOADED = 'raxoon:central-loaded'
+
+export function centralChanged() {
+    window.dispatchEvent(new Event(CENTRAL_CHANGED))
+}
+
+/** Whether the signed-in user may administer the Zentrale (null = unknown/not connected). */
+export function useCentralAdmin(enabled: boolean, rev: unknown): boolean {
+    const [admin, setAdmin] = useState(false)
+    const [tick, setTick] = useState(0)
+    useEffect(() => {
+        const on = () => setTick(t => t + 1)
+        window.addEventListener(CENTRAL_LOADED, on)
+        return () => window.removeEventListener(CENTRAL_LOADED, on)
+    }, [])
+    useEffect(() => {
+        if (!enabled) {
+            setAdmin(false)
+            return
+        }
+        let live = true
+        call<CMe>('GET', 'me').then(m => live && setAdmin(!!m?.admin)).catch(() => live && setAdmin(false))
+        return () => {
+            live = false
+        }
+    }, [enabled, rev, tick])
+    return admin
+}
