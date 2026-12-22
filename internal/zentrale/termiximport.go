@@ -183,8 +183,25 @@ func appendUnique(l []string, s string) []string {
 
 // ImportResult ist das Ergebnis des Schreibens.
 type ImportResult struct {
-	Created, Known, Linked, Skipped, FoldersCreated int
-	Warnings                                        []string
+	Created        int      `json:"created"`
+	Known          int      `json:"known"`
+	Linked         int      `json:"linked"`
+	Skipped        int      `json:"skipped"`
+	FoldersCreated int      `json:"foldersCreated"`
+	GrantsCreated  int      `json:"grantsCreated"`
+	Warnings       []string `json:"warnings"`
+}
+
+// importUserError ist ein Fehler, den der Aufrufer verursacht hat (verständlicher Text, Antwort 400).
+type importUserError struct{ msg string }
+
+func (e *importUserError) Error() string { return e.msg }
+
+// ImportGrant ist eine Freigabe, die bei der Übernahme auf einen Ordner gelegt wird.
+type ImportGrant struct {
+	Folder  string `json:"folder"`
+	GroupID int    `json:"group_id"`
+	Right   string `json:"right"` // connect | manage
 }
 
 // ownHost macht aus einem Termix-Eintrag den Eintrag der Zentrale – nur die erlaubten Felder, ohne Geheimnisse.
@@ -203,7 +220,14 @@ func ownHost(h termix.Host) Host {
 
 // Apply schreibt die Vorschau in einem Zug (alles oder nichts). Bereits übernommene Server bleiben unangetastet.
 func (p ImportPlan) Apply(ctx context.Context, db *sql.DB, actor string) (ImportResult, error) {
-	var res ImportResult
+	return p.ApplyWithGrants(ctx, db, actor, nil)
+}
+
+// ApplyWithGrants wie Apply und legt in derselben Transaktion die Freigaben auf Ordner an.
+// Ordner müssen schon in der Zentrale vorhanden sein oder von dieser Übernahme angelegt werden,
+// Gruppen müssen existieren; sonst wird nichts geschrieben.
+func (p ImportPlan) ApplyWithGrants(ctx context.Context, db *sql.DB, actor string, grants []ImportGrant) (ImportResult, error) {
+	res := ImportResult{Warnings: []string{}}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return res, err
@@ -268,7 +292,35 @@ func (p ImportPlan) Apply(ctx context.Context, db *sql.DB, actor string) (Import
 			return res, err
 		}
 	}
-	detail := fmt.Sprintf("%d neu, %d schon da, %d verknüpft, %d übersprungen, %d Ordner", res.Created, res.Known, res.Linked, res.Skipped, res.FoldersCreated)
+	for _, g := range grants {
+		if g.Right != "connect" && g.Right != "manage" {
+			return res, &importUserError{fmt.Sprintf("Freigabe für Ordner %q: Das Recht muss „connect“ oder „manage“ sein.", g.Folder)}
+		}
+		if strings.TrimSpace(g.Folder) == "" {
+			return res, &importUserError{"Eine Freigabe hat keinen Ordner."}
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM groups WHERE id=?`, g.GroupID).Scan(&n); err != nil {
+			return res, err
+		}
+		if n == 0 {
+			return res, &importUserError{fmt.Sprintf("Die Gruppe Nr. %d gibt es in der Zentrale nicht.", g.GroupID)}
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM folders WHERE path=?`, g.Folder).Scan(&n); err != nil {
+			return res, err
+		}
+		if n == 0 {
+			return res, &importUserError{fmt.Sprintf("Der Ordner %q für die Freigabe gibt es nicht und wird auch nicht übernommen.", g.Folder)}
+		}
+		r, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO grants(group_id,host_id,folder,perm) VALUES (?,NULL,?,?)`, g.GroupID, g.Folder, g.Right)
+		if err != nil {
+			return res, err
+		}
+		if n, _ := r.RowsAffected(); n > 0 {
+			res.GrantsCreated++
+		}
+	}
+	detail := fmt.Sprintf("%d neu, %d schon da, %d verknüpft, %d übersprungen, %d Ordner, %d Freigaben", res.Created, res.Known, res.Linked, res.Skipped, res.FoldersCreated, res.GrantsCreated)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,detail) VALUES (?,?,?,?)`, time.Now().UTC().Format(time.RFC3339), actor, "termix-übernahme", detail); err != nil {
 		return res, err
 	}

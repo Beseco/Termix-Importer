@@ -42,6 +42,8 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("GET "+v+"audit", s.adminOnly(s.listAudit))
 	mux.HandleFunc("GET "+v+"admin/targets", s.adminOnly(s.adminTargets))
 	mux.HandleFunc("GET "+v+"admin/settings", s.adminOnly(s.adminSettings))
+	mux.HandleFunc("POST "+v+"admin/import/plan", s.adminOnly(s.importPlan))
+	mux.HandleFunc("POST "+v+"admin/import/apply", s.adminOnly(s.importApply))
 }
 
 // adminTargets listet alle Ordner und Server (nur Name, Adresse, Ordner, Tier), damit Verwalter
