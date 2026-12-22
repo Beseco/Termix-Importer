@@ -11,3 +11,13 @@ Voraussetzung: Anmeldung als Verwalter, ein Termix-Server mit einigen Servern in
 5. **Zweiter Lauf** (Vorschau → Übernehmen): „0 angelegt“, alle „schon vorhanden“, keine doppelten Server und Freigaben.
 6. **Fehler**: falscher API-Key → „Termix hat den API-Key abgelehnt“; falsche Adresse/Termix aus → „nicht erreichbar“; als Nicht-Verwalter fehlt das Register. Jeweils mit „Nochmal versuchen“.
 7. In Termix selbst ändert sich nichts; in der Zentrale stehen keine Passwörter oder Schlüssel (Anmeldung weiter über Anmeldeprofile).
+
+### Prüfschritt 2: Zentrale sichern und wiederherstellen (Todo #2311)
+
+Nur an einer getrennten Testzentrale mit Testdaten durchführen. Beim Wiederherstellen werden alle aktuellen Daten ersetzt.
+
+1. Als Verwalter „Zentrale verwalten → Sicherung“ öffnen. Hinweis zu Passwort-Hashes prüfen und mit „Sicherung speichern…“ eine Datei an einem geschützten Ort speichern.
+2. Eine Testgruppe und einen Testserver anlegen. „Aus Sicherung wiederherstellen…“ wählen, Datei öffnen und die Rückfrage verneinen. Gruppe und Server bleiben erhalten.
+3. Dieselbe Datei erneut wählen. Die Warnung zum Ersetzen aller Daten und zur automatischen Sicherung bestätigen. Nach der Erfolgsmeldung sind Testgruppe und Testserver ohne manuelles Neuladen verschwunden.
+4. Eine ungültige Testdatei mit der Endung .sqlite auswählen und bestätigen. Die Zentrale meldet einen Fehler, die Daten bleiben erhalten.
+5. Als Benutzer ohne Verwaltungsrechte anmelden. Die Sicherung ist nicht zugänglich.

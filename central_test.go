@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,12 +20,17 @@ import (
 // centralApp is an Explorer set to a real Zentrale (HTTPS, SQLite) with the Abnahmebeispiel.
 func centralApp(t *testing.T, windowsUser string) (*App, *httptest.Server) {
 	t.Helper()
+	return centralAppRole(t, windowsUser, false)
+}
+func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httptest.Server) {
+	t.Helper()
 	db, err := zentrale.Open(t.TempDir() + "/z.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	cfg := zentrale.DefaultConfig()
+	cfg.DataDir = t.TempDir()
 	cfg.TrustTest, cfg.AdminToken = true, "betreiber-test-token-1234"
 	srv := httptest.NewTLSServer(zentrale.New(db, cfg))
 	t.Cleanup(srv.Close)
@@ -45,7 +51,7 @@ func centralApp(t *testing.T, windowsUser string) (*App, *httptest.Server) {
 		post("hosts", `{"name":"`+h[0]+`","ip":"192.0.2.1","folder":"Firma","tags":["`+h[1]+`"]}`)
 	}
 	g := post("groups", `{"name":"Admins"}`)
-	vw := post("groups", `{"name":"Verwalter"}`)
+	vw := post("groups", `{"name":"Verwalter","admin":`+strconv.FormatBool(admin)+`}`)
 	post("grants", `{"groupId":`+strconv.Itoa(g)+`,"folder":"Firma","perm":"connect"}`)
 	post("grants", `{"groupId":`+strconv.Itoa(vw)+`,"folder":"Firma","perm":"manage"}`)
 	u := post("users", `{"account":"Nachname"}`)
@@ -205,5 +211,50 @@ func TestCentralChangePassword(t *testing.T) {
 	// Mit Geräteanmeldung (Testbetrieb) lehnt die Zentrale ab – die Meldung kommt beim Benutzer an.
 	if err := a.CentralChangePassword("alt-passwort-1", "neues-passwort-1"); err == nil || !strings.Contains(err.Error(), "Passwortmodus") {
 		t.Errorf("Zentrale-Ablehnung nicht durchgereicht: %v", err)
+	}
+}
+
+func TestCentralBackupRestore(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		a, srv := centralAppRole(t, "nachname", admin)
+		fp, _ := a.CentralProbe(srv.URL)
+		if err := a.TrustCentral(srv.URL, fp); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.LoadHosts(); err != nil {
+			t.Fatal(err)
+		}
+		path := t.TempDir() + "/stand.sqlite"
+		if err := os.WriteFile(path, []byte("alt"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := a.centralAdminClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = a.restoreBackup(c, path); err == nil {
+			t.Fatal("ungültige Datei akzeptiert")
+		}
+		err = a.saveBackup(path)
+		if !admin {
+			b, _ := os.ReadFile(path)
+			if err == nil || string(b) != "alt" {
+				t.Fatal("Sicherung ohne Berechtigung")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = a.CentralAdmin("POST", "groups", `{"name":"NachSicherung"}`); err != nil {
+			t.Fatal(err)
+		}
+		if err = a.restoreBackup(c, path); err != nil {
+			t.Fatal(err)
+		}
+		groups, err := a.CentralAdmin("GET", "groups", "")
+		if err != nil || strings.Contains(groups, "NachSicherung") || !strings.Contains(groups, "Verwalter") {
+			t.Fatalf("%v %s", err, groups)
+		}
 	}
 }

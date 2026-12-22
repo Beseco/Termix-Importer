@@ -202,7 +202,16 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		return err
 	}
 	var body io.Reader
-	if in != nil {
+	upload, restoring := in.(*restoreBody)
+	dst, downloading := out.(io.Writer)
+	if restoring || downloading {
+		client := *hc
+		client.Timeout = 15 * time.Minute
+		hc = &client
+	}
+	if restoring {
+		body = upload.reader()
+	} else if in != nil {
 		b, _ := json.Marshal(in)
 		body = bytes.NewReader(b)
 	}
@@ -210,7 +219,9 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	if err != nil {
 		return err
 	}
-	if in != nil {
+	if restoring {
+		req.Header.Set("Content-Type", upload.contentType)
+	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if token != "" {
@@ -224,8 +235,18 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		return fmt.Errorf("Zentrale nicht erreichbar: %v", err)
 	}
 	defer resp.Body.Close()
+	if downloading && resp.StatusCode == 200 {
+		if resp.Header.Get("Content-Type") != "application/vnd.sqlite3" || resp.ContentLength <= 0 {
+			return errors.New("Die Zentrale hat keine Sicherungsdatei geliefert")
+		}
+		_, err := io.CopyN(dst, resp.Body, resp.ContentLength)
+		if err != nil {
+			return fmt.Errorf("Sicherung konnte nicht vollständig gespeichert werden: %w", err)
+		}
+		return nil
+	}
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-	if resp.StatusCode >= 300 {
+	if resp.StatusCode >= 300 || downloading {
 		var e struct{ Error string }
 		_ = json.Unmarshal(data, &e)
 		msg := e.Error

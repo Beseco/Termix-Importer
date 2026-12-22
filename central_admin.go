@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/hoststore"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
@@ -38,9 +39,7 @@ func checkAdminCall(method, path string) error {
 }
 
 // centralAdminClient is the client of the live Zentrale (not the offline copy).
-func (a *App) centralAdminClient() (interface {
-	Call(ctx context.Context, method, path string, body []byte) ([]byte, error)
-}, error) {
+func (a *App) centralAdminClient() (*hoststore.Central, error) {
 	if a.locked() {
 		return nil, errLocked
 	}

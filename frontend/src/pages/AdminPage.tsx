@@ -18,7 +18,7 @@ import {
     AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CSettings, CTargets, CUser, PERM_LABEL,
 } from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'audit' | 'server'
+type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'backup' | 'audit' | 'server'
 
 interface Data {
     me: CMe | null
@@ -114,6 +114,7 @@ export default function AdminPage() {
                 <Tab value="import">Aus Termix übernehmen</Tab>
                 <Tab value="settings">Tier-Konten &amp; Export</Tab>
                 <Tab value="audit">Protokoll</Tab>
+                {d.me?.admin && <Tab value="backup">Sicherung</Tab>}
                 <Tab value="server">Server</Tab>
             </TabList>
             {error && (
@@ -127,6 +128,11 @@ export default function AdminPage() {
                 {tab === 'groups' && <GroupsTab d={d} run={run}/>}
                 {tab === 'grants' && <GrantsTab d={d} run={run} reload={load}/>}
                 {tab === 'devices' && <DevicesTab run={run}/>}
+                {tab === 'backup' && d.me.admin && <BackupTab reload={() => {
+                    setD(EMPTY)
+                    centralChanged()
+                    void load()
+                }}/>}
                 {tab === 'import' && <ImportTermixTab groups={d.groups} reload={load}/>}
                 {tab === 'settings' && <SettingsTab d={d}/>}
                 {tab === 'audit' && <AuditTab/>}
@@ -734,4 +740,34 @@ function AuditTab() {
             )}
         </Section>
     )
+}
+
+function BackupTab({reload}: {reload: () => void}) {
+    const notify = useNotify()
+    const [busy, setBusy] = useState(false)
+    async function transfer(restore: boolean) {
+        setBusy(true)
+        try {
+            const done = await (restore ? App.CentralRestore() : App.CentralBackup())
+            if (!done) return
+            notify('success', restore ? 'Zentrale wiederhergestellt' : 'Sicherung gespeichert')
+            if (restore) reload()
+        } catch (e) {
+            notify('error', restore ? 'Wiederherstellung fehlgeschlagen' : 'Sicherung fehlgeschlagen', errMsg(e))
+        } finally {
+            setBusy(false)
+        }
+    }
+    return <Section title="Sicherung der Zentrale">
+        <MessageBar intent="warning"><MessageBarBody>
+            Die Datei ist unverschlüsselt und enthält Passwort-Hashes, aber keine Klartextpasswörter.
+            Bewahren Sie sie wie einen Passwort-Tresor auf. Legen Sie sie nicht unverschlüsselt auf Freigaben ab und versenden Sie sie nicht unverschlüsselt per E-Mail.
+            Zertifikat und Exportschlüssel müssen separat gesichert werden.
+        </MessageBarBody></MessageBar>
+        <div style={{display: 'flex', gap: 12, flexWrap: 'wrap'}}>
+            <Button disabled={busy} onClick={() => transfer(false)}>Sicherung speichern…</Button>
+            <Button disabled={busy} onClick={() => transfer(true)}>Aus Sicherung wiederherstellen…</Button>
+            {busy && <Spinner size="tiny"/>}
+        </div>
+    </Section>
 }

@@ -349,3 +349,11 @@ export function PreviewLoginProfiles() {
 export function ImportLoginProfiles(selected, replace) {
   return window['go']['main']['App']['ImportLoginProfiles'](selected, replace);
 }
+
+export function CentralBackup() {
+  return window['go']['main']['App']['CentralBackup']();
+}
+
+export function CentralRestore() {
+  return window['go']['main']['App']['CentralRestore']();
+}
