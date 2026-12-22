@@ -566,7 +566,7 @@ function SettingsTab(p: { d: Data }) {
     const [kind, setKind] = useState<'tier' | 'group'>('tier')
     const [tier, setTier] = useState(0)
     const [group, setGroup] = useState('')
-    const [days, setDays] = useState('30')
+    const [days, setDays] = useState('90')
     const [busy, setBusy] = useState(false)
     useEffect(() => {
         call<{ publicKey: string; fingerprint: string }>('GET', 'export/key').then(setKey).catch(() => setKey(null))
