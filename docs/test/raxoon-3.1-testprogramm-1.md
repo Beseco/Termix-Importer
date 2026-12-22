@@ -36,14 +36,28 @@ Voraussetzung: Verwalter-Anmeldung, ein zweiter PC bzw. Benutzer ohne Verwaltung
 
 ### Prüfschritt 4: Lokale Konsole – Kern (Todo #2314)
 
-Teil 1 ist nur der Unterbau im Programm; das Menü bzw. der Tab „Lokale Konsole“ kommt mit Teil 2. Bis dahin lässt sich der Kern nur über die Entwicklerkonsole der Oberfläche prüfen (Rechtsklick → „Untersuchen“, nur in Entwicklerbauten) – sonst die Schritte zusammen mit Teil 2 durchgehen.
+Der Kern wird über das „+“-Menü neben den Tabs geprüft (Menü und Tab: Prüfschritt 5).
 
 Nur auf echtem Windows prüfbar:
 1. `await window.go.main.App.LocalShells()` liefert PowerShell und Eingabeaufforderung; PowerShell 7 nur, wenn installiert (Pfad `C:\Program Files\PowerShell\7\pwsh.exe` oder über PATH).
-2. Konsole öffnen (Teil 2: Menü; vorab per `LocalShellOpen("<Tab-Id>", "powershell", 120, 32)`): Es blitzt **kein** schwarzes Konsolenfenster auf, im Task-Manager hängt `powershell.exe` (mit `conhost.exe`/`OpenConsole`) unter Raxoon.
+2. Konsole öffnen („+“ → Lokale Konsole): Es blitzt **kein** schwarzes Konsolenfenster auf, im Task-Manager hängt `powershell.exe` (mit `conhost.exe`/`OpenConsole`) unter Raxoon.
 3. Startordner ist das Benutzerprofil (`pwd` bzw. `cd` zeigt `C:\Users\<Name>`).
 4. Farben, Cursor-Tasten, Tab-Vervollständigung, `Strg+C` bei `ping -t localhost`, Umlaute (`echo äöüß`) funktionieren; Fenstergröße ändern → `$Host.UI.RawUI.WindowSize` bzw. `mode con` folgt.
 5. Gleiches mit `pwsh` (falls installiert) und `cmd`.
 6. `exit` eingeben → der Tab meldet „Sitzung beendet“; `exit 5` → „Sitzung beendet (Exit-Code 5)“. Im Task-Manager ist kein Rest-Prozess (`powershell.exe`, `conhost.exe`) übrig.
 7. Tab mit laufender Konsole schließen (z. B. während `ping -t localhost`) und Raxoon beenden: Shell- und Konsolenprozesse sind danach weg.
 8. Die Konsole läuft mit den normalen Rechten des angemeldeten Benutzers (`whoami /groups` zeigt keine erhöhte Sitzung).
+
+### Prüfschritt 5: Lokale Konsole als Tab (Todo #2315)
+
+Nur unter Windows. Alle Schritte in einem Hosts-Fenster mit mindestens einem geöffneten SSH-Tab durchführen, wenn möglich.
+
+1. Rechts neben den Tabs erscheint ein „+“. Darin stehen „Lokale Konsole: PowerShell“, „… Eingabeaufforderung“ und – nur wenn installiert – „… PowerShell 7“. Ohne installiertes PowerShell 7 fehlt dieser Eintrag.
+2. Je Konsole einen Tab öffnen: Titel z. B. „PowerShell 7 (lokal)“, Laptop-Symbol (nicht das SSH-Symbol). Mehrere Tabs gleichzeitig (auch dieselbe Konsole zweimal) laufen unabhängig voneinander.
+3. Tippen (`Get-Date`, `dir`, `echo äöüß`), Tab-Vervollständigung, `Strg+C` bei `ping -t localhost`; Markieren + `Strg+C` kopiert, `Strg+Umschalt+V` und Rechtsklick fügen ein.
+4. Fenstergröße ändern bzw. Navigation ein-/ausklappen: Die Konsole passt sich an (`mode con` bzw. `$Host.UI.RawUI.WindowSize` zeigt die neue Größe).
+5. `exit` eingeben: Der Tab zeigt „Konsole beendet“ mit „Neu starten“; der Knopf startet die Konsole neu.
+6. Tab schließen (x oder Mittelklick): Der Konsolenprozess verschwindet im Task-Manager.
+7. Schnellsuche (`Strg+K`): „Lokale Konsole“ bzw. „PowerShell“ eintippen findet die Einträge; ohne Eingabe stehen sie unter „Lokale Konsole“ am Ende. Enter öffnet den Tab.
+8. App-Sperre einschalten und sperren: Die Konsolen-Tabs sind verdeckt wie SSH-Tabs, nach dem Entsperren läuft die Sitzung weiter; in der Sperre lässt sich keine neue Konsole öffnen.
+9. Raxoon beenden: Alle Konsolenprozesse sind weg.

@@ -64,7 +64,7 @@ function decode(b64: string): Uint8Array {
     return out
 }
 
-export default function SshTerminal(p: { sid: string; host: Host; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
+export default function SshTerminal(p: { sid: string; host: Host; local?: { shellId: string; name: string }; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
     // Tab / Shift+Tab belong to the shell (completion), not to Fluent's focus navigation.
     const keepTab = useTabsterAttributes({focusable: {ignoreKeydown: {Tab: true}}})
     const s = useStyles()
@@ -82,6 +82,20 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
         setPhase({k: 'connecting'})
         p.onState('connecting')
         fit.current?.fit()
+        if (p.local) {
+            // Local console: no login, no host key; the same terminal events as SSH.
+            try {
+                await App.LocalShellOpen(p.sid, p.local.shellId, t.cols, t.rows)
+            } catch (e) {
+                setPhase({k: 'error', message: String(e instanceof Error ? e.message : e)})
+                p.onState('error')
+                return
+            }
+            setPhase({k: 'connected'})
+            p.onState('connected')
+            t.focus()
+            return
+        }
         const r = await App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows, !!opts.remember)
         if (r.ok) {
             setPhase({k: 'connected'})
@@ -175,7 +189,7 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
             if (sid !== p.sid) return
             setPhase({k: 'closed', message: msg})
             p.onState('closed')
-            t.write('\r\n\x1b[90m— Verbindung beendet —\x1b[0m\r\n')
+            t.write(`\r\n\x1b[90m— ${p.local ? 'Sitzung' : 'Verbindung'} beendet —\x1b[0m\r\n`)
         })
         const ro = new ResizeObserver(() => {
             if (el.current && el.current.offsetWidth > 0) f.fit()
@@ -215,15 +229,15 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
             <div ref={el} className={s.term} {...keepTab}/>
             {phase.k === 'closed' && (
                 <div className={s.bar}>
-                    <Caption1>Verbindung beendet{phase.message ? `: ${phase.message}` : ''}</Caption1>
+                    <Caption1>{p.local ? 'Konsole beendet' : 'Verbindung beendet'}{phase.message ? `: ${phase.message}` : ''}</Caption1>
                     <Button size="small" icon={<ArrowSync20Regular/>} onClick={() => {
                         term.current?.clear()
                         connect({user, password, trust: trusted.current})
-                    }}>Neu verbinden</Button>
+                    }}>{p.local ? 'Neu starten' : 'Neu verbinden'}</Button>
                 </div>
             )}
             {phase.k === 'connecting' && (
-                <div className={s.overlay}><Spinner label={`Verbinde mit ${p.host.ip} …`} labelPosition="below"/></div>
+                <div className={s.overlay}><Spinner label={p.local ? `Starte ${p.local.name} …` : `Verbinde mit ${p.host.ip} …`} labelPosition="below"/></div>
             )}
             {phase.k === 'auth' && (
                 <div className={s.overlay}>
@@ -265,7 +279,7 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
                 <div className={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent="error" layout="multiline">
-                            <MessageBarBody><MessageBarTitle>{agentTitle(phase.agent) ?? 'Keine Verbindung'}</MessageBarTitle>{phase.message}</MessageBarBody>
+                            <MessageBarBody><MessageBarTitle>{agentTitle(phase.agent) ?? (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
                         </MessageBar>
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}

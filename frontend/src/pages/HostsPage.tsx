@@ -69,7 +69,10 @@ import {
     Star20Regular,
     WindowConsole20Regular,
     WindowNew20Regular,
+    Add16Regular,
+    Laptop16Regular,
 } from '@fluentui/react-icons'
+import {localshell} from '../../wailsjs/go/models'
 import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
 import HostEditor, {newHost} from '../components/HostEditor'
@@ -156,7 +159,8 @@ const STATE_COLOR: Record<string, string> = {
 interface Session {
     sid: string
     host: Host
-    kind: 'ssh' | 'rdp' | 'web' | 'files'
+    kind: 'ssh' | 'rdp' | 'web' | 'files' | 'local'
+    shellId?: string
     state: string
     selfTest?: boolean
     url?: string
@@ -170,6 +174,7 @@ function matches(h: Host, q: string): boolean {
 }
 
 let sidCounter = 0
+const LOCAL_HOST_ID = -2
 
 export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void; onOpenAccount?: () => void; onOpenAdmin?: () => void }) {
     const s = useStyles()
@@ -452,6 +457,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         }
         const sid = `s${Date.now()}-${++sidCounter}`
         setSessions(list => [...list, {sid, host: h, kind, state: 'connecting'}])
+        setActiveTab(sid)
+    }
+
+    // Local console (PowerShell, PowerShell 7, Command Prompt) as its own tab; Windows only.
+    const [localShells, setLocalShells] = useState<localshell.Shell[]>([])
+    useEffect(() => {
+        App.LocalShells().then(l => setLocalShells(l ?? [])).catch(() => setLocalShells([]))
+    }, [])
+    const openLocal = (sh: localshell.Shell) => {
+        if (!sh) return
+        const sid = `l${Date.now()}-${++sidCounter}`
+        const title = `${sh.name} (lokal)`
+        const host = {id: LOCAL_HOST_ID, name: title, ip: 'dieser PC', port: 0, connectionType: 'ssh'} as Host
+        setSessions(list => [...list, {sid, host, kind: 'local', shellId: sh.id, state: 'connecting', title}])
         setActiveTab(sid)
     }
 
@@ -768,7 +787,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <span className={s.tabLabel}>{selFolder ? folderSegments(selFolder).pop() : 'Übersicht'}</span>
                     </div>
                     {sessions.map(x => (
-                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={`${x.host.name} — ${x.host.ip}`}
+                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={x.kind === 'local' ? `${x.host.name} — Konsole auf diesem PC` : `${x.host.name} — ${x.host.ip}`}
                              className={mergeClasses(s.tab, activeTab === x.sid && s.tabActive)}
                              onClick={() => setActiveTab(x.sid)}
                              onMouseDown={e => {
@@ -778,7 +797,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                            {x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
                                 : <WindowConsole20Regular style={{fontSize: 16}}/>}
                             <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
@@ -787,6 +806,21 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             }}><Dismiss12Regular/></span>
                         </div>
                     ))}
+                    {localShells.length > 0 && (
+                        <Menu>
+                            <MenuTrigger disableButtonEnhancement>
+                                <Button appearance="subtle" size="small" icon={<Add16Regular/>} style={{alignSelf: 'center', flexShrink: 0}}
+                                        title="Lokale Konsole auf diesem PC öffnen" aria-label="Lokale Konsole öffnen"/>
+                            </MenuTrigger>
+                            <MenuPopover>
+                                <MenuList>
+                                    {localShells.map(sh => (
+                                        <MenuItem key={sh.id} icon={<Laptop16Regular/>} onClick={() => openLocal(sh)}>Lokale Konsole: {sh.name}</MenuItem>
+                                    ))}
+                                </MenuList>
+                            </MenuPopover>
+                        </Menu>
+                    )}
                 </div>
 
                 {/* Overview */}
@@ -1001,8 +1035,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
                                            onClose={() => closeSession(x.sid)}
                                            onState={st => setSessionState(x.sid, st)}/>
-                            : x.kind === 'ssh'
-                            ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                            : x.kind === 'ssh' || x.kind === 'local'
+                            ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid}
                                            onClose={() => closeSession(x.sid)}
                                            onState={st => setSessionState(x.sid, st)}/>
                             : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
@@ -1077,7 +1111,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             </Menu>
 
             {quick && (
-                <QuickOpen hosts={hosts} status={status} onClose={() => setQuick(false)}
+                <QuickOpen hosts={hosts} status={status} localShells={localShells} onOpenLocal={openLocal} onClose={() => setQuick(false)}
                            onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
             )}
 

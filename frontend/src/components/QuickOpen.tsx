@@ -3,6 +3,7 @@ import {Caption1, Input, makeStyles, mergeClasses, tokens} from '@fluentui/react
 import {
     Desktop20Regular,
     Globe20Regular,
+    Laptop20Regular,
     History16Regular,
     Search20Regular,
     Star16Filled,
@@ -11,6 +12,7 @@ import {
     WindowConsole20Regular,
 } from '@fluentui/react-icons'
 import {Host, HostState, STATUS_COLOR, termix} from '../api'
+import {localshell} from '../../wailsjs/go/models'
 import {getFavorites, getRecent, onRecentsChange, toggleFavorite} from './recents'
 
 const useStyles = makeStyles({
@@ -41,7 +43,8 @@ interface Entry {
     key: string
     host: Host
     ep?: termix.WebEndpoint
-    group: 'fav' | 'recent' | 'hit'
+    group: 'fav' | 'recent' | 'hit' | 'local'
+    shell?: localshell.Shell
 }
 
 function score(e: Entry, words: string[]): number {
@@ -58,6 +61,8 @@ function score(e: Entry, words: string[]): number {
 export default function QuickOpen(p: {
     hosts: Host[]
     status: Map<number, HostState>
+    localShells?: localshell.Shell[]
+    onOpenLocal?: (sh: localshell.Shell) => void
     onOpen: (h: Host, ep: termix.WebEndpoint | undefined, external: boolean) => void
     onClose: () => void
 }) {
@@ -70,6 +75,12 @@ export default function QuickOpen(p: {
 
     const byId = useMemo(() => new Map(p.hosts.map(h => [h.id, h])), [p.hosts])
     const favs = useMemo(() => new Set(getFavorites()), [rev])
+
+    // Local consoles of this PC (only offered when LocalShells is not empty = Windows).
+    const localEntries = useMemo<Entry[]>(() => (p.localShells ?? []).map(sh => ({
+        key: `l${sh.id}`, group: 'local' as const, shell: sh,
+        host: {id: -2, name: `${sh.name} (lokal)`, ip: 'dieser PC', folder: 'Lokale Konsole', tags: []} as unknown as Host,
+    })), [p.localShells])
 
     const entries = useMemo<Entry[]>(() => {
         const words = q.toLowerCase().split(/\s+/).filter(Boolean)
@@ -84,9 +95,9 @@ export default function QuickOpen(p: {
                 const ep = r.endpointId ? h?.webEndpoints?.find(e => e.id === r.endpointId) : undefined
                 if (h && (!r.endpointId || ep)) out.push({key: `r${r.hostId}-${r.endpointId ?? ''}`, host: h, ep, group: 'recent'})
             }
-            return out
+            return [...out, ...localEntries]
         }
-        const all: Entry[] = []
+        const all: Entry[] = [...localEntries]
         for (const h of p.hosts) {
             all.push({key: `h${h.id}`, host: h, group: 'hit'})
             for (const ep of h.webEndpoints ?? []) all.push({key: `w${h.id}-${ep.id}`, host: h, ep, group: 'hit'})
@@ -96,7 +107,7 @@ export default function QuickOpen(p: {
             .sort((a, b) => b.sc - a.sc || a.e.host.name.localeCompare(b.e.host.name, 'de', {numeric: true}))
             .slice(0, 50)
             .map(x => x.e)
-    }, [q, p.hosts, byId, favs, rev])
+    }, [q, p.hosts, byId, favs, rev, localEntries])
 
     useEffect(() => setSel(0), [q])
     useEffect(() => {
@@ -106,6 +117,10 @@ export default function QuickOpen(p: {
     const open = (e: Entry | undefined, external: boolean) => {
         if (!e) return
         p.onClose()
+        if (e.shell) {
+            p.onOpenLocal?.(e.shell)
+            return
+        }
         p.onOpen(e.host, e.ep, external)
     }
 
@@ -132,16 +147,16 @@ export default function QuickOpen(p: {
                         </div>
                     )}
                     {entries.map((e, i) => {
-                        const header = e.group !== lastGroup && e.group !== 'hit'
+                        const header = e.group !== lastGroup && e.group !== 'hit' && !(e.group === 'local' && q)
                         lastGroup = e.group
-                        const st = p.status.get(e.host.id)?.state ?? 'unknown'
-                        const icon = e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' ? <Desktop20Regular/> : <WindowConsole20Regular/>
+                        const st = e.shell ? 'online' : p.status.get(e.host.id)?.state ?? 'unknown'
+                        const icon = e.shell ? <Laptop20Regular/> : e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' ? <Desktop20Regular/> : <WindowConsole20Regular/>
                         const fav = favs.has(e.host.id)
                         return (
                             <div key={e.key}>
                                 {header && (
                                     <Caption1 className={s.group}>
-                                        {e.group === 'fav' ? <><Star16Filled/>Favoriten</> : <><History16Regular/>Zuletzt verwendet</>}
+                                        {e.group === 'fav' ? <><Star16Filled/>Favoriten</> : e.group === 'local' ? <><Laptop20Regular/>Lokale Konsole</> : <><History16Regular/>Zuletzt verwendet</>}
                                     </Caption1>
                                 )}
                                 <div className={mergeClasses(s.item, i === sel && s.active)} data-active={i === sel}
@@ -149,8 +164,8 @@ export default function QuickOpen(p: {
                                     <span className={s.dot} style={{backgroundColor: STATUS_COLOR[st]}}/>
                                     {icon}
                                     <span className={s.name}>{e.ep ? `${e.host.name} · ${e.ep.label}` : e.host.name}</span>
-                                    <span className={s.meta}>{e.host.ip}{e.host.folder ? ` — ${e.host.folder}` : ''}</span>
-                                    {!e.ep && (
+                                    <span className={s.meta}>{e.shell ? 'Konsole auf diesem PC' : <>{e.host.ip}{e.host.folder ? ` — ${e.host.folder}` : ''}</>}</span>
+                                    {!e.ep && !e.shell && (
                                         <span className={s.star} title={fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
                                               onClick={ev => {
                                                   ev.stopPropagation()
