@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {ReactNode, useEffect, useRef, useState} from 'react'
 import {
     Badge,
     Button,
@@ -14,6 +14,8 @@ import {
     RadioGroup,
     Spinner,
     Switch,
+    Tab,
+    TabList,
     Textarea,
     tokens,
 } from '@fluentui/react-components'
@@ -40,6 +42,21 @@ const TERMINALS: Record<string, string> = {
     cmd: 'Eingabeaufforderung (cmd)',
 }
 
+type TabId = 'speicher' | 'verbinden' | 'hosts' | 'sicherheit' | 'programm'
+const TABS: { id: TabId; label: string }[] = [
+    {id: 'speicher', label: 'Speicherort'},
+    {id: 'verbinden', label: 'Verbinden'},
+    {id: 'hosts', label: 'Neue Hosts'},
+    {id: 'sicherheit', label: 'Sicherheit'},
+    {id: 'programm', label: 'Programm'},
+]
+const TAB_KEY = 'termix-explorer.settings.tab'
+
+/** All panes stay mounted (hidden) so every change is saved when leaving the page. */
+function Pane(p: { id: TabId; tab: TabId; children: ReactNode }) {
+    return <div hidden={p.id !== p.tab} style={p.id === p.tab ? {display: 'flex', flexDirection: 'column', gap: 12} : undefined}>{p.children}</div>
+}
+
 export default function SettingsPage(p: { onSaved: () => void }) {
     const f = useFormStyles()
     const notify = useNotify()
@@ -52,6 +69,15 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const [roles, setRoles] = useState<termix.Role[]>([])
     const [keyInfo, setKeyInfo] = useState<main.ExportKeyStatus | null>(null)
     const [probe, setProbe] = useState<{ fp: string; error: string; busy: boolean } | null>(null)
+
+    const [tab, setTab] = useState<TabId>(() => {
+        const t = localStorage.getItem(TAB_KEY)
+        return TABS.some(x => x.id === t) ? t as TabId : 'speicher'
+    })
+    const chooseTab = (t: TabId) => {
+        setTab(t)
+        localStorage.setItem(TAB_KEY, t)
+    }
 
     const dirty = !!s && JSON.stringify(s) !== saved
     // Latest state for the save-on-leave cleanup below.
@@ -126,12 +152,16 @@ export default function SettingsPage(p: { onSaved: () => void }) {
         }
     }
 
+    const tabAlert: Partial<Record<TabId, boolean>> = {
+        speicher: (test !== null && !test.ok) || !!probe?.error || !!keyInfo?.error,
+    }
+
     const roleLabel = (r: termix.Role) => r.displayName || r.name
 
     return (
         <Page
             title="Einstellungen"
-            subtitle="Verbindung zu Termix und Standardwerte für neue Hosts — Änderungen werden beim Verlassen der Seite gespeichert"
+            subtitle="Speicherort, Verbindungen, Sicherheit und Darstellung — Änderungen werden beim Verlassen der Seite gespeichert"
             scroll
             actions={<>
                 {dirty && <Badge appearance="tint" color="warning">Nicht gespeichert</Badge>}
@@ -139,6 +169,10 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
             </>}
         >
+            <TabList selectedValue={tab} onTabSelect={(_, d) => chooseTab(d.value as TabId)} style={{marginBottom: 4}}>
+                {TABS.map(t => <Tab key={t.id} value={t.id}>{t.label}{tabAlert[t.id] && <span title="Hinweis oder Fehler in diesem Register" style={{display: 'inline-block', width: 8, height: 8, borderRadius: 4, marginLeft: 6, backgroundColor: tokens.colorPaletteRedBackground3}}/>}</Tab>)}
+            </TabList>
+            <Pane id="speicher" tab={tab}>
             <Section title="Speicherort"
                      description="Für Jump-Hosts ohne Verbindung zum Termix-Server: Hosts aus einer Datei laden. Die Datei erzeugst du in der Hostübersicht mit „Als Offline-Hostliste exportieren“. Kennwörter werden beim Verbinden abgefragt.">
                 <RadioGroup value={s.hostSource || 'termix'} onChange={(_, d) => set({hostSource: d.value, importLocal: false})}>
@@ -287,6 +321,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 </div>
             </Section>}
 
+            </Pane>
+            <Pane id="verbinden" tab={tab}>
             <Section title="Verbinden"
                      description="Doppelklick auf einen Host öffnet die Sitzung als Tab im Explorer. Die Anmeldung nutzt das Termix-Credential des Hosts, sonst SSH-Schlüssel aus %USERPROFILE%\.ssh bzw. den ssh-agent — oder fragt nach dem Passwort.">
                 <Switch label="Erreichbarkeit von diesem PC prüfen (für Hosts ohne Termix-Statusprüfung)"
@@ -310,6 +346,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 <LoginProfiles/>
             </Section>
 
+            </Pane>
+            <Pane id="hosts" tab={tab}>
             <Section title="Standardwerte für importierte Hosts"
                      description="Gelten für alle Sync-Profile, sofern das Profil nichts anderes festlegt.">
                 <div className={f.grid}>
@@ -341,6 +379,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 </div>
             </Section>
 
+            </Pane>
+            <Pane id="sicherheit" tab={tab}>
             <Section title="Sicherheit"
                      description="Die App-Sperre schützt vor Zugriff am unbeaufsichtigten PC. Entsperrt wird mit Windows Hello (falls eingerichtet) oder der Windows-Anmeldung.">
                 <Switch label="App-Sperre beim Start, bei Windows-Sperre und nach Inaktivität" checked={s.appLock}
@@ -356,6 +396,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 </div>
             </Section>
 
+            </Pane>
+            <Pane id="programm" tab={tab}>
             <Section title="Updates und Installation"
                      description="Neue Versionen kommen von git.lrafs.net (sonst GitHub). Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
                 <Switch label="Beim Start nach neuen Versionen suchen" checked={s.updateCheck}
@@ -370,6 +412,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                     <Radio value="dark" label="Dunkel"/>
                 </RadioGroup>
             </Section>
+            </Pane>
         </Page>
     )
 }
