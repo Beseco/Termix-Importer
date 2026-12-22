@@ -713,25 +713,62 @@ function ServerTab(p: { d: Data }) {
 function AuditTab() {
     const [rows, setRows] = useState<CAudit[] | null>(null)
     const [error, setError] = useState('')
-    useEffect(() => {
-        call<CAudit[]>('GET', 'audit').then(x => setRows(x ?? [])).catch(e => setError(errMsg(e)))
-    }, [])
+    const [filters, setFilters] = useState({von: '', bis: '', wer: '', aktion: '', q: ''})
+    const [busy, setBusy] = useState(false)
+    const [more, setMore] = useState(false)
+    const query = new URLSearchParams(filters).toString()
+    async function load(append = false) {
+        setBusy(true)
+        setError('')
+        try {
+            const cursor = append && rows?.length ? '&vor=' + rows[rows.length - 1].id : ''
+            const page = await call<CAudit[]>('GET', 'audit?' + query + '&limit=51' + cursor)
+            setMore(page.length > 50)
+            setRows([...(append && rows || []), ...page.slice(0, 50)])
+        } catch (e) { setError(errMsg(e)) }
+        finally { setBusy(false) }
+    }
+    useEffect(() => { void load() }, [])
+    async function save() {
+        setBusy(true)
+        setError('')
+        try { await App.CentralAuditExport(query) }
+        catch (e) { setError(errMsg(e)) }
+        finally { setBusy(false) }
+    }
     return (
-        <Section title="Protokoll" description="Die letzten 200 Änderungen und Anmeldungen an der Zentrale.">
+        <Section title="Protokoll" description="Zeitraum in UTC einschließlich beider Tage. Person und Art vollständig eingeben. Die Datei enthält alle Treffer.">
+            <form style={{display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'end'}}
+                  onSubmit={e => { e.preventDefault(); void load() }}>
+                {(['von', 'bis', 'wer', 'aktion', 'q'] as const).map(key => (
+                    <Field key={key} label={({von: 'Von', bis: 'Bis', wer: 'Person', aktion: 'Art', q: 'Suche in Details'})[key]}>
+                        <Input type={key === 'von' || key === 'bis' ? 'date' : 'text'}
+                               min={key === 'bis' ? filters.von : undefined}
+                               disabled={busy} value={filters[key]} onChange={(_, d) => {
+                            setFilters({...filters, [key]: d.value})
+                            setRows(null)
+                            setError('')
+                        }}/>
+                    </Field>
+                ))}
+                <Button type="submit" appearance="primary" disabled={busy}>Suchen</Button>
+                <Button type="button" disabled={busy || !rows?.length} onClick={save}>Als Datei speichern…</Button>
+            </form>
+            {rows?.length === 0 && <Text>Keine Treffer</Text>}
             {error && <Text style={red}>{error}</Text>}
-            {!rows && !error && <Spinner size="tiny"/>}
+            {busy && <Spinner size="tiny"/>}
             {rows && (
                 <Table size="small">
                     <TableHeader><TableRow>
-                        <TableHeaderCell style={{width: 150}}>Zeit</TableHeaderCell>
+                        <TableHeaderCell style={{width: 150}}>Zeit (UTC)</TableHeaderCell>
                         <TableHeaderCell style={{width: 160}}>Wer</TableHeaderCell>
                         <TableHeaderCell style={{width: 170}}>Was</TableHeaderCell>
                         <TableHeaderCell>Details</TableHeaderCell>
                     </TableRow></TableHeader>
                     <TableBody>
-                        {rows.map((r, i) => (
-                            <TableRow key={i}>
-                                <TableCell>{formatDate(r.ts)}</TableCell>
+                        {rows.map((r) => (
+                            <TableRow key={r.id}>
+                                <TableCell>{r.ts.replace('T', ' ').replace('Z', '')}</TableCell>
                                 <TableCell>{r.actor}</TableCell>
                                 <TableCell>{r.action}</TableCell>
                                 <TableCell style={{wordBreak: 'break-all'}}>{r.detail}</TableCell>
@@ -740,6 +777,7 @@ function AuditTab() {
                     </TableBody>
                 </Table>
             )}
+            {rows && more && <Button disabled={busy} onClick={() => load(true)}>Weitere laden</Button>}
         </Section>
     )
 }

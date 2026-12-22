@@ -369,3 +369,7 @@ export function CentralBackup() {
 export function CentralRestore() {
   return window['go']['main']['App']['CentralRestore']();
 }
+
+export function CentralAuditExport(query) {
+  return window['go']['main']['App']['CentralAuditExport'](query);
+}

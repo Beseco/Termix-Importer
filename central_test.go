@@ -174,7 +174,7 @@ func jsonDecode(resp *http.Response, v any) error { return json.NewDecoder(resp.
 
 // The administration pass-through only reaches the administration part of the Zentrale's API.
 func TestCheckAdminCall(t *testing.T) {
-	for _, ok := range [][2]string{{"GET", "me"}, {"GET", "users"}, {"PUT", "users/3"}, {"PUT", "users/3/password"},
+	for _, ok := range [][2]string{{"GET", "me"}, {"GET", "audit?wer=Anna&limit=2"}, {"GET", "users"}, {"PUT", "users/3"}, {"PUT", "users/3/password"},
 		{"DELETE", "groups/2/members/5"}, {"POST", "groups/2/members"}, {"POST", "devices/4/approve"},
 		{"GET", "admin/targets"}, {"GET", "admin/settings"}, {"GET", "export/key"}, {"DELETE", "grants/9"}} {
 		if err := checkAdminCall(ok[0], ok[1]); err != nil {
@@ -182,7 +182,7 @@ func TestCheckAdminCall(t *testing.T) {
 		}
 	}
 	for _, bad := range [][2]string{{"GET", "hosts"}, {"PUT", "hosts/1"}, {"POST", "auth/password"}, {"GET", "users/../hosts"},
-		{"GET", "users?x=1"}, {"GET", "export?tier=0"}, {"PATCH", "users/1"}, {"GET", "https://evil/users"}, {"GET", "/users"},
+		{"POST", "audit?q=test"}, {"GET", "audit/export"}, {"GET", "users?x=1"}, {"GET", "export?tier=0"}, {"PATCH", "users/1"}, {"GET", "https://evil/users"}, {"GET", "/users"},
 		{"GET", "users/1/password/2/3"}, {"POST", "me/password"}} {
 		if err := checkAdminCall(bad[0], bad[1]); err == nil {
 			t.Errorf("%v angenommen", bad)

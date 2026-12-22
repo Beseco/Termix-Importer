@@ -32,6 +32,12 @@ func checkAdminCall(method, path string) error {
 	default:
 		return errors.New("Ungültige Anfrage")
 	}
+	if method == "GET" && strings.HasPrefix(path, "audit?") {
+		u, err := url.ParseRequestURI("/" + path)
+		if err == nil && u.Path == "/audit" {
+			return nil
+		}
+	}
 	if !adminPath.MatchString(path) {
 		return errors.New("Ungültige Anfrage")
 	}

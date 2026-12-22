@@ -236,6 +236,13 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	}
 	defer resp.Body.Close()
 	if downloading && resp.StatusCode == 200 {
+		if strings.HasPrefix(path, "audit/export?") {
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/csv;") {
+				return errors.New("Die Zentrale hat kein Protokoll geliefert")
+			}
+			_, err := io.Copy(dst, resp.Body)
+			return err
+		}
 		if resp.Header.Get("Content-Type") != "application/vnd.sqlite3" || resp.ContentLength <= 0 {
 			return errors.New("Die Zentrale hat keine Sicherungsdatei geliefert")
 		}
@@ -629,4 +636,8 @@ func (c *Central) Call(ctx context.Context, method, path string, body []byte) ([
 		return nil, err
 	}
 	return out, nil
+}
+
+func (c *Central) ExportAudit(ctx context.Context, query string, dst io.Writer) error {
+	return c.do(ctx, "GET", "audit/export?"+query, nil, dst)
 }

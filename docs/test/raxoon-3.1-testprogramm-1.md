@@ -61,3 +61,10 @@ Nur unter Windows. Alle Schritte in einem Hosts-Fenster mit mindestens einem ge�
 7. Schnellsuche (`Strg+K`): „Lokale Konsole“ bzw. „PowerShell“ eintippen findet die Einträge; ohne Eingabe stehen sie unter „Lokale Konsole“ am Ende. Enter öffnet den Tab.
 8. App-Sperre einschalten und sperren: Die Konsolen-Tabs sind verdeckt wie SSH-Tabs, nach dem Entsperren läuft die Sitzung weiter; in der Sperre lässt sich keine neue Konsole öffnen.
 9. Raxoon beenden: Alle Konsolenprozesse sind weg.
+
+### Prüfschritt 6: Änderungen finden und für Excel speichern (Todo #2312)
+
+1. Als Verwalter unter „Zentrale verwalten → Protokoll“ einen Eintrag mit Details auswählen. Für „Von“ und „Bis“ dessen Tag in UTC eintragen. Person und Art aus „Wer“ und „Was“ übernehmen und ein Wort aus den Details suchen. Der Eintrag bleibt sichtbar.
+2. Filter leeren und erneut suchen. Bei mehr als 50 Treffern „Weitere laden“ wählen. Die bisherigen Zeilen bleiben stehen, ältere kommen ohne Wiederholung hinzu.
+3. „Als Datei speichern…“ wählen. Nach Abbrechen erneut öffnen und speichern. In Excel die vier Spalten, Umlaute und die Treffer auch jenseits der angezeigten Seite prüfen. Namen wie „=1+1“ müssen als Text erscheinen.
+4. Ohne Filter erneut suchen. Der Export erscheint mit der verantwortlichen Person als „protokoll-export“.

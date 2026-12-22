@@ -190,3 +190,4 @@ export function ImportLoginProfiles(selected:Array<logins.Profile>,replace:Array
 export function CentralBackup():Promise<boolean>;
 
 export function CentralRestore():Promise<boolean>;
+export function CentralAuditExport(query:string):Promise<boolean>;

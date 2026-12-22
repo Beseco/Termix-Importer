@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,6 +27,26 @@ func (a *App) CentralBackup() (bool, error) {
 }
 
 func (a *App) saveBackup(path string) error {
+	return a.saveCentralFile(path, nil)
+}
+
+func (a *App) CentralAuditExport(query string) (bool, error) {
+	q, err := url.ParseQuery(query)
+	if err != nil {
+		return false, err
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title: "Protokoll speichern", DefaultFilename: "protokoll.csv",
+		Filters: []runtime.FileFilter{{DisplayName: "Excel-Tabelle (*.csv)", Pattern: "*.csv"}},
+	})
+	if err != nil || path == "" {
+		return false, err
+	}
+	err = a.saveCentralFile(path, q)
+	return err == nil, err
+}
+
+func (a *App) saveCentralFile(path string, audit url.Values) error {
 	c, err := a.centralAdminClient()
 	if err != nil {
 		return err
@@ -35,7 +56,11 @@ func (a *App) saveBackup(path string) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = c.Backup(a.bg(), f)
+	if audit != nil {
+		err = c.ExportAudit(a.bg(), audit.Encode(), f)
+	} else {
+		err = c.Backup(a.bg(), f)
+	}
 	closeErr := f.Close()
 	if err != nil {
 		return err

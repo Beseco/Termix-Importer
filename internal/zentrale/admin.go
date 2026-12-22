@@ -40,6 +40,7 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("POST "+v+"devices/{id}/approve", s.adminOnly(s.approveDevice))
 	mux.HandleFunc("DELETE "+v+"devices/{id}", s.adminOnly(s.deleteByID("devices", "gerät-löschen")))
 	mux.HandleFunc("GET "+v+"audit", s.adminOnly(s.listAudit))
+	mux.HandleFunc("GET "+v+"audit/export", s.adminOnly(s.exportAudit))
 	mux.HandleFunc("GET "+v+"admin/targets", s.adminOnly(s.adminTargets))
 	mux.HandleFunc("GET "+v+"admin/settings", s.adminOnly(s.adminSettings))
 	mux.HandleFunc("PUT "+v+"admin/policy", s.adminOnly(s.savePolicy))
@@ -429,12 +430,4 @@ func (s *server) approveDevice(w http.ResponseWriter, r *http.Request, p *princi
 	}
 	s.audit(r.Context(), p.name, "gerät-freigeben", strconv.Itoa(id))
 	writeJSON(w, 204, nil)
-}
-
-func (s *server) listAudit(w http.ResponseWriter, r *http.Request, p *principal) {
-	s.list(w, r, `SELECT ts, actor, action, detail FROM audit ORDER BY id DESC LIMIT 200`, func(row interface{ Scan(...any) error }) (any, error) {
-		var ts, actor, action, detail string
-		err := row.Scan(&ts, &actor, &action, &detail)
-		return map[string]string{"ts": ts, "actor": actor, "action": action, "detail": detail}, err
-	})
 }
