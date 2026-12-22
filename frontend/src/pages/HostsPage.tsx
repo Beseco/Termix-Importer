@@ -86,6 +86,7 @@ import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
 import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
 import {CENTRAL_CHANGED, CENTRAL_LOADED, useCentralAdmin} from '../lib/central'
+import {ConnectionStatus} from '../components/ConnectionStatus'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
 
 /** The tree shows folders of both notations ("A\B", "A / B") under one path. */
@@ -170,7 +171,7 @@ function matches(h: Host, q: string): boolean {
 
 let sidCounter = 0
 
-export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null }) {
+export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void }) {
     const s = useStyles()
     const notify = useNotify()
     const [hosts, setHosts] = useState<Host[]>([])
@@ -742,6 +743,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <Caption1 className={s.navFoot}>
                     {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{source.mode === 'local' ? ' · Einzelplatz' : server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
+                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onSettings={() => p.onOpenSettings?.()}/>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
 
