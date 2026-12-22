@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/connect"
+	"termix-explorer/internal/localshell"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/rdpembed"
 	"termix-explorer/internal/rdphost"
@@ -22,16 +23,18 @@ import (
 	"termix-explorer/internal/termix"
 )
 
-// sessions holds the embedded SSH terminals and RDP windows.
+// sessions holds the embedded SSH terminals, local consoles and RDP windows.
 type sessions struct {
-	mu  sync.Mutex
-	ssh map[string]*sshterm.Session
-	rdp *rdpembed.Manager
+	mu    sync.Mutex
+	ssh   map[string]*sshterm.Session
+	local *localshell.Manager // has its own lock
+	rdp   *rdpembed.Manager
 }
 
 func newSessions() *sessions {
 	return &sessions{
-		ssh: map[string]*sshterm.Session{},
+		ssh:   map[string]*sshterm.Session{},
+		local: localshell.NewManager(),
 		rdp: rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
 	}
 }
@@ -44,6 +47,7 @@ func (s *sessions) closeAll() {
 		delete(s.ssh, id)
 	}
 	s.mu.Unlock()
+	s.local.CloseAll()
 	s.rdp.CloseAll()
 }
 
@@ -263,22 +267,73 @@ func (a *App) sshSession(sid string) *sshterm.Session {
 	return a.sess.ssh[sid]
 }
 
+// SSHWrite, SSHResize and SSHClose serve every terminal tab: SSH sessions
+// and local consoles (LocalShellOpen) share the same terminal ids and events.
 func (a *App) SSHWrite(sid, data string) {
 	if s := a.sshSession(sid); s != nil {
 		_ = s.Write([]byte(data))
+		return
+	}
+	if a.sess.local.Has(sid) {
+		_ = a.sess.local.Write(sid, []byte(data))
 	}
 }
 
 func (a *App) SSHResize(sid string, cols, rows int) {
 	if s := a.sshSession(sid); s != nil {
 		_ = s.Resize(cols, rows)
+		return
 	}
+	_ = a.sess.local.Resize(sid, cols, rows)
 }
 
 func (a *App) SSHClose(sid string) {
 	if s := a.sshSession(sid); s != nil {
 		s.Close()
+		return
 	}
+	a.sess.local.Close(sid)
+}
+
+// ── Lokale Konsole ────────────────────────────────────────────────
+
+// LocalShells lists the consoles on this PC (PowerShell, PowerShell 7 when
+// installed, Command Prompt); empty outside Windows.
+func (a *App) LocalShells() []localshell.Shell {
+	sh := localshell.Available()
+	if sh == nil {
+		return []localshell.Shell{}
+	}
+	return sh
+}
+
+// localClosedMessage is what the tab shows when the console has ended.
+func localClosedMessage(code int) string {
+	if code == 0 {
+		return "Sitzung beendet"
+	}
+	if code < 0 {
+		return "Sitzung beendet (Ende nicht lesbar)"
+	}
+	return fmt.Sprintf("Sitzung beendet (Exit-Code %d)", code)
+}
+
+// LocalShellOpen starts console shellID (see LocalShells) for terminal sid,
+// hidden behind a pseudo console in the user's profile folder. Output and the
+// end of the session arrive as "ssh:data" / "ssh:closed" like an SSH tab;
+// keystrokes, size and closing go through SSHWrite/SSHResize/SSHClose.
+func (a *App) LocalShellOpen(sid, shellID string, cols, rows int) error {
+	if a.locked() {
+		return errLocked
+	}
+	if a.sshSession(sid) != nil {
+		return fmt.Errorf("Terminal %s ist schon geöffnet", sid)
+	}
+	return a.sess.local.Open(sid, shellID, cols, rows, func(b []byte) {
+		runtime.EventsEmit(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
+	}, func(code int) {
+		runtime.EventsEmit(a.ctx, "ssh:closed", sid, localClosedMessage(code))
+	})
 }
 
 // ── RDP ───────────────────────────────────────────────────────────

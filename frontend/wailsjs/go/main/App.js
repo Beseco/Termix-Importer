@@ -182,6 +182,14 @@ export function LoginInfo(arg1) {
   return window['go']['main']['App']['LoginInfo'](arg1);
 }
 
+export function LocalShellOpen(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LocalShellOpen'](arg1, arg2, arg3, arg4);
+}
+
+export function LocalShells() {
+  return window['go']['main']['App']['LocalShells']();
+}
+
 export function LockNow() {
   return window['go']['main']['App']['LockNow']();
 }

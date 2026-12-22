@@ -33,3 +33,17 @@ Voraussetzung: Verwalter-Anmeldung, ein zweiter PC bzw. Benutzer ohne Verwaltung
 5. Datei `settings.json` im Raxoon-Ordner von Hand auf `"appLock": false` ändern und Raxoon starten: Die Sperre ist weiter an.
 6. Als Verwalter die Pflicht wieder ausschalten, am Test-PC die Serverliste neu laden: Schalter und Zeiten sind wieder frei wählbar.
 7. Als Benutzer ohne Verwaltungsrechte: Das Register „Vorgaben“ fehlt.
+
+### Prüfschritt 4: Lokale Konsole – Kern (Todo #2314)
+
+Teil 1 ist nur der Unterbau im Programm; das Menü bzw. der Tab „Lokale Konsole“ kommt mit Teil 2. Bis dahin lässt sich der Kern nur über die Entwicklerkonsole der Oberfläche prüfen (Rechtsklick → „Untersuchen“, nur in Entwicklerbauten) – sonst die Schritte zusammen mit Teil 2 durchgehen.
+
+Nur auf echtem Windows prüfbar:
+1. `await window.go.main.App.LocalShells()` liefert PowerShell und Eingabeaufforderung; PowerShell 7 nur, wenn installiert (Pfad `C:\Program Files\PowerShell\7\pwsh.exe` oder über PATH).
+2. Konsole öffnen (Teil 2: Menü; vorab per `LocalShellOpen("<Tab-Id>", "powershell", 120, 32)`): Es blitzt **kein** schwarzes Konsolenfenster auf, im Task-Manager hängt `powershell.exe` (mit `conhost.exe`/`OpenConsole`) unter Raxoon.
+3. Startordner ist das Benutzerprofil (`pwd` bzw. `cd` zeigt `C:\Users\<Name>`).
+4. Farben, Cursor-Tasten, Tab-Vervollständigung, `Strg+C` bei `ping -t localhost`, Umlaute (`echo äöüß`) funktionieren; Fenstergröße ändern → `$Host.UI.RawUI.WindowSize` bzw. `mode con` folgt.
+5. Gleiches mit `pwsh` (falls installiert) und `cmd`.
+6. `exit` eingeben → der Tab meldet „Sitzung beendet“; `exit 5` → „Sitzung beendet (Exit-Code 5)“. Im Task-Manager ist kein Rest-Prozess (`powershell.exe`, `conhost.exe`) übrig.
+7. Tab mit laufender Konsole schließen (z. B. während `ping -t localhost`) und Raxoon beenden: Shell- und Konsolenprozesse sind danach weg.
+8. Die Konsole läuft mit den normalen Rechten des angemeldeten Benutzers (`whoami /groups` zeigt keine erhöhte Sitzung).

@@ -7,6 +7,7 @@ import {applock} from '../models';
 import {engine} from '../models';
 import {logins} from '../models';
 import {hostsource} from '../models';
+import {localshell} from '../models';
 
 export function ApplyUpdate():Promise<void>;
 
@@ -95,6 +96,10 @@ export function ListProfiles():Promise<Array<store.Profile>>;
 export function ListRoles():Promise<Array<termix.Role>>;
 
 export function LoadHosts():Promise<main.HostsResult>;
+
+export function LocalShellOpen(arg1:string,arg2:string,arg3:number,arg4:number):Promise<void>;
+
+export function LocalShells():Promise<Array<localshell.Shell>>;
 
 export function LockNow():Promise<void>;
 
