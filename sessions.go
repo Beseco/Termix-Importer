@@ -35,7 +35,7 @@ func newSessions() *sessions {
 	return &sessions{
 		ssh:   map[string]*sshterm.Session{},
 		local: localshell.NewManager(),
-		rdp: rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
+		rdp:   rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
 	}
 }
 
