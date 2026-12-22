@@ -97,6 +97,7 @@ func settings() (zentrale.Config, error) {
 			return cfg, err
 		}
 	}
+	cfg.DataDir = "/data"
 	cfg.TrustTest = os.Getenv("RAXOON_TRUST") == "test"
 	cfg.AdminToken = os.Getenv("RAXOON_ADMIN_TOKEN")
 	if f := os.Getenv("RAXOON_ADMIN_TOKEN_FILE"); f != "" {

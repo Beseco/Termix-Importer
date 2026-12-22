@@ -57,7 +57,17 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`
+	if err = initSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// initSchema legt fehlende Tabellen an, ergänzt Spalten älterer Stände und setzt die Schemaversion.
+// Sie wird beim Start und nach dem Wiederherstellen einer Sicherung ausgeführt.
+func initSchema(db *sql.DB) error {
+	_, err := db.Exec(`
  CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT,path TEXT UNIQUE NOT NULL);
  CREATE TABLE IF NOT EXISTS hosts(id INTEGER PRIMARY KEY AUTOINCREMENT,
  folder TEXT REFERENCES folders(path) ON UPDATE CASCADE, data TEXT NOT NULL);
@@ -83,11 +93,10 @@ func Open(path string) (*sql.DB, error) {
 	if err == nil {
 		err = migrate(db)
 	}
-	if err != nil {
-		db.Close()
-		return nil, err
+	if err == nil {
+		_, err = db.Exec("PRAGMA user_version = " + strconv.Itoa(schemaVersion))
 	}
-	return db, nil
+	return err
 }
 
 // migrate ergänzt Spalten, die ältere Datenbanken (erstes Testprogramm) noch nicht haben.

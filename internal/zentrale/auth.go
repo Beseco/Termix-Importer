@@ -51,6 +51,7 @@ type server struct {
 	cfg Config
 
 	mu         sync.Mutex
+	restoreMu  sync.Mutex
 	challenges map[string]challenge
 	sessions   map[string]session // Schlüssel: SHA-256 des Tokens
 	failures   map[string]failState

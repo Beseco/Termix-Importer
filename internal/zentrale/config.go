@@ -29,6 +29,10 @@ type Config struct {
 	TrustTest  bool   `json:"-"`
 	AdminToken string `json:"-"` // Betreiber-Zugang für die erste Einrichtung
 
+	// DataDir ist das Datenverzeichnis (Volume). Dort legt die Zentrale automatische Sicherungen
+	// unter „sicherungen/“ ab. Leer: Sichern und Wiederherstellen sind abgeschaltet.
+	DataDir string `json:"-"`
+
 	// ExportKey unterschreibt Exportdateien (Ed25519). Liegt nur im Datenvolumen, nie in der Datenbank.
 	ExportKey ed25519.PrivateKey `json:"-"`
 

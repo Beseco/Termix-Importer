@@ -52,4 +52,44 @@ Für beide Listen gilt GET zum Lesen und POST zum Anlegen. Mit angehängter Kenn
 
 Passwort- und Schlüsselfelder ergeben HTTP 400. Auch in Freitexten wie Notizen und Tags dürfen keine Geheimnisse stehen. Diese Texte werden unverändert gespeichert.
 
+## Sichern und Wiederherstellen
+
+Beides geht nur für Verwalter (Betreiber-Token oder Mitglied einer Gruppe mit Merkmal „admin“), alle anderen bekommen 403.
+
+**Sichern (im laufenden Betrieb):**
+
+```sh
+curl -ksS -H "$T" -OJ "$api/admin/backup"
+```
+
+Das liefert eine Datei `raxoon-zentrale-JJJJ-MM-TT-HHMM.sqlite` (eine konsistente Kopie, die Zentrale muss dafür nicht angehalten werden). Im Protokoll steht ein Eintrag „sicherung“.
+
+**Was die Sicherung enthält:** alles aus der Datenbank – Server, Ordner, Benutzer, Gruppen, Freigaben, Geräte (nur öffentliche Geräteschlüssel), Passwort-Hashes (argon2id, keine Klartextpasswörter) und das Protokoll. Die Datei gehört deshalb wie ein Passwort-Tresor behandelt (nicht unverschlüsselt auf Freigaben oder in E-Mails; sie wird von der Zentrale nicht verschlüsselt).
+
+**Was sie nicht enthält** (liegt als Datei im Datenvolumen `/data` oder in der Umgebung und muss bei einem Serverumzug extra mitgenommen werden):
+- `/data/server.pem` – Zertifikat samt privatem Schlüssel der Zentrale. Fehlt es, erzeugt die Zentrale ein neues; dann stimmt der Fingerabdruck in den Raxoon-Programmen nicht mehr und muss neu bestätigt werden.
+- `/data/export-key.pem` – Schlüssel, mit dem Exportdateien unterschrieben werden. Fehlt er, entsteht ein neuer; Sprung-Hosts mit dem alten öffentlichen Schlüssel lehnen neue Exportdateien dann ab.
+- Betreiber-Token, Anmeldeweg, LDAP-Einstellungen und Tier-Regeln (Umgebungsvariablen bzw. Konfigurationsdatei im Compose-Projekt).
+
+**Wiederherstellen:**
+
+```sh
+curl -ksS -H "$T" "$api/admin/restore" \
+  -F bestaetigung=WIEDERHERSTELLEN -F datei=@raxoon-zentrale-2026-12-22-1030.sqlite
+```
+
+Das Feld `bestaetigung` muss vor der Datei stehen und genau `WIEDERHERSTELLEN` enthalten, sonst passiert nichts. Ablauf: Die Zentrale prüft die Datei (ist SQLite, Integritätsprüfung, alle Tabellen der Zentrale vorhanden, Schemaversion nicht neuer als diese Zentrale, keine Verweise ins Leere). Kaputte, fremde oder zu neue Dateien werden mit 422 und der Meldung „… Es wurde nichts verändert.“ abgelehnt. Dann legt sie eine **Vorsicherung** des aktuellen Stands unter `/data/sicherungen/vor-wiederherstellung-JJJJ-MM-TT-HHMMSS.sqlite` an (misslingt das, wird nichts verändert) und tauscht die Datenbank atomar aus – ohne Neustart des Containers. Anmeldungen bleiben bestehen, solange es das Konto auch in der Sicherung gibt. Im Protokoll steht „wiederherstellung“ (der Eintrag liegt in der neuen Datenbank, nach dem Austausch). Sicherungen älterer Zentralen (ohne Schemaversion) werden angenommen und ergänzt. Größtes Hochladen: 1 GB. Vorsicherungen werden nicht automatisch gelöscht; bei Bedarf von Hand aufräumen.
+
+Eine Wiederherstellung rückgängig machen: die Vorsicherung aus `/data/sicherungen/` mit demselben Befehl wieder hochladen (vorher herunterkopieren: `docker compose cp raxoon-zentrale:/data/sicherungen/<Datei> .`).
+
+**Sichern per Volume-Kopie** (auch für den Serverumzug): Zentrale anhalten, dann das ganze Volume kopieren – das enthält Datenbank, Zertifikat und Schlüssel zusammen:
+
+```sh
+docker compose stop raxoon-zentrale
+docker run --rm -v <Projektname>_daten:/data -v "$PWD":/sicherung alpine tar czf /sicherung/zentrale-daten.tgz -C /data .
+docker compose start raxoon-zentrale
+```
+
+Zurückspielen in ein leeres Volume: `tar xzf` in umgekehrter Richtung bei angehaltener Zentrale. Nicht bei laufender Zentrale einzelne Datenbankdateien kopieren, das kann eine inkonsistente Sicherung ergeben.
+
 Mit `docker compose down` beenden. Das Volume mit Datenbank und selbst erzeugtem Zertifikat samt privatem Schlüssel bleibt erhalten.
