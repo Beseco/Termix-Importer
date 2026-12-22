@@ -63,8 +63,36 @@ drun -e CGO_ENABLED=0 $IMG sh -c '
 ' || fehler "Tests des Hauptpakets fehlgeschlagen."
 
 schritt "5/6 Windows-Programm vorab bauen und prüfen"
+# Ohne Windows-Ressource (.syso) zeigt Windows nur das Standard-Symbol (Todo #2291). „wails build“ erzeugt sie
+# in der Release-Aktion; hier ohne Wails mit go-winres: Symbol, Manifest und Versionsinfo wie bei Wails.
 mkdir -p build/testprogramm
+name=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' wails.json)
+firma=$(sed -n 's/.*"companyName": *"\([^"]*\)".*/\1/p' wails.json)
+komm=$(sed -n 's/.*"comments": *"\([^"]*\)".*/\1/p' wails.json)
+rechte=$(sed -n 's/.*"copyright": *"\([^"]*\)".*/\1/p' wails.json)
+res=build/testprogramm/res
+rm -rf "$res"; mkdir -p "$res"
+sed -e "s/{{\.Name}}/$name/g" -e "s/{{\.Info\.ProductVersion}}/$v_app/g" build/windows/wails.exe.manifest > "$res/manifest.xml"
+trap 'rm -f rsrc_windows_amd64.syso' EXIT
+cp build/windows/icon.ico "$res/icon.ico"
+cat > "$res/winres.json" <<JSON
+{
+  "RT_GROUP_ICON": {"APP": {"0000": "icon.ico"}},
+  "RT_MANIFEST": {"#1": {"0409": "manifest.xml"}},
+  "RT_VERSION": {"#1": {"0000": {
+    "fixed": {"file_version": "$v_app.0", "product_version": "$v_app.0"},
+    "info": {"0409": {"ProductVersion": "$v_app", "CompanyName": "$firma", "FileDescription": "$name", "LegalCopyright": "$rechte", "ProductName": "$name", "Comments": "$komm"}}
+  }}}
+}
+JSON
+drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@latest && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
+[ -s rsrc_windows_amd64.syso ] || fehler "Windows-Ressource fehlt nach go-winres."
 drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/Raxoon.exe . && ls -l build/testprogramm/Raxoon.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
+rm -f rsrc_windows_amd64.syso
+# Symbol-Prüfung: Die EXE muss Symbolgruppen enthalten, sonst zeigt Windows das Standard-Symbol.
+drun -u "$(id -u):$(id -g)" $IMG sh -c "$ROOT/build/testprogramm/bin/go-winres extract --dir $res/extrakt build/testprogramm/Raxoon.exe" >/dev/null || fehler "Die EXE enthält keine Windows-Ressource (Symbol fehlt)."
+{ ls "$res"/extrakt/* 2>/dev/null | grep -qi '\.ico$' && grep -q 'RT_MANIFEST' "$res"/extrakt/winres.json; } || fehler "Die EXE enthält kein Programmsymbol – Windows zeigt dann das Standard-Symbol (Todo #2291)."
+echo "Symbol, Manifest und Versionsinfo sind in der EXE eingebettet"
 
 schritt "6/6 Zentrale bauen (Linux)"
 drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
