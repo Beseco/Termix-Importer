@@ -258,3 +258,20 @@ func TestCentralBackupRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestRichtlinieAusMeLesen(t *testing.T) {
+	p, ok := parsePolicy([]byte(`{"account":"x","policy":{"appLockRequired":true,"appLockMaxIdleMinutes":10}}`))
+	if !ok || !p.AppLockRequired || p.AppLockMaxIdleMinutes != 10 {
+		t.Fatalf("%+v %v", p, ok)
+	}
+	// Ältere Zentrale ohne Richtlinie: nichts ändern.
+	if _, ok := parsePolicy([]byte(`{"account":"x"}`)); ok {
+		t.Fatal("Richtlinie erfunden")
+	}
+	if _, ok := parsePolicy([]byte(`kaputt`)); ok {
+		t.Fatal("Müll angenommen")
+	}
+	if p, _ := parsePolicy([]byte(`{"policy":{"appLockRequired":true,"appLockMaxIdleMinutes":-5}}`)); p.AppLockMaxIdleMinutes != 0 {
+		t.Fatalf("negative Zeit: %+v", p)
+	}
+}

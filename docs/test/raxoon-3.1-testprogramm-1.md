@@ -21,3 +21,15 @@ Nur an einer getrennten Testzentrale mit Testdaten durchführen. Beim Wiederhers
 3. Dieselbe Datei erneut wählen. Die Warnung zum Ersetzen aller Daten und zur automatischen Sicherung bestätigen. Nach der Erfolgsmeldung sind Testgruppe und Testserver ohne manuelles Neuladen verschwunden.
 4. Eine ungültige Testdatei mit der Endung .sqlite auswählen und bestätigen. Die Zentrale meldet einen Fehler, die Daten bleiben erhalten.
 5. Als Benutzer ohne Verwaltungsrechte anmelden. Die Sicherung ist nicht zugänglich.
+
+### Prüfschritt 3: App-Sperre von der Zentrale vorschreiben (Todo #2313)
+
+Voraussetzung: Verwalter-Anmeldung, ein zweiter PC bzw. Benutzer ohne Verwaltungsrechte, am Test-PC ist die App-Sperre in den Einstellungen zunächst **aus**.
+
+1. Als Verwalter „Zentrale verwalten → Vorgaben“ öffnen, „App-Sperre ist Pflicht“ einschalten, 10 Minuten eintragen, speichern. Im Register „Protokoll“ steht der Eintrag „richtlinie-speichern“.
+2. Am Test-PC die Serverliste öffnen (oder Raxoon neu starten), dann Einstellungen → Sicherheit: Der Schalter ist an und ausgegraut, Hinweis „Von der Zentrale vorgeschrieben“; im Auswahlfeld gibt es nur Zeiten bis 10 Minuten („Nie“ und 15/30/60 fehlen). Eine kürzere Zeit (5 Minuten) lässt sich wählen und speichern.
+3. Windows sperren (Win+L) und wieder entsperren: Raxoon ist gesperrt und lässt sich mit Windows Hello bzw. Windows-Passwort öffnen. Nach 10 Minuten ohne Eingabe sperrt Raxoon von selbst.
+4. Netzwerk trennen bzw. Zentrale stoppen, Raxoon beenden und neu starten: Raxoon sperrt trotzdem beim Start, die Einstellung bleibt ausgegraut.
+5. Datei `settings.json` im Raxoon-Ordner von Hand auf `"appLock": false` ändern und Raxoon starten: Die Sperre ist weiter an.
+6. Als Verwalter die Pflicht wieder ausschalten, am Test-PC die Serverliste neu laden: Schalter und Zeiten sind wieder frei wählbar.
+7. Als Benutzer ohne Verwaltungsrechte: Das Register „Vorgaben“ fehlt.

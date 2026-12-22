@@ -68,9 +68,11 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.mu.Lock()
 	if a.lockStop != nil {
 		close(a.lockStop)
 	}
+	a.mu.Unlock()
 	a.sess.closeAll()
 }
 
@@ -143,7 +145,12 @@ func (a *App) Version() string { return Version }
 // StartPage lets TERMIX_EXPLORER_PAGE open a specific page (hosts, sync, history, settings).
 func (a *App) StartPage() string { return store.Env("PAGE") }
 
+// GetSettings returns the settings with the Zentrale's policy already applied.
 func (a *App) GetSettings() (store.Settings, error) { return a.store.Settings() }
+
+// GetPolicy returns the last known policy of the Zentrale (kept locally, valid offline too).
+// The settings page greys out what it prescribes.
+func (a *App) GetPolicy() store.Policy { return a.store.Policy() }
 
 func (a *App) SaveSettings(s store.Settings) error {
 	if a.locked() {
@@ -255,6 +262,9 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	r, err := hostsource.Load(cfg)
 	if err != nil {
 		return HostsResult{}, err
+	}
+	if r.Mode == hostsource.ModeCentral {
+		a.refreshPolicy(s)
 	}
 	hosts := r.Hosts
 	folders := map[string]bool{}

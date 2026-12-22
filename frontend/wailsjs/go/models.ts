@@ -600,6 +600,20 @@ export namespace sources {
 
 export namespace store {
 	
+	export class Policy {
+	    appLockRequired: boolean;
+	    appLockMaxIdleMinutes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Policy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appLockRequired = source["appLockRequired"];
+	        this.appLockMaxIdleMinutes = source["appLockMaxIdleMinutes"];
+	    }
+	}
 	export class SourceConfig {
 	    host: string;
 	    port: number;

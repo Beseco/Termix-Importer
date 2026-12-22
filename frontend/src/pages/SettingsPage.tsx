@@ -60,6 +60,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const f = useFormStyles()
     const notify = useNotify()
     const [s, setS] = useState<Settings | null>(null)
+    const [policy, setPolicy] = useState<{ appLockRequired: boolean; appLockMaxIdleMinutes: number }>({appLockRequired: false, appLockMaxIdleMinutes: 0})
     const [saved, setSaved] = useState('')
     const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null)
     const [testing, setTesting] = useState(false)
@@ -95,6 +96,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
         return () => clearTimeout(t)
     }, [exportKey])
     useEffect(() => {
+        App.GetPolicy().then(setPolicy).catch(() => undefined)
         App.GetSettings().then(st => {
             setSaved(JSON.stringify(st))
             if (st.hostSource === 'termix' && !st.termixUrl && !st.apiKey) st.hostSource = 'local'
@@ -377,14 +379,25 @@ export default function SettingsPage(p: { onSaved: () => void }) {
             <Pane id="sicherheit" tab={tab}>
             <Section title="Sicherheit"
                      description="Die App-Sperre schützt vor Zugriff am unbeaufsichtigten PC. Entsperrt wird mit Windows Hello (falls eingerichtet) oder der Windows-Anmeldung.">
+                {policy.appLockRequired && (
+                    <MessageBar intent="info"><MessageBarBody>
+                        Von der Zentrale vorgeschrieben: Die App-Sperre ist immer eingeschaltet
+                        {policy.appLockMaxIdleMinutes > 0 ? ` und sperrt spätestens nach ${policy.appLockMaxIdleMinutes} Minuten Inaktivität (kürzere Zeiten dürfen Sie wählen)` : ''}.
+                        Das gilt auch, wenn die Zentrale gerade nicht erreichbar ist. Entsperrt wird mit Windows Hello oder Ihrem Windows-Passwort.
+                    </MessageBarBody></MessageBar>
+                )}
                 <Switch label="App-Sperre beim Start, bei Windows-Sperre und nach Inaktivität" checked={s.appLock}
+                        disabled={policy.appLockRequired}
                         onChange={(_, d) => set({appLock: d.checked})}/>
                 <div className={f.grid}>
                     <Field label="Automatisch sperren nach">
                         <Dropdown disabled={!s.appLock} value={AUTOLOCK[s.autoLockMinutes] ?? `${s.autoLockMinutes} Minuten`}
                                   selectedOptions={[String(s.autoLockMinutes)]}
                                   onOptionSelect={(_, d) => set({autoLockMinutes: Number(d.optionValue ?? 15)})}>
-                            {Object.entries(AUTOLOCK).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
+                            {Object.entries(AUTOLOCK)
+                                .filter(([k]) => !policy.appLockRequired || policy.appLockMaxIdleMinutes <= 0
+                                    || (Number(k) > 0 && Number(k) <= policy.appLockMaxIdleMinutes))
+                                .map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                         </Dropdown>
                     </Field>
                 </div>

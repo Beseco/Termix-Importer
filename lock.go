@@ -86,12 +86,27 @@ func (a *App) initLock() {
 		return
 	}
 	a.lock.Engage(applock.ReasonStart)
+	a.startLockWatch()
+	go a.lock.Verifier.Method() // pick the method early (helper start takes a moment)
+}
+
+// startLockWatch starts the watcher (Windows lock, idle time) once. It reads the settings on
+// every round, so it also works when the lock is switched on later (e.g. by a policy of the
+// Zentrale that arrives while Raxoon is running).
+func (a *App) startLockWatch() {
+	if a.lock == nil || lockDisabledForTests() {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lockStop != nil {
+		return
+	}
 	a.lockStop = make(chan struct{})
 	go a.lock.Watch(a.lockStop, func() bool {
 		st, err := a.store.Settings()
 		return err == nil && st.AppLock && applock.SessionLocked()
 	}, applock.IdleTime)
-	go a.lock.Verifier.Method() // pick the method early (helper start takes a moment)
 }
 
 func (a *App) locked() bool { return a.lock != nil && a.lock.Locked() }

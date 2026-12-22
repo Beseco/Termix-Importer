@@ -202,6 +202,8 @@ func (s *Store) Settings() (Settings, error) {
 		return st, err
 	}
 	st.APIKey = key
+	// Die Richtlinie der Zentrale gilt bei jedem Lesen – eine geänderte settings.json hebelt sie nicht aus.
+	st = ApplyPolicy(st, s.policyLocked())
 	if st.ShareRoles == nil {
 		st.ShareRoles = []string{}
 	}
@@ -218,6 +220,7 @@ func (s *Store) SaveSettings(st Settings) error {
 		return err
 	}
 	st.APIKey = ""
+	st = ApplyPolicy(st, s.policyLocked())
 	return s.writeJSON("settings.json", st)
 }
 

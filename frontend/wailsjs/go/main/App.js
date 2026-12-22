@@ -142,6 +142,10 @@ export function GetLoginProfiles() {
   return window['go']['main']['App']['GetLoginProfiles']();
 }
 
+export function GetPolicy() {
+  return window['go']['main']['App']['GetPolicy']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }

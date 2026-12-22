@@ -24,7 +24,7 @@ import (
 // is a Verwalter (group with the "admin" mark). The UI only hides what is not allowed.
 
 // adminPath: only the administration part of the API, no hosts or sign-in.
-var adminPath = regexp.MustCompile(`^(me|users|groups|grants|devices|audit|admin/targets|admin/settings|export/key|admin/import/(plan|apply))(/[0-9]+(/(password|members|approve)(/[0-9]+)?)?)?$`)
+var adminPath = regexp.MustCompile(`^(me|admin/policy|users|groups|grants|devices|audit|admin/targets|admin/settings|export/key|admin/import/(plan|apply))(/[0-9]+(/(password|members|approve)(/[0-9]+)?)?)?$`)
 
 func checkAdminCall(method, path string) error {
 	switch method {

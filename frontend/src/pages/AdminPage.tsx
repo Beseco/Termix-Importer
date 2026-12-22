@@ -15,10 +15,10 @@ import ImportTermixTab from './ImportTermixTab'
 import {useNotify} from '../components/notify'
 import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
 import {
-    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CSettings, CTargets, CUser, PERM_LABEL,
+    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL,
 } from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'backup' | 'audit' | 'server'
+type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server'
 
 interface Data {
     me: CMe | null
@@ -114,6 +114,7 @@ export default function AdminPage() {
                 <Tab value="import">Aus Termix übernehmen</Tab>
                 <Tab value="settings">Tier-Konten &amp; Export</Tab>
                 <Tab value="audit">Protokoll</Tab>
+                {d.me?.admin && <Tab value="policy">Vorgaben</Tab>}
                 {d.me?.admin && <Tab value="backup">Sicherung</Tab>}
                 <Tab value="server">Server</Tab>
             </TabList>
@@ -128,6 +129,7 @@ export default function AdminPage() {
                 {tab === 'groups' && <GroupsTab d={d} run={run}/>}
                 {tab === 'grants' && <GrantsTab d={d} run={run} reload={load}/>}
                 {tab === 'devices' && <DevicesTab run={run}/>}
+                {tab === 'policy' && d.me.admin && <PolicyTab policy={d.me.policy} run={run}/>}
                 {tab === 'backup' && d.me.admin && <BackupTab reload={() => {
                     setD(EMPTY)
                     centralChanged()
@@ -740,6 +742,29 @@ function AuditTab() {
             )}
         </Section>
     )
+}
+
+function PolicyTab({policy, run}: { policy?: CPolicy, run: (what: string, f: () => Promise<unknown>, ok?: string) => Promise<boolean> }) {
+    const [on, setOn] = useState(!!policy?.appLockRequired)
+    const [mins, setMins] = useState(String(policy?.appLockMaxIdleMinutes ?? 0))
+    useEffect(() => {
+        setOn(!!policy?.appLockRequired)
+        setMins(String(policy?.appLockMaxIdleMinutes ?? 0))
+    }, [policy?.appLockRequired, policy?.appLockMaxIdleMinutes])
+    const bad = !/^\d+$/.test(mins) || Number(mins) > 1440
+    return <Section title="App-Sperre vorschreiben"
+                    description="Gilt für alle Raxoon-Programme dieser Zentrale. Die Einstellung ist am PC ausgegraut und gilt auch, wenn die Zentrale nicht erreichbar ist. Kürzere Zeiten dürfen Benutzer selbst wählen. Neue Vorgaben kommen bei der nächsten Serverliste am PC an.">
+        <Switch label="App-Sperre ist Pflicht (beim Start, bei Windows-Sperre und nach Inaktivität)" checked={on}
+                onChange={(_, x) => setOn(x.checked)}/>
+        <Field label="Spätestens sperren nach (Minuten, 0 = keine Grenze)" style={{maxWidth: 360}}
+               validationMessage={bad ? 'Zahl von 0 bis 1440' : undefined}>
+            <Input value={mins} disabled={!on} onChange={(_, x) => setMins(x.value)} inputMode="numeric"/>
+        </Field>
+        <div><Button appearance="primary" disabled={bad}
+                     onClick={() => run('Vorgaben speichern', () => call('PUT', 'admin/policy',
+                         {appLockRequired: on, appLockMaxIdleMinutes: on ? Number(mins) : 0}), 'Vorgaben gespeichert')}>
+            Speichern</Button></div>
+    </Section>
 }
 
 function BackupTab({reload}: {reload: () => void}) {

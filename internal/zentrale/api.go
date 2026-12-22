@@ -89,7 +89,8 @@ func initSchema(db *sql.DB) error {
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, computer TEXT NOT NULL,
  pubkey TEXT UNIQUE NOT NULL, approved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_seen TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
- action TEXT NOT NULL, detail TEXT NOT NULL);`)
+ action TEXT NOT NULL, detail TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
 	if err == nil {
 		err = migrate(db)
 	}
@@ -241,9 +242,11 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p *principal) 
 	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest, "login": p.method}
 	if p.all {
 		out["groups"] = []string{}
+		out["policy"] = s.loadPolicy(r.Context())
 		writeJSON(w, 200, out)
 		return
 	}
+	out["policy"] = s.loadPolicy(r.Context())
 	out["baseName"], out["tier"] = p.base, nil
 	if p.hasTier {
 		out["tier"] = p.rule.Tier

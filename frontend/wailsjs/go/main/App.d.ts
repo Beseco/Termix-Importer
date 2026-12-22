@@ -80,6 +80,8 @@ export function GetLoginProfiles():Promise<Array<logins.Profile>>;
 
 export function GetSettings():Promise<store.Settings>;
 
+export function GetPolicy():Promise<store.Policy>;
+
 export function HostStatus():Promise<Record<number, main.HostState>>;
 
 export function Install():Promise<void>;

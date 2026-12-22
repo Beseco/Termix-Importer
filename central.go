@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -232,4 +233,50 @@ func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 		lg.Domain = acc.Domain
 	}
 	return lg
+}
+
+// parsePolicy reads the policy from the answer of GET /v1/me. ok is false when the Zentrale
+// sends none (older version): then the policy known so far stays.
+func parsePolicy(body []byte) (store.Policy, bool) {
+	var m struct {
+		Policy *store.Policy `json:"policy"`
+	}
+	if json.Unmarshal(body, &m) != nil || m.Policy == nil {
+		return store.Policy{}, false
+	}
+	p := *m.Policy
+	if p.AppLockMaxIdleMinutes < 0 {
+		p.AppLockMaxIdleMinutes = 0
+	}
+	return p, true
+}
+
+// rememberPolicy keeps a new policy on this PC and makes sure the lock watcher runs.
+// An unreachable Zentrale never calls this, so the last known policy stays in force.
+func (a *App) rememberPolicy(p store.Policy) {
+	if a.store.Policy() != p {
+		if err := a.store.SavePolicy(p); err != nil {
+			return
+		}
+	}
+	if s, err := a.store.Settings(); err == nil && s.AppLock {
+		a.startLockWatch()
+	}
+}
+
+// refreshPolicy asks the live Zentrale for its policy (once per list load).
+func (a *App) refreshPolicy(s store.Settings) {
+	c, err := a.centralClient(s)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
+	defer cancel()
+	body, err := c.Call(ctx, "GET", "me", nil)
+	if err != nil {
+		return
+	}
+	if p, ok := parsePolicy(body); ok {
+		a.rememberPolicy(p)
+	}
 }
