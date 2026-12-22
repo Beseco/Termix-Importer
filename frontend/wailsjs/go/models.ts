@@ -287,6 +287,20 @@ export namespace main {
 	        this.firstError = source["firstError"];
 	    }
 	}
+	export class TermixImportSource {
+	    configured: boolean;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TermixImportSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.configured = source["configured"];
+	        this.url = source["url"];
+	    }
+	}
 	export class ExportKeyStatus {
 	    fingerprint: string;
 	    error: string;

@@ -26,6 +26,18 @@ export function CentralChangePassword(arg1, arg2) {
   return window['go']['main']['App']['CentralChangePassword'](arg1, arg2);
 }
 
+export function CentralImportApply(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralImportApply'](arg1, arg2, arg3);
+}
+
+export function CentralImportPlan(arg1, arg2) {
+  return window['go']['main']['App']['CentralImportPlan'](arg1, arg2);
+}
+
+export function CentralImportSource() {
+  return window['go']['main']['App']['CentralImportSource']();
+}
+
 export function CentralLogin(arg1, arg2) {
   return window['go']['main']['App']['CentralLogin'](arg1, arg2);
 }

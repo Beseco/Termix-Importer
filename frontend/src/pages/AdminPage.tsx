@@ -11,13 +11,14 @@ import {
 import {App, errMsg, formatDate} from '../api'
 import {Page, Section} from '../components/layout'
 import {ConfirmDialog} from '../components/dialogs'
+import ImportTermixTab from './ImportTermixTab'
 import {useNotify} from '../components/notify'
 import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
 import {
     AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CSettings, CTargets, CUser, PERM_LABEL,
 } from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'settings' | 'audit' | 'server'
+type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'audit' | 'server'
 
 interface Data {
     me: CMe | null
@@ -110,6 +111,7 @@ export default function AdminPage() {
                 <Tab value="groups">Gruppen ({d.groups.length})</Tab>
                 <Tab value="grants">Freigaben ({d.grants.length})</Tab>
                 {d.settings?.deviceLogin && <Tab value="devices">Geräte</Tab>}
+                <Tab value="import">Aus Termix übernehmen</Tab>
                 <Tab value="settings">Tier-Konten &amp; Export</Tab>
                 <Tab value="audit">Protokoll</Tab>
                 <Tab value="server">Server</Tab>
@@ -125,6 +127,7 @@ export default function AdminPage() {
                 {tab === 'groups' && <GroupsTab d={d} run={run}/>}
                 {tab === 'grants' && <GrantsTab d={d} run={run} reload={load}/>}
                 {tab === 'devices' && <DevicesTab run={run}/>}
+                {tab === 'import' && <ImportTermixTab groups={d.groups} reload={load}/>}
                 {tab === 'settings' && <SettingsTab d={d}/>}
                 {tab === 'audit' && <AuditTab/>}
                 {tab === 'server' && <ServerTab d={d}/>}

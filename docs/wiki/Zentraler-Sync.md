@@ -12,6 +12,8 @@ Diese Seite richtet sich an Admins. Die Einrichtung im Explorer selbst steht unt
 - Ein Tier-Tag aus der Quelle (z. B. Proxmox-Tag `tier1`) ersetzt den bisherigen Tier-Tag.
 - Der Container liest die Profildatei bei jedem Lauf neu. Nach einem neuen Export ist kein Neustart nötig.
 
+> **Hinweis Raxoon 3:** Die Server aus Termix in die neue Zentrale zu übernehmen geht jetzt direkt in Raxoon unter „Zentrale verwalten → Aus Termix übernehmen“ (mit Vorschau und Freigaben für Gruppen), ohne Befehl am Server. Der Befehl `uebernahme` der Zentrale bleibt als Alternative. Siehe `cmd/raxoon-zentrale/README.md`.
+
 ## Voraussetzungen
 
 - Termix läuft als Docker-Container mit einer `docker-compose.yml`.

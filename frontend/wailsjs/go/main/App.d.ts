@@ -20,6 +20,12 @@ export function CentralExport(arg1:number,arg2:string,arg3:number):Promise<strin
 
 export function CentralChangePassword(arg1:string,arg2:string):Promise<void>;
 
+export function CentralImportApply(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function CentralImportPlan(arg1:string,arg2:string):Promise<string>;
+
+export function CentralImportSource():Promise<main.TermixImportSource>;
+
 export function CentralLogin(arg1:string,arg2:string):Promise<void>;
 
 export function CentralLogout():Promise<void>;
