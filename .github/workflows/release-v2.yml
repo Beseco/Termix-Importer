@@ -1,10 +1,10 @@
-name: Raxoon 2 – Release
+name: Raxoon – Release (v2.* und v3.*)
 
-# Push a tag like v2.8.0 → builds Raxoon.exe (plus a copy named TermixExplorer.exe for old installs) and publishes a GitHub
+# Push a tag like v2.8.0 or v3.1.0 → builds Raxoon.exe (plus a copy named TermixExplorer.exe for old installs) and publishes a GitHub
 # release. Running Explorers find it via the update check.
 on:
   push:
-    tags: ["v2.*"]
+    tags: ["v2.*", "v3.*"]
 
 permissions:
   contents: write

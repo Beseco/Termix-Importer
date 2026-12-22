@@ -43,7 +43,8 @@ echo "Update-Adressen unverändert"
 # Übergang Termix Explorer -> Raxoon: Release muss dieselbe Datei auch als TermixExplorer.exe anhängen.
 grep -q 'TermixExplorer.exe.sha256' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
 grep -q 'build/bin/TermixExplorer.exe' tools/publish-gitea.ps1 || fehler "tools/publish-gitea.ps1 hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
-echo "Release hängt zusätzlich TermixExplorer.exe an"
+grep -q '"v3\.\*"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion baut keine Tags v3.* (Raxoon 3 würde nie veröffentlicht)."
+echo "Release hängt zusätzlich TermixExplorer.exe an und baut v2.* und v3.*"
 
 schritt "2/6 Oberfläche bauen"
 (cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
