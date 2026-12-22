@@ -17,6 +17,17 @@ drun() { # Go-Kommando im Container, Projekt über „klaus“ eingebunden
 	docker run --rm --volumes-from klaus -w "$ROOT" "$@"
 }
 
+schritt "0/6 Quellordner sauber (Übernahme nach main)"
+# Dateien, die nicht dem Projekt-Benutzer gehören (z. B. von einem Docker-Lauf als root erzeugt) und noch nicht
+# in Git sind, lassen sich später nicht löschen und blockieren die Übernahme nach main
+# („untracked working tree files would be overwritten“, Fehler #2285). Ausgaben gehören nach build/.
+fremd=$(git ls-files --others --exclude-standard | while read -r f; do
+	case "$f" in build/*) continue ;; esac
+	[ "$(stat -c %u "$f")" = "$(id -u)" ] || echo "$f"
+done)
+[ -z "$fremd" ] || fehler "Unversionierte Dateien gehören einem anderen Benutzer und blockieren die Übernahme nach main: $(echo "$fremd" | head -5 | tr '\n' ' ')– Docker-Läufe, die Dateien schreiben, mit -u \$(id -u):\$(id -g) starten oder nach build/ schreiben."
+echo "Keine fremden unversionierten Dateien"
+
 schritt "1/6 Versionsnummer und Update-Adressen"
 v_app=$(sed -n 's/^const Version = "\(.*\)"/\1/p' app.go)
 v_wails=$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json)
