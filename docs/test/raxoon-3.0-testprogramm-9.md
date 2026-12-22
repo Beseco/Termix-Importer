@@ -23,3 +23,8 @@ Drei Bereiche, jede Einstellung nur an einem Ort. Jeder zeigt unter der Übersch
 6. **Ohne Zentrale** (Einzelplatz usw.): Mein Konto sagt, dass keine Anmeldung besteht; die Anmeldeprofile gibt es trotzdem.
 
 Noch nicht enthalten: Aufforderung, ein vom Verwalter vergebenes Startpasswort beim ersten Anmelden zu ändern (die Zentrale meldet dafür noch kein Kennzeichen), und die Version der Zentrale im Register Server.
+
+### Prüfschritt 18: Leere Serverliste nennt den Grund (Todo #2301)
+Wichtig zu `benutzer-anlegen --admin <Konto>`: Das Konto ist danach nur in der Gruppe „Zentrale-Betreiber“, und die hat in den Beispieldaten **keine Freigabe**. Nach dem ersten Anmelden ist die Liste deshalb leer. Füge dich unter „Zentrale verwalten → Gruppen“ selbst einer Gruppe mit Freigabe hinzu (z. B. „Verwalter“) oder gib „Zentrale-Betreiber“ unter „Freigaben“ einen Ordner frei. Danach die Beispieldaten als „Nachname“ prüfen.
+1. Angemeldet, nichts freigegeben → statt einer leeren Fläche: „Für dein Konto … ist noch nichts freigegeben. Deine Gruppen: …“. Verwalter sehen zusätzlich den Knopf **Zu den Freigaben** (springt direkt dorthin), alle anderen: „Bitte einen Verwalter, dir Server freizugeben.“
+2. Server sind da, aber Filter (Nur erreichbare, Tier, Zustand, Typ, Suche) blenden alles aus → „X Server sind durch Filter ausgeblendet“ mit Knopf **Filter zurücksetzen** (gilt für jeden Speicherort).

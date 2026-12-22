@@ -204,7 +204,7 @@ export default function App() {
                         {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
                         <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
                             <ErrorBoundary>
-                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings} onOpenSettings={() => { try { localStorage.setItem('termix-explorer.settings.tab', 'speicher') } catch { /* ignore */ } setPage('settings') }} onOpenAccount={() => setPage('account')}/>
+                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings} onOpenSettings={() => { try { localStorage.setItem('termix-explorer.settings.tab', 'speicher') } catch { /* ignore */ } setPage('settings') }} onOpenAccount={() => setPage('account')} onOpenAdmin={() => setPage('admin')}/>
                             </ErrorBoundary>
                         </div>
                         {page !== 'hosts' && (

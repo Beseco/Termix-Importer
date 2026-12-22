@@ -85,7 +85,7 @@ import {CentralLoginBar} from '../components/CentralLoginBar'
 import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
 import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
-import {CENTRAL_CHANGED, CENTRAL_LOADED, useCentralAdmin} from '../lib/central'
+import {CENTRAL_CHANGED, CENTRAL_LOADED, CMe, call, useCentralAdmin} from '../lib/central'
 import {ConnectionStatus} from '../components/ConnectionStatus'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
 
@@ -171,7 +171,7 @@ function matches(h: Host, q: string): boolean {
 
 let sidCounter = 0
 
-export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void; onOpenAccount?: () => void }) {
+export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void; onOpenAccount?: () => void; onOpenAdmin?: () => void }) {
     const s = useStyles()
     const notify = useNotify()
     const [hosts, setHosts] = useState<Host[]>([])
@@ -290,6 +290,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         return () => window.removeEventListener(CENTRAL_CHANGED, load)
     }, [load])
     const centralAdmin = useCentralAdmin(source.mode === 'central', p.reloadToken)
+    // Who am I at the Zentrale (read-only): only fetched when the list is empty, to explain why.
+    const [me, setMe] = useState<CMe | null>(null)
+    const centralEmpty = source.mode === 'central' && !loading && hosts.length === 0
+    useEffect(() => {
+        if (!centralEmpty) return
+        let live = true
+        call<CMe>('GET', 'me').then(m => live && setMe(m)).catch(() => live && setMe(null))
+        return () => {
+            live = false
+        }
+    }, [centralEmpty, p.reloadToken])
 
     // Termix knows folders only by their stored name. A path that exists only in
     // the old notation ("A\B") is renamed folder by folder; if both notations
@@ -915,10 +926,24 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (
                             <div className={s.empty}>
-                                <Body1>{!hosts.length ? 'Noch keine Hosts geladen.'
-                                    : tier && !tierHosts.length ? `Kein Host hat den Tag „${tier}“. Tier über „Tier zuweisen“ setzen oder „Alle Tiers“ wählen.`
-                                        : onlyReachable && !reachHosts.length && status.size ? 'Von diesem PC ist kein Host erreichbar.'
-                                            : 'Keine Hosts für diesen Filter.'}</Body1>
+                                {!hosts.length && source.mode === 'central' ? <>
+                                    <Body1 block>Für dein Konto{me?.account || source.account ? ` „${me?.account || source.account}“` : ''} ist noch nichts freigegeben.
+                                        {me?.groups?.length ? ` Deine Gruppen: ${me.groups.join(', ')}.` : ' Du bist in keiner Gruppe.'}</Body1>
+                                    {centralAdmin ? <>
+                                        <Body1 block>Gib dir oder einer deiner Gruppen unter „Zentrale verwalten → Freigaben“ einen Ordner frei.</Body1>
+                                        {p.onOpenAdmin && <Button appearance="primary" style={{marginTop: 12}} onClick={() => {
+                                            try { localStorage.setItem('termix-explorer.admin.tab', 'grants') } catch { /* ignore */ }
+                                            p.onOpenAdmin?.()
+                                        }}>Zu den Freigaben</Button>}
+                                    </> : <Body1 block>Bitte einen Verwalter, dir Server freizugeben.</Body1>}
+                                </> : <>
+                                    <Body1 block>{!hosts.length ? 'Noch keine Hosts geladen.'
+                                        : `${hosts.length} Server sind durch Filter ausgeblendet.`}</Body1>
+                                    {hosts.length > 0 && <Button appearance="primary" style={{marginTop: 12}} onClick={() => {
+                                        setQuery(''); setTypeFilter('all'); setStatusFilter('all'); setSelFolder(null); setTreeFilter('')
+                                        if (tier || onlyReachable) void saveView('', false)
+                                    }}>Filter zurücksetzen</Button>}
+                                </>}
                             </div>
                         ) : (
                             <DataGrid items={visible} columns={columns} sortable resizableColumns columnSizingOptions={columnSizing}

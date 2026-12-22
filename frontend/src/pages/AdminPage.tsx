@@ -53,7 +53,14 @@ const red = {color: tokens.colorPaletteRedForeground1}
 /** „Zentrale verwalten“: users, groups, AD links, grants, devices, tier scheme and export file. */
 export default function AdminPage() {
     const notify = useNotify()
-    const [tab, setTab] = useState<Tab>('users')
+    const [tab, setTab] = useState<Tab>(() => {
+        try {
+            const w = localStorage.getItem('termix-explorer.admin.tab')
+            localStorage.removeItem('termix-explorer.admin.tab')
+            if (w === 'grants') return 'grants'
+        } catch { /* ignore */ }
+        return 'users'
+    })
     const [d, setD] = useState<Data>(EMPTY)
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
