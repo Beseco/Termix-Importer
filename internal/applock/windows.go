@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ var (
 	user32                         = windows.NewLazySystemDLL("user32.dll")
 	procGetLastInputInfo           = user32.NewProc("GetLastInputInfo")
 	procGetSystemMetrics           = user32.NewProc("GetSystemMetrics")
+	procAllowSetForeground         = user32.NewProc("AllowSetForegroundWindow")
 	kernel32                       = windows.NewLazySystemDLL("kernel32.dll")
 	procGetTickCount               = kernel32.NewProc("GetTickCount")
 	credui                         = windows.NewLazySystemDLL("credui.dll")
@@ -188,8 +190,15 @@ type HelloVerifier struct{ Helper string }
 
 func (HelloVerifier) Method() string { return "hello" }
 
-func (h HelloVerifier) Verify(_ uintptr, message string) error {
-	out, err := exec.Command(h.Helper, "verify=1", "message="+message).Output()
+func (h HelloVerifier) Verify(parent uintptr, message string) error {
+	// The helper may bring its dialog to the front (ASFW_ANY = 0xFFFFFFFF).
+	procAllowSetForeground.Call(0xFFFFFFFF)
+	args := []string{"verify=1", "message=" + message}
+	if parent != 0 {
+		// Binds the dialog to the Raxoon window (older helpers ignore it).
+		args = append(args, "hwnd="+strconv.FormatUint(uint64(parent), 10))
+	}
+	out, err := exec.Command(h.Helper, args...).Output()
 	res := strings.TrimSpace(string(out))
 	switch {
 	case res == "Verified":

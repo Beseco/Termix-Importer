@@ -17,7 +17,8 @@ Benutzer, Gruppen, AD-Gruppen und Freigaben pflegst du jetzt in Raxoon selbst, o
 9. **Löschen mit Rückfrage:** Benutzer `Testperson` und Gruppe `Testgruppe` löschen. Beide Male kommt eine Rückfrage.
 10. **Tier-Konten und Export:** Zentrale verwalten → „Tier-Konten & Export“. Die Tabelle zeigt, welches Konto welchen Tier sieht (`T0-Nachname` → Tier 0 usw.). Unten „Alle Server eines Tiers“, Tier 0, „Exportdatei speichern …“ – die Datei lässt sich wie in Teil D der Prüfliste am Tier-0-PC öffnen; der öffentliche Schlüssel steht direkt darunter.
 11. **Protokoll:** Zentrale verwalten → Protokoll zeigt deine Änderungen mit deinem Konto als „Wer“, den Einrichtungsbefehl als „Befehl im Container“.
-12. Rückmeldung: Ist die Seite verständlich? Fehlt dir etwas beim Verwalten?
+12. **Windows-Hello-Abfrage vorne (nur Windows-PC mit PIN, Fingerabdruck oder Gesicht):** App-Sperre einschalten (Einstellungen, Methode „Windows Hello“), Raxoon sperren lassen und entsperren. Das Fenster „Windows-Sicherheit“ muss **vor** Raxoon erscheinen, ohne dass du es suchen musst. Dasselbe beim Start von Raxoon und beim Freigeben gespeicherter Passwörter, wenn dort Hello abgefragt wird. Hinweis: Die volle Wirkung (Dialog fest an das Raxoon-Fenster gebunden) hat nur ein neu übersetztes Hilfsprogramm; mit dem alten erlaubt Raxoon ihm zumindest, nach vorn zu gehen.
+13. Rückmeldung: Ist die Seite verständlich? Fehlt dir etwas beim Verwalten?
 
 ### Technische Details
 

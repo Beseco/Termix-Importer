@@ -40,6 +40,9 @@ jobs:
           Set-Content frontend/dist/index.html ""
           go test ./...
 
+      - name: Hilfsprogramm (Windows Hello, Remote Desktop) neu übersetzen
+        run: go generate ./internal/rdphost
+
       - name: Build
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
