@@ -17,7 +17,7 @@ import {
     AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CSettings, CTargets, CUser, PERM_LABEL,
 } from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'settings' | 'audit'
+type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'settings' | 'audit' | 'server'
 
 interface Data {
     me: CMe | null
@@ -94,7 +94,7 @@ export default function AdminPage() {
 
     return (
         <Page title="Zentrale verwalten"
-              subtitle="Benutzer, Gruppen, AD-Gruppen und Freigaben der Zentrale – nur für Verwalter. Die Zentrale prüft jede Änderung selbst."
+              subtitle="Gilt für alle Benutzer der Zentrale – nur für Verwalter: Benutzer, Gruppen, AD-Gruppen und Freigaben. Die Zentrale prüft jede Änderung selbst."
               scroll
               actions={<Button icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>} onClick={load}
                                disabled={loading}>Neu laden</Button>}>
@@ -105,6 +105,7 @@ export default function AdminPage() {
                 {d.settings?.deviceLogin && <Tab value="devices">Geräte</Tab>}
                 <Tab value="settings">Tier-Konten &amp; Export</Tab>
                 <Tab value="audit">Protokoll</Tab>
+                <Tab value="server">Server</Tab>
             </TabList>
             {error && (
                 <MessageBar intent="error"><MessageBarBody>
@@ -119,6 +120,7 @@ export default function AdminPage() {
                 {tab === 'devices' && <DevicesTab run={run}/>}
                 {tab === 'settings' && <SettingsTab d={d}/>}
                 {tab === 'audit' && <AuditTab/>}
+                {tab === 'server' && <ServerTab d={d}/>}
             </>}
         </Page>
     )
@@ -597,7 +599,6 @@ function SettingsTab(p: { d: Data }) {
         <Section title="Anmeldung und Tier-Konten"
                  description="So ordnet die Zentrale Konten den Tiers zu. Geändert wird das in der Konfigurationsdatei der Zentrale (RAXOON_CONFIG_FILE) und mit einem Neustart des Containers.">
             {s && <>
-                <Text>Anmeldung: <b>{AUTH_LABEL[s.auth] ?? s.auth}</b>{s.trustTest && <Badge color="danger" style={{marginLeft: 8}}>Testmodus</Badge>}</Text>
                 <Table size="small" style={{maxWidth: 640}}>
                     <TableHeader><TableRow>
                         <TableHeaderCell>Tier</TableHeaderCell>
@@ -643,11 +644,48 @@ function SettingsTab(p: { d: Data }) {
                 <Button appearance="primary" icon={busy ? <Spinner size="tiny"/> : <ArrowDownload20Regular/>}
                         disabled={busy || daysBad || (kind === 'group' && !group)} onClick={exportFile}>Exportdatei speichern …</Button>
             </div>
-            {key && <Caption1>
-                Am Ziel-PC unter Einstellungen → Speicherort „Exportdatei“ diesen öffentlichen Schlüssel eintragen:
-                <br/><code style={{userSelect: 'all', wordBreak: 'break-all'}}>{key.publicKey}</code>
+            {key && <Caption1>Den öffentlichen Schlüssel für den Ziel-PC zeigt das Register „Server“.</Caption1>}
+        </Section>
+    </>)
+}
+
+// ── Server (nur lesen) ────────────────────────────────────
+
+function ServerTab(p: { d: Data }) {
+    const s = p.d.settings
+    const [key, setKey] = useState<{ publicKey: string; fingerprint: string } | null>(null)
+    const [conn, setConn] = useState<{ url: string; pin: string } | null>(null)
+    useEffect(() => {
+        call<{ publicKey: string; fingerprint: string }>('GET', 'export/key').then(setKey).catch(() => setKey(null))
+        App.GetSettings().then(x => setConn({url: x.centralUrl, pin: x.centralPin})).catch(() => setConn(null))
+    }, [])
+    const Row = (r: { label: string; children: ReactNode }) => (
+        <div style={{display: 'flex', gap: 12, flexWrap: 'wrap'}}>
+            <Text style={{width: 220, color: tokens.colorNeutralForeground3}}>{r.label}</Text>
+            <Text style={{wordBreak: 'break-all'}}>{r.children}</Text>
+        </div>
+    )
+    return (<>
+        <MessageBar intent="info"><MessageBarBody>
+            Hier steht nur, wie die Zentrale eingerichtet ist (nur lesen). Geändert wird das nicht in Raxoon,
+            sondern in der Konfigurationsdatei der Zentrale (RAXOON_CONFIG_FILE) bzw. im Container, danach Container neu starten.
+        </MessageBarBody></MessageBar>
+        <Section title="Anmeldung und Verbindung" description="Gilt für alle Benutzer der Zentrale.">
+            {s ? <>
+                <Row label="Anmeldeweg"><b>{AUTH_LABEL[s.auth] ?? s.auth}</b>{s.trustTest && <Badge color="danger" style={{marginLeft: 8}}>Testmodus</Badge>}</Row>
+                <Row label="AD-Verbindung">{s.auth === 'ldap' ? <>ja – Suchbasis <code>{s.ldapBaseDn || '(nicht gesetzt)'}</code></> : 'nein (kein AD angebunden)'}</Row>
+                {s.domain && <Row label="Erwartete Windows-Domäne">{s.domain}</Row>}
+                <Row label="Geräteschlüssel zusätzlich">{s.deviceLogin ? 'erlaubt' : 'nicht erlaubt'}</Row>
+            </> : <Spinner size="tiny"/>}
+            {conn && <Row label="Adresse der Zentrale">{conn.url}</Row>}
+            {conn?.pin && <Row label="Fingerabdruck des Zertifikats"><code>{conn.pin}</code></Row>}
+            <Row label="Version der Zentrale">wird von der Zentrale noch nicht gemeldet</Row>
+        </Section>
+        <Section title="Exportschlüssel" description="Mit diesem Schlüssel prüfen PCs ohne Zugang zur Zentrale die Exportdateien (Einstellungen → Speicherort → „Exportdatei“).">
+            {key ? <Caption1>
+                <code style={{userSelect: 'all', wordBreak: 'break-all'}}>{key.publicKey}</code>
                 <br/>Fingerabdruck: <code>{key.fingerprint}</code>
-            </Caption1>}
+            </Caption1> : <Spinner size="tiny"/>}
         </Section>
     </>)
 }

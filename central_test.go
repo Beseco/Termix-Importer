@@ -183,3 +183,27 @@ func TestCheckAdminCall(t *testing.T) {
 		}
 	}
 }
+
+func TestCentralChangePassword(t *testing.T) {
+	a, srv := centralApp(t, "nachname")
+	fp, _ := a.CentralProbe(srv.URL)
+	if err := a.TrustCentral(srv.URL, fp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LoadHosts(); err != nil { // Geräteanmeldung am Testbetrieb
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ old, new, want string }{
+		{"", "langes-passwort-1", "bisherige"},
+		{"alt-passwort-1", "kurz", "mindestens 10"},
+		{"gleiches-passwort", "gleiches-passwort", "unterscheiden"},
+	} {
+		if err := a.CentralChangePassword(c.old, c.new); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q/%q: %v, erwartet %q", c.old, c.new, err, c.want)
+		}
+	}
+	// Mit Geräteanmeldung (Testbetrieb) lehnt die Zentrale ab – die Meldung kommt beim Benutzer an.
+	if err := a.CentralChangePassword("alt-passwort-1", "neues-passwort-1"); err == nil || !strings.Contains(err.Error(), "Passwortmodus") {
+		t.Errorf("Zentrale-Ablehnung nicht durchgereicht: %v", err)
+	}
+}

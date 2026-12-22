@@ -60,7 +60,7 @@ export function describeConnection(src: ConnSource, server: string, me: CMe | nu
 /** Always-visible connection status with a small menu (sign out, other account, reconnect, storage location). */
 export function ConnectionStatus(p: {
     source: ConnSource; server: string; loading: boolean
-    onReload: () => void; onSettings: () => void
+    onReload: () => void; onSettings: () => void; onAccount?: () => void
 }) {
     const s = useStyles()
     const [me, setMe] = useState<CMe | null>(null)
@@ -110,6 +110,7 @@ export function ConnectionStatus(p: {
             </MenuTrigger>
             <MenuPopover>
                 <MenuList>
+                    {p.onAccount && <MenuItem onClick={p.onAccount}>Mein Konto</MenuItem>}
                     {mode === 'central' && <MenuItem onClick={signOut}>Abmelden</MenuItem>}
                     {central && <MenuItem onClick={signOut}>Als anderer Benutzer anmelden</MenuItem>}
                     <MenuItem onClick={p.onReload} disabled={p.loading}>Neu verbinden</MenuItem>

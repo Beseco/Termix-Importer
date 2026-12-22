@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -109,3 +110,30 @@ func (a *App) CentralExport(tier int, group string, days int) (string, error) {
 	}
 	return path, os.WriteFile(path, data, 0o644)
 }
+
+// CentralChangePassword changes the own password at the Zentrale (only with the own-password
+// sign-in; AD passwords are changed in Windows). The session stays valid. Same minimum length
+// as in the Zentrale; the Zentrale checks the old password and counts wrong attempts.
+func (a *App) CentralChangePassword(oldPassword, newPassword string) error {
+	if oldPassword == "" {
+		return errors.New("Bitte das bisherige Passwort eingeben")
+	}
+	if n := len([]rune(newPassword)); n < MinCentralPasswordLen {
+		return fmt.Errorf("Das neue Passwort muss mindestens %d Zeichen lang sein", MinCentralPasswordLen)
+	}
+	if newPassword == oldPassword {
+		return errors.New("Das neue Passwort muss sich vom bisherigen unterscheiden")
+	}
+	c, err := a.centralAdminClient()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"old": oldPassword, "new": newPassword})
+	ctx, cancel := context.WithTimeout(a.bg(), 30*time.Second)
+	defer cancel()
+	_, err = c.Call(ctx, "POST", "me/password", body)
+	return err
+}
+
+// MinCentralPasswordLen is the Zentrale's minimum password length (internal/zentrale minPasswordLen).
+const MinCentralPasswordLen = 10

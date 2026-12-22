@@ -19,6 +19,8 @@ import {
     History24Regular,
     LockClosed24Regular,
     Navigation20Regular,
+    Person24Filled,
+    Person24Regular,
     PeopleSettings24Filled,
     PeopleSettings24Regular,
     Server24Filled,
@@ -39,15 +41,17 @@ import SyncPage from './pages/SyncPage'
 import HistoryPage from './pages/HistoryPage'
 import SettingsPage from './pages/SettingsPage'
 import AdminPage from './pages/AdminPage'
+import AccountPage from './pages/AccountPage'
 import {useCentralAdmin} from './lib/central'
 
 const HostsIcon = bundleIcon(Server24Filled, Server24Regular)
 const SyncIcon = bundleIcon(ArrowSync24Filled, ArrowSync24Regular)
 const HistoryIcon = bundleIcon(History24Filled, History24Regular)
+const AccountIcon = bundleIcon(Person24Filled, Person24Regular)
 const SettingsIcon = bundleIcon(Settings24Filled, Settings24Regular)
 const AdminIcon = bundleIcon(PeopleSettings24Filled, PeopleSettings24Regular)
 
-type Page = 'hosts' | 'sync' | 'history' | 'settings' | 'admin'
+type Page = 'hosts' | 'sync' | 'history' | 'settings' | 'admin' | 'account'
 
 const useStyles = makeStyles({
     shell: {
@@ -190,6 +194,7 @@ export default function App() {
                         )}
                         <TabList vertical size="large" selectedValue={page}
                                  onTabSelect={(_, d) => setPage(d.value as Page)}>
+                            <Tab value="account" icon={<AccountIcon/>} title="Mein Konto">{!compact && 'Mein Konto'}</Tab>
                             <Tab value="settings" icon={<SettingsIcon/>} title="Einstellungen">{!compact && 'Einstellungen'}</Tab>
                         </TabList>
                         <Caption1 className={styles.footer}>{compact ? `v${version}` : `Version ${version}`}</Caption1>
@@ -199,7 +204,7 @@ export default function App() {
                         {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
                         <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
                             <ErrorBoundary>
-                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings} onOpenSettings={() => { try { localStorage.setItem('termix-explorer.settings.tab', 'speicher') } catch { /* ignore */ } setPage('settings') }}/>
+                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings} onOpenSettings={() => { try { localStorage.setItem('termix-explorer.settings.tab', 'speicher') } catch { /* ignore */ } setPage('settings') }} onOpenAccount={() => setPage('account')}/>
                             </ErrorBoundary>
                         </div>
                         {page !== 'hosts' && (
@@ -209,6 +214,7 @@ export default function App() {
                                     {page === 'history' && <HistoryPage/>}
                                     {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
                                     {page === 'admin' && <AdminPage/>}
+                                    {page === 'account' && <AccountPage onSignedOut={() => { reloadSettings(); setPage('hosts') }}/>}
                                 </ErrorBoundary>
                             </div>
                         )}

@@ -171,7 +171,7 @@ function matches(h: Host, q: string): boolean {
 
 let sidCounter = 0
 
-export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void }) {
+export default function HostsPage(p: { active: boolean; reloadToken: number; settings: Settings | null; onOpenSettings?: () => void; onOpenAccount?: () => void }) {
     const s = useStyles()
     const notify = useNotify()
     const [hosts, setHosts] = useState<Host[]>([])
@@ -743,7 +743,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <Caption1 className={s.navFoot}>
                     {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{source.mode === 'local' ? ' · Einzelplatz' : server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
-                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onSettings={() => p.onOpenSettings?.()}/>
+                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onSettings={() => p.onOpenSettings?.()} onAccount={() => p.onOpenAccount?.()}/>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
 
