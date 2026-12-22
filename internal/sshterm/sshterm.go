@@ -25,7 +25,17 @@ const (
 	CodeAuth        = "auth-required"   // ask for a password and retry
 	CodeHostUnknown = "hostkey-unknown" // ask to trust the fingerprint and retry
 	CodeHostChanged = "hostkey-changed" // refuse — possible MITM
+
+	// SSH agent (Bitwarden): shown with a "try again" button.
+	CodeAgentMissing  = "agent-missing"  // pipe cannot be opened: Bitwarden not running
+	CodeAgentLocked   = "agent-locked"   // agent reachable but offers no keys: locked
+	CodeAgentRejected = "agent-rejected" // the server refused all keys of the agent
 )
+
+// IsAgentCode reports whether code is one of the SSH agent problems.
+func IsAgentCode(code string) bool {
+	return code == CodeAgentMissing || code == CodeAgentLocked || code == CodeAgentRejected
+}
 
 // Error carries a code for the UI plus details.
 type Error struct {
@@ -47,18 +57,20 @@ type Target struct {
 	TrustKey   string // fingerprint the user accepted for an unknown host
 	Cols, Rows int
 	Jumps      []Hop // jump hosts, closest to this PC first (like ssh -J)
+	NeedAgent  bool  // the login is "SSH key from the agent": no agent / no key = clear error
 }
 
 // Hop is one jump host with its own login.
 type Hop struct {
-	Name     string
-	Address  string
-	Port     int
-	User     string
-	Password string
-	Key      string
-	KeyPass  string
-	AuthHint string // added when the hop's login fails; default: check it in Termix
+	Name      string
+	Address   string
+	Port      int
+	User      string
+	Password  string
+	Key       string
+	KeyPass   string
+	AuthHint  string // added when the hop's login fails; default: check it in Termix
+	NeedAgent bool   // the hop logs in with a key from the SSH agent
 }
 
 // Config holds machine-wide settings.
@@ -139,13 +151,13 @@ func Dial(cfg Config, t Target) (*Conn, error) {
 			closeHops()
 			return nil, fmt.Errorf("Sprunghost %s nicht erreichbar: %w", h.Name, err)
 		}
-		c, err := handshake(cfg, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass}, t.TrustKey)
+		c, err := handshake(cfg, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent}, t.TrustKey)
 		if err != nil {
 			closeHops()
 			var e *Error
 			if errors.As(err, &e) {
 				e.Message = "Sprunghost " + h.Name + ": " + e.Message
-				if e.Code == CodeAuth { // the prompt in the tab is for the target, not the jump host
+				if e.Code == CodeAuth && !h.NeedAgent { // the prompt in the tab is for the target, not the jump host
 					e.Code = "error"
 					hint := h.AuthHint
 					if hint == "" {
@@ -279,8 +291,12 @@ func (s *Session) Close() {
 // handshake runs SSH over conn and returns the client. Unknown/changed host
 // keys and failed logins come back as *Error.
 func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust string) (*ssh.Client, error) {
-	auths, cleanup := authMethods(cfg, t)
+	auths, cleanup, aerr := authMethods(cfg, t)
 	defer cleanup()
+	if aerr != nil {
+		conn.Close()
+		return nil, aerr
+	}
 	var hostErr *Error
 	cc := &ssh.ClientConfig{
 		User:            user,
@@ -295,6 +311,9 @@ func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust str
 			return nil, hostErr
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
+			if t.NeedAgent && t.Password == "" {
+				return nil, &Error{Code: CodeAgentRejected, Message: "Der Server hat den Schlüssel abgelehnt. Ist der richtige Schlüssel in Bitwarden hinterlegt (und für diesen Benutzer auf dem Server eingetragen)?"}
+			}
 			msg := "Anmeldung fehlgeschlagen"
 			if t.Password != "" {
 				msg = "Benutzer oder Passwort falsch"
@@ -308,7 +327,39 @@ func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust str
 
 // ── Authentication ────────────────────────────────────────────────
 
-func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func()) {
+// openAgent connects to the SSH agent: the Windows pipe, or (for tests and
+// Unix) a socket path.
+func openAgent(pipe string) (io.ReadWriteCloser, error) {
+	if strings.HasPrefix(pipe, `\\`) {
+		return os.OpenFile(pipe, os.O_RDWR, 0)
+	}
+	return net.DialTimeout("unix", pipe, 3*time.Second)
+}
+
+// CheckAgent says why the SSH agent cannot be used: nil if it is reachable and
+// offers at least one key.
+func CheckAgent(cfg Config) *Error {
+	if cfg.AgentPipe == "" {
+		return &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+	}
+	f, err := openAgent(cfg.AgentPipe)
+	if err != nil {
+		return &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+	}
+	defer f.Close()
+	ss, err := agent.NewClient(f).Signers()
+	if err != nil || len(ss) == 0 {
+		return &Error{Code: CodeAgentLocked, Message: agentLockedMsg}
+	}
+	return nil
+}
+
+const (
+	agentMissingMsg = "Der SSH-Agent ist nicht erreichbar. Diese Anmeldung nutzt einen SSH-Schlüssel, z. B. aus Bitwarden. Bitte Bitwarden starten und entsperren (die Einstellung „SSH-Agent“ muss an sein)."
+	agentLockedMsg  = "Der SSH-Agent hat keine Schlüssel freigegeben. Ist Bitwarden gesperrt? Bitte entsperren und nochmal versuchen."
+)
+
+func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func(), *Error) {
 	var methods []ssh.AuthMethod
 	cleanup := func() {}
 
@@ -327,12 +378,21 @@ func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func()) {
 		}
 	}
 	if cfg.AgentPipe != "" {
-		if f, err := os.OpenFile(cfg.AgentPipe, os.O_RDWR, 0); err == nil {
-			if ss, err := agent.NewClient(f).Signers(); err == nil {
+		if f, err := openAgent(cfg.AgentPipe); err == nil {
+			ss, err := agent.NewClient(f).Signers()
+			if err == nil {
 				signers = append(signers, ss...)
 			}
+			if t.NeedAgent && (err != nil || len(ss) == 0) {
+				f.Close()
+				return nil, cleanup, &Error{Code: CodeAgentLocked, Message: agentLockedMsg}
+			}
 			cleanup = func() { f.Close() }
+		} else if t.NeedAgent {
+			return nil, cleanup, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
 		}
+	} else if t.NeedAgent {
+		return nil, cleanup, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
 	}
 	for _, kf := range cfg.KeyFiles {
 		b, err := os.ReadFile(kf)
@@ -358,7 +418,7 @@ func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func()) {
 				return ans, nil
 			}))
 	}
-	return methods, cleanup
+	return methods, cleanup, nil
 }
 
 // ── Host keys ─────────────────────────────────────────────────────

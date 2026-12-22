@@ -48,9 +48,14 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string; user: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string }
+    | { k: 'error'; message: string; agent?: string }
     | { k: 'connected' }
     | { k: 'closed'; message: string }
+
+function agentTitle(code?: string) {
+    if (code === 'agent-rejected') return 'SSH-Schlüssel abgelehnt'
+    return code ? 'SSH-Schlüssel nicht verfügbar' : undefined
+}
 
 function decode(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -59,7 +64,7 @@ function decode(b64: string): Uint8Array {
     return out
 }
 
-export default function SshTerminal(p: { sid: string; host: Host; active: boolean; onState: (s: string) => void }) {
+export default function SshTerminal(p: { sid: string; host: Host; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
     // Tab / Shift+Tab belong to the shell (completion), not to Fluent's focus navigation.
     const keepTab = useTabsterAttributes({focusable: {ignoreKeydown: {Tab: true}}})
     const s = useStyles()
@@ -93,6 +98,12 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
                 break
             case 'hostkey-unknown':
                 setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
+                break
+            case 'agent-missing':
+            case 'agent-locked':
+            case 'agent-rejected':
+                setPhase({k: 'error', message: r.message, agent: r.code})
+                p.onState('error')
                 break
             default:
                 setPhase({k: 'error', message: r.message})
@@ -254,11 +265,12 @@ export default function SshTerminal(p: { sid: string; host: Host; active: boolea
                 <div className={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent="error" layout="multiline">
-                            <MessageBarBody><MessageBarTitle>Keine Verbindung</MessageBarTitle>{phase.message}</MessageBarBody>
+                            <MessageBarBody><MessageBarTitle>{agentTitle(phase.agent) ?? 'Keine Verbindung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                         </MessageBar>
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}
-                                    onClick={() => connect({user, password, trust: trusted.current})}>Erneut versuchen</Button>
+                                    onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                            {phase.agent && p.onClose && <Button onClick={p.onClose}>Abbrechen</Button>}
                         </div>
                     </div>
                 </div>

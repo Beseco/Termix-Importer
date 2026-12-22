@@ -22,6 +22,7 @@ import (
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
+	"termix-explorer/internal/sshterm"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
@@ -606,6 +607,14 @@ func (a *App) ConnectHost(id int) (string, error) {
 		// Own window via the RDP helper: it can take the password from Termix.
 		if err := a.openRDPWindow(h); err == nil {
 			return termix.RDP, nil
+		}
+	}
+	if h.ConnectionType == termix.SSH || h.ConnectionType == "" {
+		// External ssh.exe says nothing when the agent is missing: check first.
+		if _, r, ok := a.profileLogin(h); ok && r.Found && r.Method == logins.MethodAgent {
+			if e := sshterm.CheckAgent(sshterm.DefaultConfig(a.store.Dir)); e != nil {
+				return "", errors.New(e.Message)
+			}
 		}
 	}
 	err = connect.Session(h, a.login(h), opt)

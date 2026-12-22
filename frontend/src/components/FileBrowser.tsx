@@ -95,10 +95,10 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string }
+    | { k: 'error'; message: string; agent?: string }
     | { k: 'ready' }
 
-export default function FileBrowser(p: { sid: string; host: Host; active: boolean; onState: (s: string) => void }) {
+export default function FileBrowser(p: { sid: string; host: Host; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
     const s = useStyles()
     const notify = useNotify()
     const [phase, setPhase] = useState<Phase>({k: 'connecting'})
@@ -153,7 +153,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
         else if (r.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
         else {
-            setPhase({k: 'error', message: r.message})
+            setPhase({k: 'error', message: r.message, agent: r.code.startsWith('agent-') ? r.code : undefined})
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,11 +274,12 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                     {phase.k === 'error' && (
                         <div className={s.card}>
                             <MessageBar intent="error" layout="multiline">
-                                <MessageBarBody><MessageBarTitle>Keine Dateiübertragung</MessageBarTitle>{phase.message}</MessageBarBody>
+                                <MessageBarBody><MessageBarTitle>{phase.agent === 'agent-rejected' ? 'SSH-Schlüssel abgelehnt' : phase.agent ? 'SSH-Schlüssel nicht verfügbar' : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                             </MessageBar>
                             <div className={s.actions}>
                                 <Button appearance="primary" icon={<ArrowSync20Regular/>}
-                                        onClick={() => connect({user, password, trust: trusted.current})}>Erneut versuchen</Button>
+                                        onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                                {phase.agent && p.onClose && <Button onClick={p.onClose}>Abbrechen</Button>}
                             </div>
                         </div>
                     )}

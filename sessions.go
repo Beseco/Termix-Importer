@@ -146,9 +146,11 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
 		if _, r, ok := a.profileLogin(jh); ok {
 			hop.AuthHint = profileHint(r)
+			hop.NeedAgent = r.Found && r.Method == logins.MethodAgent && hop.Password == "" && hop.Key == ""
 			if typed != "" && sameProfile(target, r.Profile) {
 				if a.typedTrusted(h, jh, r.Profile) {
 					hop.Password = typed
+					hop.NeedAgent = false
 				} else {
 					hop.Password = ""
 					hop.AuthHint = "Profil „" + r.Profile + "“: Passwort wurde für diesen Sprung-Host (" + j.IP + ") nicht freigegeben"
@@ -197,8 +199,12 @@ func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm
 		res.Code, res.Message = "error", err.Error()
 		return sshterm.Target{}, res, false
 	}
+	needAgent := false
+	if _, r, ok := a.profileLogin(h); ok && r.Found && r.Method == logins.MethodAgent && typed == "" {
+		needAgent = true
+	}
 	return sshterm.Target{Jumps: jumps, Address: t.Address, Port: t.Port, User: t.User,
-		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey}, res, true
+		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey, NeedAgent: needAgent}, res, true
 }
 
 func sshFailure(res SSHResult, err error) SSHResult {

@@ -83,6 +83,10 @@ So geht's:
 3. Bitwarden neu starten. Im Anmeldeprofil „SSH-Schlüssel über den SSH-Agenten“ wählen.
 4. Beim Verbinden fragt Bitwarden ggf. nach, ob der Schlüssel benutzt werden darf – Bitwarden muss dafür entsperrt sein.
 
+5. **Bitwarden muss im Hintergrund laufen**, solange man sich verbindet: in den Bitwarden-Einstellungen Autostart einschalten und beim Schließen „in den Infobereich“ (Tray) minimieren statt beenden.
+
+Ist Bitwarden geschlossen oder gesperrt, zeigt Raxoon eine klare Meldung („Der SSH-Agent ist nicht erreichbar …“ bzw. „… hat keine Schlüssel freigegeben“) mit **Nochmal versuchen**. Nach dem Starten oder Entsperren genügt ein Klick darauf, Raxoon muss nicht neu gestartet werden. Das gilt für Terminal, Dateiübertragung und Sprung-Hosts; beim externen Terminal-Fenster prüft Raxoon vorher, ob der Agent erreichbar ist. Lehnt der Server den Schlüssel ab, kommt eine eigene Meldung: dann ist in Bitwarden vermutlich der falsche Schlüssel hinterlegt.
+
 Prüfen in PowerShell: `ssh-add -L` listet die Schlüssel aus Bitwarden.
 
 Hinweis: Mit Schlüsseln geht nur SSH. Für Remote Desktop fragt der Explorer bei einem Agent-Profil das Passwort ab.

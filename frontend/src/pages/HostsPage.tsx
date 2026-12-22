@@ -972,9 +972,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
                             : x.kind === 'files'
                             ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                           onClose={() => closeSession(x.sid)}
                                            onState={st => setSessionState(x.sid, st)}/>
                             : x.kind === 'ssh'
                             ? <SshTerminal sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                           onClose={() => closeSession(x.sid)}
                                            onState={st => setSessionState(x.sid, st)}/>
                             : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
                                        visible={p.active && activeTab === x.sid && !overlayOpen}
