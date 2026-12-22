@@ -33,9 +33,19 @@ const EMPTY: Data = {me: null, users: [], groups: [], grants: [], targets: {fold
 /** Readable start password (no 0/O, 1/l/I). */
 function randomPassword(): string {
     const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    const b = new Uint8Array(16)
-    crypto.getRandomValues(b)
-    return Array.from(b, (x, i) => (i > 0 && i % 4 === 0 ? '-' : '') + a[x % a.length]).join('')
+    let out = ''
+    let n = 0
+    while (n < 16) {
+        const b = new Uint8Array(32)
+        crypto.getRandomValues(b)
+        for (const x of b) {
+            if (n >= 16) break
+            if (x >= 4 * a.length) continue // rejection sampling: no bias
+            out += (n > 0 && n % 4 === 0 ? '-' : '') + a[x % a.length]
+            n++
+        }
+    }
+    return out
 }
 
 const red = {color: tokens.colorPaletteRedForeground1}

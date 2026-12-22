@@ -101,3 +101,26 @@ func TestVerwaltungOhneToken(t *testing.T) {
 	}
 }
 
+// Eine vorhandene Gruppe „Zentrale-Betreiber“ ohne Verwalter-Merkmal wird gemeldet, wenn sie hochgestuft wird.
+func TestEinrichtungMeldetHochstufung(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Auth = AuthPassword
+	_, s := pwEnv(t, cfg)
+	ctx := context.Background()
+	if _, err := SetupUser(ctx, s.db, "alt", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO groups(name,admin) VALUES (?,0)`, AdminGroup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO members(group_id,user_id) SELECT g.id,u.id FROM groups g, users u WHERE g.name=? AND u.account='alt'`, AdminGroup); err != nil {
+		t.Fatal(err)
+	}
+	res, err := SetupUser(ctx, s.db, "neu", true, false)
+	if err != nil || !res.Promoted || len(res.OtherMembers) != 1 || res.OtherMembers[0] != "alt" {
+		t.Fatalf("Hochstufung nicht gemeldet: %+v %v", res, err)
+	}
+	if res, _ = SetupUser(ctx, s.db, "neu", true, false); res.Promoted {
+		t.Fatal("zweiter Lauf meldet Hochstufung erneut")
+	}
+}

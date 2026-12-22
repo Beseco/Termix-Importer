@@ -61,10 +61,20 @@ func benutzerAnlegen(args []string, getenv func(string) string, out, errw interf
 		if res.GroupNew {
 			fmt.Fprintf(out, "Gruppe %q (Verwalter) angelegt.\n", zentrale.AdminGroup)
 		}
+		if res.Promoted {
+			fmt.Fprintf(out, "ACHTUNG: Die Gruppe %q war keine Verwaltergruppe und ist es jetzt.", zentrale.AdminGroup)
+			if len(res.OtherMembers) > 0 {
+				fmt.Fprintf(out, " Weitere Mitglieder, die dadurch Verwalter wurden: %s.", strings.Join(res.OtherMembers, ", "))
+			}
+			fmt.Fprintln(out)
+		}
 		fmt.Fprintf(out, "%q ist Mitglied von %q und darf die Zentrale in Raxoon verwalten.\n", res.Account, zentrale.AdminGroup)
 	}
 	if res.StartPasswd != "" {
 		fmt.Fprintf(out, "Startpasswort: %s\n(Wird nur jetzt angezeigt. Nach der ersten Anmeldung in Raxoon unter „Zentrale verwalten“ → Benutzer ändern.)\n", res.StartPasswd)
+		if !res.Created {
+			fmt.Fprintln(out, "Laufende Anmeldungen dieses Kontos bleiben bis zum Neustart der Zentrale gültig – bei Verdacht auf Missbrauch `docker compose restart` ausführen.")
+		}
 	} else if mode == zentrale.AuthLDAP {
 		fmt.Fprintln(out, "AD-Modus: Anmeldung in Raxoon mit dem AD-Passwort dieses Kontos.")
 	}
