@@ -81,6 +81,6 @@ Diese Punkte sind größtenteils über Prüfschritt 1 und 2 abgedeckt. Zusätzli
 Die Windows-Hello-Hilfsdatei (Todo #2274) kann in diesem Testprogramm noch die alte Fassung sein. Auffälligkeiten bei der Windows-Hello-Abfrage bitte notieren.
 
 ### Downloads
-- Windows-Testprogramm Raxoon 3.1 (Test 1): Programm für Windows, ohne Installation.
-- Zentrale-Paket Raxoon 3.1 (Test 1, Docker): Zentrale mit Beispieldaten und Anleitung.
-- Prüfsummen Raxoon 3.1 (Test 1): SHA256-Summen beider Dateien.
+- [Windows-Testprogramm Raxoon 3.1 (Test 1)](https://klaus.va15.de/api/projects/termix-explorer/downloads/40/file): Programm für Windows, ohne Installation.
+- [Zentrale-Paket Raxoon 3.1 (Test 1, Docker)](https://klaus.va15.de/api/projects/termix-explorer/downloads/41/file): Zentrale mit Beispieldaten und Anleitung.
+- [Prüfsummen Raxoon 3.1 (Test 1)](https://klaus.va15.de/api/projects/termix-explorer/downloads/42/file): SHA256-Summen beider Dateien (Version 3.1.0, Commit 7c48865).
