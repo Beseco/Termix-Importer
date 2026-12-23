@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
+import {pasteText} from '../lib/paste'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {WebLinksAddon} from '@xterm/addon-web-links'
@@ -161,9 +162,8 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                 return false
             }
             if (e.ctrlKey && e.shiftKey && (e.key === 'V' || e.key === 'v')) {
-                ClipboardGetText().then(txt => {
-                if (txt) App.SSHWrite(p.sid, txt)
-            })
+                e.preventDefault()
+                ClipboardGetText().then(txt => pasteText(t, txt))
                 return false
             }
             return true
@@ -174,9 +174,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             if (t.hasSelection()) {
                 ClipboardSetText(t.getSelection())
                 t.clearSelection()
-            } else ClipboardGetText().then(txt => {
-                if (txt) App.SSHWrite(p.sid, txt)
-            })
+            } else ClipboardGetText().then(txt => pasteText(t, txt))
         }
         el.current!.addEventListener('contextmenu', ctx)
 

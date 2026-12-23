@@ -77,6 +77,20 @@ Diese Punkte sind größtenteils über Prüfschritt 1 und 2 abgedeckt. Zusätzli
 4. **Update von Termix Explorer 2.x:** Auf einem PC mit altem Termix Explorer 2.x sucht das Programm nach Updates. Diese Prüfung braucht eine veröffentlichte Version auf GitHub und ist im Testprogramm nicht möglich – sie wird beim Veröffentlichen (Tag v3.1.0) geprüft.
 5. **Anleitungen:** Im Zentrale-Paket liegt diese Anleitung als ANLEITUNG.md. Die Anleitungen der Vorgänger-Testprogramme 3.0 sind angehängt.
 
+### Prüfschritt 8: Mehrzeiliges Einfügen im Terminal (Todo #2431)
+1. Im SSH-Tab (Linux-Host) diesen Block aus Browser oder Chat kopieren und per **Rechtsklick** einfügen, danach den Tab leeren und es mit **Strg+Umschalt+V** wiederholen:
+   ```
+   {
+   lsb_release -d; uname -r; php -v | head -1
+   systemctl is-active cron
+   } > /tmp/nc-2404.txt 2>&1
+   clear
+   cat /tmp/nc-2404.txt
+   ```
+   Erwartet: Der Block läuft einmal sauber durch, `/tmp/nc-2404.txt` wird geschrieben und ausgegeben, Sonderzeichen wie ✗ und ⚠ bleiben erhalten.
+2. In der lokalen PowerShell mehrzeiligen Text (z. B. drei `echo`-Zeilen) einfügen: Er kommt ohne doppelte Leerzeilen an.
+3. Automatischer Test: `node --test frontend/tests/paste.test.ts`.
+
 ### Hinweis
 Die Windows-Hello-Hilfsdatei (Todo #2274) kann in diesem Testprogramm noch die alte Fassung sein. Auffälligkeiten bei der Windows-Hello-Abfrage bitte notieren.
 

@@ -43,6 +43,7 @@ Der Termix Explorer heißt jetzt **Raxoon**. Raxoon ist eine einzelne Datei (`Ra
 
 - **„+“ neben den Tabs** oder die Schnellsuche (Strg+K) öffnet eine **PowerShell**, **PowerShell 7** (nur, wenn installiert) oder die **Eingabeaufforderung** als eigenen Tab „… (lokal)“.
 - Die Konsole läuft mit deinen normalen Rechten, ohne sichtbares schwarzes Fenster. Größe, Kopieren und Einfügen und Schrift funktionieren wie bei SSH.
+- Mehrzeiliger Text lässt sich per Rechtsklick und Strg+Umschalt+V wie in Windows Terminal einfügen: ganze Befehlsblöcke laufen sauber durch, ohne doppelte Eingaben.
 - Mehrere Tabs sind möglich. Die App-Sperre deckt die Konsolen wie SSH-Tabs ab.
 
 ### Hosts und Ordner (auch in Termix)
