@@ -11,7 +11,7 @@
 - **Technik:** Go 1.26 + Wails 2.17 + React/Vite (Fluent UI 2). Windows-Programm (`TermixExplorer.exe`); Quellcode liegt im Hauptordner (`app.go`, `internal/`, `frontend/`, `cmd/termix-sync`). Versionsnummer in `app.go` und `wails.json`.
 - **Sprache:** Deutsch (Oberfläche, Doku, Commit-Nachrichten, Logbuch).
 - **Alte Version:** Termix Importer 1.x (Python) wurde entfernt, liegt im Tag `v1-final`.
-- **Releases** nur durch den Menschen: Tag `v2.*` pushen → GitHub-Action baut die EXE. Die Update-Adressen (`git.lrafs.net/beubl/Termix-Explorer`, GitHub `Beseco/Termix-Importer`) und die Versionsnummer nicht eigenmächtig ändern – laufende Explorer suchen dort. Tags nie selbst pushen.
+- **Releases** nur durch den Menschen: Tag `v2.*` pushen → GitHub-Action baut die EXE. Die Update-Adressen (`git.lrafs.net/beubl/Termix-Explorer`, GitHub `Beseco/Termix-Importer`) und die Versionsnummer nicht eigenmächtig ändern – laufende Explorer suchen dort. Tags nie selbst pushen. Freigabe nur per Klaus-Knopf „Version veröffentlichen“ (Code-Reiter; Versionsquelle `app.go`, Abgleich `wails.json`; Aktion „Raxoon – Release (v2.* und v3.*)“); Hochladen zu GitHub nur per `git_push_request` – nie selbst pushen oder Tags setzen.
 - **git.lrafs.net** ist intern und von der Klaus-VM aus nicht erreichbar.
 - **Frontend bauen:** `cd frontend && npm ci && npm run build`.
 - **Go-Tests nur per Docker** (das Hauptpaket braucht Windows/WebKit und baut unter Linux nicht, nur `./internal/...`):
