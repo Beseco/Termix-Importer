@@ -1,6 +1,6 @@
-# Raxoon 3.1 – Testprogramm 1 (Entwurf)
+# Raxoon 3.1 – Testprogramm 1: Übernahme, Sicherung, App-Sperre, lokale Konsole, Protokoll
 
-Enthält alles aus Raxoon 3.0 Testprogramm 9 und dazu:
+Enthält alles aus Raxoon 3.0 Testprogramm 9 und dazu die Prüfschritte 1 bis 7 (Todos #2308–#2317). Die Zentrale-Anleitung steht in der Datei ANLEITUNG.md im Zentrale-Paket, Start mit `docker compose up --build -d` (siehe cmd/raxoon-zentrale/README.md).
 
 ### Prüfschritt 1: Server aus Termix in die Zentrale übernehmen (Todo #2309)
 Voraussetzung: Anmeldung als Verwalter, ein Termix-Server mit einigen Servern in Ordnern und ein API-Key (Termix → Profil → API-Keys). In „Zentrale verwalten → Gruppen“ gibt es mindestens eine Gruppe.
@@ -68,3 +68,19 @@ Nur unter Windows. Alle Schritte in einem Hosts-Fenster mit mindestens einem ge�
 2. Filter leeren und erneut suchen. Bei mehr als 50 Treffern „Weitere laden“ wählen. Die bisherigen Zeilen bleiben stehen, ältere kommen ohne Wiederholung hinzu.
 3. „Als Datei speichern…“ wählen. Nach Abbrechen erneut öffnen und speichern. In Excel die vier Spalten, Umlaute und die Treffer auch jenseits der angezeigten Seite prüfen. Namen wie „=1+1“ müssen als Text erscheinen.
 4. Ohne Filter erneut suchen. Der Export erscheint mit der verantwortlichen Person als „protokoll-export“.
+
+### Prüfschritt 7: Übernahme-Schnittstelle, Sicherung und Versionsübergang (Todos #2308, #2310, #2316, #2317)
+Diese Punkte sind größtenteils über Prüfschritt 1 und 2 abgedeckt. Zusätzlich:
+1. **Vorschau ohne Übernehmen:** Bei Prüfschritt 1 Schritt 2 („Vorschau laden“) darf nichts in der Zentrale angelegt sein – die Serverliste bleibt leer, bis „Übernehmen“ gedrückt wird.
+2. **Sicherung mit Fehleingabe:** Eine Sicherungsdatei, die nach dem Speichern nicht als SQLite-Datei gelesen werden kann, wird beim Wiederherstellen abgelehnt (Prüfschritt 2, Schritt 4).
+3. **Version im Programm:** Unter „Einstellungen → Programm“ steht die Versionsnummer 3.1.0.
+4. **Update von Termix Explorer 2.x:** Auf einem PC mit altem Termix Explorer 2.x sucht das Programm nach Updates. Diese Prüfung braucht eine veröffentlichte Version auf GitHub und ist im Testprogramm nicht möglich – sie wird beim Veröffentlichen (Tag v3.1.0) geprüft.
+5. **Anleitungen:** Im Zentrale-Paket liegt diese Anleitung als ANLEITUNG.md. Die Anleitungen der Vorgänger-Testprogramme 3.0 sind angehängt.
+
+### Hinweis
+Die Windows-Hello-Hilfsdatei (Todo #2274) kann in diesem Testprogramm noch die alte Fassung sein. Auffälligkeiten bei der Windows-Hello-Abfrage bitte notieren.
+
+### Downloads
+- Windows-Testprogramm Raxoon 3.1 (Test 1): Programm für Windows, ohne Installation.
+- Zentrale-Paket Raxoon 3.1 (Test 1, Docker): Zentrale mit Beispieldaten und Anleitung.
+- Prüfsummen Raxoon 3.1 (Test 1): SHA256-Summen beider Dateien.
