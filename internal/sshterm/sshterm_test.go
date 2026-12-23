@@ -206,7 +206,7 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 400; i++ { // bis 12 s: langsame Windows-Runner
 		if cond() {
 			return
 		}
