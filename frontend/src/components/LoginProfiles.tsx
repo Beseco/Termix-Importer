@@ -46,6 +46,9 @@ export default function LoginProfiles() {
     const [saved, setSaved] = useState('')
     const [busy, setBusy] = useState(false)
     const [pw, setPw] = useState<Record<string, string>>({})
+    const [transfer, setTransfer] = useState<{exporting: boolean, rows: {
+        profile: logins.Profile, conflict: boolean, action: string, name: string
+    }[]} | null>(null)
     const [hostPw, setHostPw] = useState(0)
     useEffect(() => { App.CountRememberedHostPasswords().then(setHostPw).catch(() => setHostPw(0)) }, [])
     const forgetHostPw = async () => {
@@ -97,10 +100,83 @@ export default function LoginProfiles() {
         }
     }
 
+    const startTransfer = async (exporting: boolean) => {
+        setBusy(true)
+        try {
+            const profiles = exporting ? list : await App.PreviewLoginProfiles()
+            if (!profiles?.length) return
+            setTransfer({exporting, rows: profiles.map(profile => {
+                const conflict = !exporting && list.some(p => sameProfileName(p.name, profile.name))
+                return {profile, conflict, name: '', action: conflict ? 'skip' : 'include'}
+            })})
+        } catch (e) {
+            notify('error', 'Profile nicht lesbar', errMsg(e))
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    if (transfer) {
+        const {exporting, rows} = transfer
+        const update = (index: number, patch: {action?: string, name?: string}) =>
+            setTransfer({exporting, rows: rows.map((r, i) => i === index ? {...r, ...patch} : r)})
+        const selected = rows.filter(r => r.action !== 'skip').map(r =>
+            r.action === 'rename' ? logins.Profile.createFrom({...r.profile, name: r.name}) : r.profile)
+        const replace = rows.filter(r => r.action === 'replace').map(r => r.profile.name)
+        const submit = async () => {
+            setBusy(true)
+            try {
+                if (exporting) {
+                    if (await App.ExportLoginProfiles(selected)) notify('success', 'Profildatei gespeichert')
+                    else return
+                } else {
+                    apply(await App.ImportLoginProfiles(selected, replace))
+                    setPw({})
+                    notify('success', 'Profile ohne Passwörter übernommen')
+                }
+                setTransfer(null)
+            } catch (e) {
+                notify('error', exporting ? 'Datei nicht gespeichert' : 'Profile nicht übernommen', errMsg(e))
+            } finally {
+                setBusy(false)
+            }
+        }
+        return <div className={s.list}>
+            <strong>{exporting ? 'Profile zur Weitergabe auswählen' : 'Vorschau der Anmeldeprofile'}</strong>
+            <Caption1>Die Datei enthält Benutzernamen und Domänen. Passwörter werden nie übertragen.</Caption1>
+            {rows.map(({profile: p, conflict, action, name}, i) => <div key={i} className={s.card}>
+                <label>{!conflict && <input type="checkbox" checked={action === 'include'} disabled={busy}
+                    onChange={e => update(i, {action: e.target.checked ? 'include' : 'skip'})}/>} <strong>{p.name}</strong></label>
+                <Caption1>Benutzer: {p.user || '–'} · Domäne: {p.domain || '–'} · {LOGIN_METHOD_LABEL[p.method]} ·
+                    {profileCanSave(p) ? ' Speichern erlaubt' : ' Speichern verboten'}</Caption1>
+                {conflict && <Field label="Name bereits vorhanden">
+                    <select disabled={busy} value={action} onChange={e => update(i, {action: e.target.value})}>
+                        <option value="skip">Überspringen</option>
+                        <option value="replace">Ersetzen und lokales Passwort entfernen</option>
+                        <option value="rename">Umbenennen</option>
+                    </select>
+                </Field>}
+                {action === 'rename' && <Field label="Neuer Profilname" required>
+                    <Input value={name} disabled={busy} onChange={(_, d) => update(i, {name: d.value})}/>
+                </Field>}
+            </div>)}
+            <div className={s.actions}>
+                <Button appearance="primary" disabled={busy || !selected.length} onClick={submit}>
+                    {exporting ? 'Datei speichern…' : 'Profile übernehmen'}</Button>
+                <Button disabled={busy} onClick={() => setTransfer(null)}>Abbrechen</Button>
+            </div>
+        </div>
+    }
+
     const suggest = ['Standard', 'Tier 3', 'Tier 2', 'Tier 1', 'Tier 0'].find(n => !list.some(p => sameProfileName(p.name, n))) ?? ''
 
     return (
         <div className={s.list}>
+            <div className={s.head}>
+                <Button disabled={busy || dirty || !list.length} onClick={() => startTransfer(true)}>Profile weitergeben…</Button>
+                <Button disabled={busy || dirty} onClick={() => startTransfer(false)}>Profile einlesen…</Button>
+                {dirty && <Caption1>Bitte zuerst die Profile speichern.</Caption1>}
+            </div>
             {list.length === 0 && <Caption1 className={s.dim}>Noch keine Anmeldeprofile angelegt.</Caption1>}
             {list.map((p, i) => {
                 const stored = savedList.find(x => sameProfileName(x.name, p.name))

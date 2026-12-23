@@ -23,6 +23,10 @@ func main() {
 		fatal(err)
 	}
 
+	// Transition from Termix Explorer: an old version replaced itself by this program in the old folder.
+	if len(os.Args) == 1 && store.Env("HOME") == "" && moveFromLegacyInstall() {
+		return
+	}
 	if len(os.Args) > 1 {
 		os.Exit(runCLI(st, os.Args[1:]))
 	}
@@ -30,12 +34,10 @@ func main() {
 	app := NewApp(st)
 	// Test mode (own data directory): own browser storage too, so favourites
 	// and recents of tests never mix with the real profile.
-	webviewData := ""
-	if os.Getenv("TERMIX_EXPLORER_HOME") != "" {
-		webviewData = filepath.Join(st.Dir, "webview")
-	}
+	// The browser data lives in the data folder (independent of the EXE name, so it survives the rename).
+	webviewData := filepath.Join(st.Dir, "webview")
 	err = wails.Run(&options.App{
-		Title:     "Termix Explorer",
+		Title:     "Raxoon",
 		Width:     1360,
 		Height:    860,
 		MinWidth:  1000,

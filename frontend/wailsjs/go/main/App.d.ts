@@ -7,6 +7,7 @@ import {applock} from '../models';
 import {engine} from '../models';
 import {logins} from '../models';
 import {hostsource} from '../models';
+import {localshell} from '../models';
 
 export function ApplyUpdate():Promise<void>;
 
@@ -14,9 +15,29 @@ export function CLICommand(arg1:string):Promise<string>;
 
 export function CancelPreview():Promise<void>;
 
+export function CentralAdmin(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function CentralExport(arg1:number,arg2:string,arg3:number):Promise<string>;
+
+export function CentralChangePassword(arg1:string,arg2:string):Promise<void>;
+
+export function CentralImportApply(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function CentralImportPlan(arg1:string,arg2:string):Promise<string>;
+
+export function CentralImportSource():Promise<main.TermixImportSource>;
+
+export function CentralLogin(arg1:string,arg2:string):Promise<void>;
+
+export function CentralLogout():Promise<void>;
+
+export function CentralProbe(arg1:string):Promise<string>;
+
 export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ConnectHost(arg1:number):Promise<string>;
+
+export function DeleteFolder(arg1:string):Promise<void>;
 
 export function CreateFolder(arg1:string):Promise<boolean>;
 
@@ -31,6 +52,8 @@ export function EmbedSelfTest(arg1:string):Promise<void>;
 export function ExportHosts(arg1:Array<number>):Promise<string>;
 
 export function ExportOffline(arg1:Array<number>):Promise<string>;
+
+export function ExportKeyInfo(arg1:string):Promise<main.ExportKeyStatus>;
 
 export function ExportServerProfiles():Promise<main.ServerExport>;
 
@@ -58,6 +81,8 @@ export function GetLoginProfiles():Promise<Array<logins.Profile>>;
 
 export function GetSettings():Promise<store.Settings>;
 
+export function GetPolicy():Promise<store.Policy>;
+
 export function HostStatus():Promise<Record<number, main.HostState>>;
 
 export function Install():Promise<void>;
@@ -71,6 +96,10 @@ export function ListProfiles():Promise<Array<store.Profile>>;
 export function ListRoles():Promise<Array<termix.Role>>;
 
 export function LoadHosts():Promise<main.HostsResult>;
+
+export function LocalShellOpen(arg1:string,arg2:string,arg3:number,arg4:number):Promise<void>;
+
+export function LocalShells():Promise<Array<localshell.Shell>>;
 
 export function LockNow():Promise<void>;
 
@@ -144,6 +173,8 @@ export function SourceTypes():Promise<Array<main.SourceType>>;
 
 export function StartPage():Promise<string>;
 
+export function TrustCentral(arg1:string,arg2:string):Promise<void>;
+
 export function TestConnection(arg1:store.Settings):Promise<string>;
 
 export function Unlock():Promise<void>;
@@ -151,3 +182,12 @@ export function Unlock():Promise<void>;
 export function UnlockWithPassword():Promise<void>;
 
 export function Version():Promise<string>;
+
+export function ExportLoginProfiles(selected:Array<logins.Profile>):Promise<boolean>;
+export function PreviewLoginProfiles():Promise<Array<logins.Profile>>;
+export function ImportLoginProfiles(selected:Array<logins.Profile>,replace:Array<string>):Promise<Array<logins.Profile>>;
+
+export function CentralBackup():Promise<boolean>;
+
+export function CentralRestore():Promise<boolean>;
+export function CentralAuditExport(query:string):Promise<boolean>;

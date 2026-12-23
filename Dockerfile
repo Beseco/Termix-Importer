@@ -1,4 +1,4 @@
-# termix-sync: der Sync des Termix Explorers als Dienst auf dem Server.
+# termix-sync: der Sync von Raxoon als Dienst auf dem Server.
 # Bauen (ohne Registry, direkt aus dem Repo):
 #   docker build -t termix-sync https://git.lrafs.net/beubl/Termix-Explorer.git#v2.12.0:v2   # ab v2.13 ohne ":v2"
 # Anleitung: README.md, Abschnitt „Zentraler Sync (Docker)“.

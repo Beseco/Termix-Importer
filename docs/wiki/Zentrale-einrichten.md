@@ -1,0 +1,80 @@
+# Zentrale einrichten
+
+Die **Zentrale** ist der gemeinsame Server für Raxoon im Team. Dort steht, welche Server es gibt, welche Gruppen es gibt und wer welchen Ordner verbinden oder verwalten darf. Ein Kollege sieht ohne Freigabe nichts.
+
+Diese Seite richtet sich an Admins. Den Alltag mit der Zentrale (Gruppen, Freigaben, Benutzer) beschreibt der Bereich **„Zentrale verwalten“** in Raxoon selbst.
+
+## Was du brauchst
+
+- Einen Rechner oder Server mit **Docker** und **Docker Compose**, der im Netz der Kollegen erreichbar ist.
+- Das **Zentrale-Paket** (Ordner `tools/zentrale-paket` im Repository): Dockerfile, `compose.yaml` und einen Ordner `sync`.
+- Ein **Betreiber-Token** mit mindestens 16 Zeichen. Es ist der Generalschlüssel für die Zentrale: sicher aufbewahren.
+- Entscheidung: **Anmeldung mit eigenem Passwort** (Standard, ohne AD) oder **über das Active Directory**.
+
+## Schritt 1: Starten
+
+Im Ordner des Pakets:
+
+```bash
+RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+```
+
+Im Test steht der Port nur auf diesem Rechner offen (`127.0.0.1:18443`). Für Kollegen im Netz den Port in der `compose.yaml` freigeben. Dann ist die Zentrale im Netz erreichbar.
+
+## Schritt 2: Zertifikat prüfen
+
+Beim ersten Start erzeugt die Zentrale ein eigenes Zertifikat und schreibt seinen Fingerabdruck (SHA-256) ins Protokoll:
+
+```bash
+docker compose logs raxoon-zentrale
+```
+
+Diesen Fingerabdruck bestätigen die Kollegen beim ersten Verbinden in Raxoon. Danach merkt sich Raxoon ihn und lehnt jedes andere Zertifikat ab. Ein eigenes Zertifikat (z. B. von der internen Zertifizierungsstelle) wird über die Einstellungen `RAXOON_TLS_CERT_FILE` und `RAXOON_TLS_KEY_FILE` in der `compose.yaml` eingebunden. Der Fingerabdruck ändert sich dann, und alle Kollegen bestätigen ihn einmal neu.
+
+## Schritt 3: Anmeldeweg wählen
+
+In der `compose.yaml` unter `RAXOON_AUTH`:
+
+- **`passwort`** (Standard): Jeder Benutzer hat ein eigenes Passwort, das die Zentrale nur als Hash speichert. Ein Verwalter setzt es, der Benutzer kann es selbst ändern (Raxoon: „Mein Konto“).
+- **`ldap`**: Anmeldung über das Active Directory. Dafür die Einstellungen `RAXOON_LDAP_URL`, `RAXOON_LDAP_BASE_DN` und ein Dienstkonto eintragen. Die Verbindung ist nur verschlüsselt (LDAPS oder StartTLS).
+
+Die Geräteanmeldung ohne Passwort ist im Passwort- und AD-Modus abgeschaltet.
+
+## Schritt 4: Ersten Verwalter anlegen
+
+Im laufenden Container:
+
+```bash
+docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>
+```
+
+Das Konto ohne Domäne eingeben, z. B. `Nachname`. Der Befehl legt die Gruppe „Zentrale-Betreiber“ an und nimmt das Konto auf. Im Passwortmodus zeigt er ein Startpasswort. Jeder neue Aufruf setzt ein neues Passwort; so lässt sich ein vergessenes Passwort zurücksetzen. Mit `--ohne-passwort` entfällt das Startpasswort (z. B. im AD-Modus).
+
+## Schritt 5: Verwalter in Raxoon
+
+1. Raxoon starten, Adresse der Zentrale eingeben und den Fingerabdruck bestätigen.
+2. Mit dem Konto und dem Startpasswort anmelden. Im AD-Modus mit dem AD-Konto.
+3. Unter **„Mein Konto“** das Startpasswort ändern.
+4. Unter **„Zentrale verwalten“** einrichten:
+   - **Gruppen**, z. B. „Admins“, „Server-Team“, „Tier-0-Verwaltung“.
+   - **Benutzer** und ihre Gruppen. Im AD-Modus Gruppen mit einer AD-Gruppe über den vollständigen Namen (DN) verknüpfen, z. B. `CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local`.
+   - **Freigaben** an Ordnern oder einzelnen Servern: Gruppe mit „Verbinden“ oder „Verwalten“. Auch per Rechtsklick auf Ordner oder Server → „Freigaben…“.
+5. Optional: **„Aus Termix übernehmen“** holt vorhandene Server aus Termix (siehe Seite „Termix übernehmen“).
+6. Eine **Sicherung** anlegen, bevor der Betrieb beginnt (siehe Seite „Sicherung und Wiederherstellung“).
+
+## Was in der Zentrale nicht steht
+
+Die Zentrale speichert keine Passwörter der Server und keine Schlüssel. Die Anmeldung an den Servern läuft über Anmeldeprofile und die Anmeldung der Kollegen (siehe Seite „Anmeldeprofile“). Freitexte wie Notizen und Tags dürfen keine Geheimnisse enthalten.
+
+## Typische Fehler
+
+- **Compose bricht beim Start mit „Betreiber-Token setzen“ ab**: `RAXOON_ADMIN_TOKEN` ist nicht gesetzt oder kürzer als 16 Zeichen.
+- **Fingerabdruck stimmt nicht**: Die Zentrale hat ein neues Zertifikat bekommen (z. B. durch Löschen des Datenvolumes). Den neuen Fingerabdruck aus dem Protokoll prüfen und in Raxoon neu bestätigen.
+- **„Gerät wartet auf Freigabe“**: Nur im alten Geräte-Modus. Im Passwort- oder AD-Modus gibt es das nicht.
+- **Kollege sieht keine Server**: Gruppe und Freigabe prüfen. Ohne „Verbinden“ oder „Verwalten“ bleibt ein Server unsichtbar.
+
+## Technische Details
+
+- Start: `tools/zentrale-paket/compose.yaml`, Dockerfile und Anleitung im Paket. Die Daten liegen im Volume `daten` unter `/data`.
+- Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_CONFIG_FILE` (Tier-Regeln).
+- Die vollständige API-Beschreibung steht in `cmd/raxoon-zentrale/README.md`.

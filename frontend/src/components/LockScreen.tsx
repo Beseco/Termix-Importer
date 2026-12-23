@@ -76,9 +76,9 @@ export default function LockScreen(p: { state: applock.State }) {
     const since = p.state.since ? new Date(p.state.since).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'}) : ''
 
     return (
-        <div className={s.screen} role="dialog" aria-modal="true" aria-label="Termix Explorer gesperrt">
+        <div className={s.screen} role="dialog" aria-modal="true" aria-label="Raxoon gesperrt">
             <div className={s.card}>
-                <div className={s.brand}><img src={logo} alt="" width={24} height={24}/>Termix Explorer</div>
+                <div className={s.brand}><img src={logo} alt="" width={24} height={24}/>Raxoon</div>
                 <LockClosed48Regular className={s.lock}/>
                 <Title2>Gesperrt</Title2>
                 <Body1 className={s.dim}>

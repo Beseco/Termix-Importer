@@ -11,9 +11,10 @@ import (
 	"termix-explorer/internal/applock"
 	"termix-explorer/internal/rdpembed"
 	"termix-explorer/internal/rdphost"
+	"termix-explorer/internal/store"
 )
 
-var errLocked = errors.New("Termix Explorer ist gesperrt")
+var errLocked = errors.New("Raxoon ist gesperrt")
 
 // autoVerifier uses Windows Hello when it is set up, otherwise the Windows
 // sign-in dialog. Availability is checked once. In a remote desktop session,
@@ -54,7 +55,7 @@ func (v *autoVerifier) Verify(parent uintptr, msg string) error {
 // lockDisabledForTests: only in the isolated test mode (own data directory
 // and secret namespace), so it can never open the real profile unlocked.
 func lockDisabledForTests() bool {
-	return os.Getenv("TERMIX_EXPLORER_NOLOCK") == "1" && os.Getenv("TERMIX_EXPLORER_HOME") != ""
+	return store.Env("NOLOCK") == "1" && store.Env("HOME") != ""
 }
 
 func (a *App) initLock() {
@@ -76,8 +77,8 @@ func (a *App) initLock() {
 			runtime.EventsEmit(a.ctx, "lock:changed", st)
 		},
 	}
-	testMode := os.Getenv("TERMIX_EXPLORER_HOME") != ""
-	if testMode && os.Getenv("TERMIX_EXPLORER_LOCKPREVIEW") == "1" {
+	testMode := store.Env("HOME") != ""
+	if testMode && store.Env("LOCKPREVIEW") == "1" {
 		a.lock.Engage(applock.ReasonManual) // lock screen without opening the sign-in dialog
 		return
 	}
@@ -85,12 +86,27 @@ func (a *App) initLock() {
 		return
 	}
 	a.lock.Engage(applock.ReasonStart)
+	a.startLockWatch()
+	go a.lock.Verifier.Method() // pick the method early (helper start takes a moment)
+}
+
+// startLockWatch starts the watcher (Windows lock, idle time) once. It reads the settings on
+// every round, so it also works when the lock is switched on later (e.g. by a policy of the
+// Zentrale that arrives while Raxoon is running).
+func (a *App) startLockWatch() {
+	if a.lock == nil || lockDisabledForTests() {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lockStop != nil {
+		return
+	}
 	a.lockStop = make(chan struct{})
 	go a.lock.Watch(a.lockStop, func() bool {
 		st, err := a.store.Settings()
 		return err == nil && st.AppLock && applock.SessionLocked()
 	}, applock.IdleTime)
-	go a.lock.Verifier.Method() // pick the method early (helper start takes a moment)
 }
 
 func (a *App) locked() bool { return a.lock != nil && a.lock.Locked() }
@@ -100,7 +116,7 @@ func (a *App) LockState() applock.State { return a.lock.State() }
 
 // Unlock shows Windows Hello or the Windows sign-in dialog.
 func (a *App) Unlock() error {
-	err := a.lock.Unlock("Bestätigen Sie Ihre Identität, um Termix Explorer zu entsperren.")
+	err := a.lock.Unlock("Bestätigen Sie Ihre Identität, um Raxoon zu entsperren.")
 	if errors.Is(err, applock.ErrCancelled) {
 		return nil
 	}
@@ -110,7 +126,7 @@ func (a *App) Unlock() error {
 // UnlockWithPassword uses the Windows sign-in dialog even when Windows Hello
 // is set up (e.g. no fingerprint reader at hand).
 func (a *App) UnlockWithPassword() error {
-	err := a.lock.UnlockWith(applock.PasswordVerifier{}, "Bestätigen Sie Ihre Identität, um Termix Explorer zu entsperren.")
+	err := a.lock.UnlockWith(applock.PasswordVerifier{}, "Bestätigen Sie Ihre Identität, um Raxoon zu entsperren.")
 	if errors.Is(err, applock.ErrCancelled) {
 		return nil
 	}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Raxoon – Entwurf B: R mit Maskenstreifen</title>
+  <rect width="256" height="256" rx="56" fill="#0f6e6e"/>
+  <!-- R -->
+  <path d="M78 196 V60 H134 C170 60 190 80 190 108 C190 130 177 146 156 152 L196 196 H162 L126 154 H108 V196 Z M108 86 V128 H132 C148 128 158 120 158 107 C158 94 148 86 132 86 Z" fill="#f4f7f7" fill-rule="evenodd"/>
+  <!-- Maskenstreifen über den Augen (Waschbär) -->
+  <rect x="52" y="96" width="152" height="34" rx="17" fill="#0b3d3d" opacity="0.92"/>
+  <circle cx="100" cy="113" r="8" fill="#f4f7f7"/>
+  <circle cx="156" cy="113" r="8" fill="#f4f7f7"/>
+</svg>

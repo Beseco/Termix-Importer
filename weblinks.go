@@ -42,7 +42,7 @@ func (a *App) OpenWeb(id int, endpointID string) (WebOpen, error) {
 	}
 	title := h.Name + " · " + ep.Label
 	if ep.Access == "tunnel" {
-		c, err := a.client()
+		c, err := a.extras()
 		if err != nil {
 			return WebOpen{}, err
 		}
@@ -84,7 +84,7 @@ func (a *App) SaveWebEndpoints(id int, endpoints []termix.WebEndpoint) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return err
 	}

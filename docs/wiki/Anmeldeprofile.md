@@ -26,8 +26,8 @@ Nach „Profile speichern“ lässt sich bei erlaubtem Speichern das Passwort di
 
 | Was | Wo |
 |---|---|
-| Profilliste (Name, Benutzer, Domäne, Regeln) | Nur auf diesem PC, pro Windows-Benutzer (`%APPDATA%\TermixExplorer\logins.json`) |
-| Passwort eines Profils | Nur in der **Windows-Anmeldeinformationsverwaltung** (Eintrag `TermixExplorer/login/<name>`) – und nur, wenn das Profil es erlaubt |
+| Profilliste (Name, Benutzer, Domäne, Regeln) | Nur auf diesem PC, pro Windows-Benutzer (`%APPDATA%\Raxoon\logins.json`) |
+| Passwort eines Profils | Nur in der **Windows-Anmeldeinformationsverwaltung** (Eintrag `Raxoon/login/<name>`) – und nur, wenn das Profil es erlaubt |
 | Profilwahl am Host | In Termix als Tag `anmeldung:<Name>` (z. B. `anmeldung:Tier 3`). Für alle sichtbar, **kein Geheimnis**. |
 | Passwörter in Termix | **Keine.** Wird am Host ein Anmeldeprofil gewählt, entfernt der Explorer ein dort gespeichertes Host-Passwort. |
 
@@ -62,7 +62,7 @@ Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hos
 
 ## Hosts ohne Profil
 
-Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`TermixExplorer/hostlogin/<ssh|rdp>/<Host-ID>`).
+Wie bisher: Anmeldung aus Termix (Host-Passwort, Credential, geteilter Host). Fehlt dort ein Passwort, fragt der Tab. Mit **„Passwort merken“** legt der Explorer es für **diesen Host** in der Windows-Anmeldeinformationsverwaltung ab (`Raxoon/hostlogin/<ssh|rdp>/<Host-ID>`).
 
 Bei Remote Desktop (RDP) merkt sich der Explorer das Passwort erst nach erfolgreicher Verbindung. Er verwendet es nur, solange Termix-Server, Host-Adresse und Port gleich bleiben. Wenn du den Host im Explorer löschst oder sein Anmeldeprofil wechselst, entfernt der Explorer das gemerkte Passwort.
 
@@ -83,6 +83,10 @@ So geht's:
 3. Bitwarden neu starten. Im Anmeldeprofil „SSH-Schlüssel über den SSH-Agenten“ wählen.
 4. Beim Verbinden fragt Bitwarden ggf. nach, ob der Schlüssel benutzt werden darf – Bitwarden muss dafür entsperrt sein.
 
+5. **Bitwarden muss im Hintergrund laufen**, solange man sich verbindet: in den Bitwarden-Einstellungen Autostart einschalten und beim Schließen „in den Infobereich“ (Tray) minimieren statt beenden.
+
+Ist Bitwarden geschlossen oder gesperrt, zeigt Raxoon eine klare Meldung („Der SSH-Agent ist nicht erreichbar …“ bzw. „… hat keine Schlüssel freigegeben“) mit **Nochmal versuchen**. Nach dem Starten oder Entsperren genügt ein Klick darauf, Raxoon muss nicht neu gestartet werden. Das gilt für Terminal, Dateiübertragung und Sprung-Hosts; beim externen Terminal-Fenster prüft Raxoon vorher, ob der Agent erreichbar ist. Lehnt der Server den Schlüssel ab, kommt eine eigene Meldung: dann ist in Bitwarden vermutlich der falsche Schlüssel hinterlegt.
+
 Prüfen in PowerShell: `ssh-add -L` listet die Schlüssel aus Bitwarden.
 
 Hinweis: Mit Schlüsseln geht nur SSH. Für Remote Desktop fragt der Explorer bei einem Agent-Profil das Passwort ab.
@@ -94,3 +98,7 @@ Welches Profil ein Host nutzt, steht als Tag `anmeldung:<Name>` in Termix – f�
 Das gilt für SSH, Dateibrowser, Remote Desktop und Sprung-Hosts. Ein selbst eingetipptes Passwort geht ohne Rückfrage nur an den Host, für den du es eingibst; für einen Sprung-Host mit demselben Profil fragt der Explorer nach. Der SSH-Agent ist davon nicht betroffen.
 
 Empfehlung: Passwörter hoher Stufen (Tier 0/1) gar nicht speichern („Speichern verboten“) oder den SSH-Agent nutzen. Prüfe die Adresse in der Rückfrage, bevor du mit „Ja“ bestätigst.
+
+## Profile im Team weitergeben
+
+Speichere deine Änderungen und wähle **Profile weitergeben…**. Markiere die gewünschten Profile und speichere die JSON-Datei. Sie enthält Benutzernamen, Domänen, Anmeldearten und die Regel zum Speichern, aber keine Passwörter. Öffne eine erhaltene Datei mit **Profile einlesen…** und prüfe die Vorschau. Gleichnamige Profile werden zunächst übersprungen. Mit **Umbenennen** behältst du beide Profile. **Ersetzen** entfernt auch das bisherige lokale Passwort. Erst **Profile übernehmen** speichert die Auswahl. Passe danach bei Bedarf den Benutzernamen an und gib dein eigenes Passwort ein.

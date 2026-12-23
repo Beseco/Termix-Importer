@@ -1,11 +1,11 @@
-# Termix Explorer
+# Raxoon (bisher Termix Explorer)
 
 **Alle Server, Switches und Web-Oberflächen an einem Ort – mit der Anmeldung aus Termix, ohne Passwort-Zettel.**
 
-Termix Explorer ist ein Windows-Programm für [Termix](https://github.com/Termix-SSH/Termix): Hosts im Baum durchsuchen,
+Raxoon (bisher „Termix Explorer“) ist ein Windows-Programm für [Termix](https://github.com/Termix-SSH/Termix): Hosts im Baum durchsuchen,
 per Doppelklick per SSH oder RDP verbinden (als Tab, wie im Remote Desktop Manager), Dateien per SFTP übertragen und
 die Hostliste automatisch aus VMware, Proxmox, RDM, CSV oder einem Netzwerk-Scan befüllen.
-Eine einzelne `TermixExplorer.exe` – keine Installation, keine Adminrechte.
+Eine einzelne `Raxoon.exe` – keine Installation, keine Adminrechte.
 
 | | |
 |---|---|
@@ -39,7 +39,7 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
 
 ## Schnellstart
 
-1. `TermixExplorer.exe` von der [Release-Seite](https://git.lrafs.net/beubl/Termix-Explorer/releases/latest) laden und starten.
+1. `Raxoon.exe` von der [Release-Seite](https://git.lrafs.net/beubl/Termix-Explorer/releases/latest) laden und starten.
 2. Unter **Einstellungen** die Termix-Adresse und deinen API-Key eintragen.
 3. Optional **Installieren** klicken – kopiert die App in dein Benutzerprofil und legt einen Startmenü-Eintrag an.
 
@@ -110,7 +110,7 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
 
 **Offline-Betrieb**
 - **Termix nicht erreichbar** (z. B. Ausfall des Rechenzentrums): Nach jedem erfolgreichen Laden speichert der
-  Explorer die Hostliste in `%APPDATA%\TermixExplorer\hosts-cache.bin` — ohne Kennwörter, per DPAPI nur für
+  Explorer die Hostliste in `%APPDATA%\Raxoon\hosts-cache.bin` — ohne Kennwörter, per DPAPI nur für
   den eigenen Windows-Benutzer lesbar. Antwortet der Server nicht innerhalb von 3 s, erscheint diese Liste mit
   „Offline – Stand von …“; „Erneut verbinden“ wechselt zurück, sobald Termix wieder da ist.
 - **Lokale Hostdatei (ohne Termix)**, z. B. für Tier-Jump-Hosts ohne Verbindung zum Termix-Server:
@@ -124,7 +124,7 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
   kein Termix-Webterminal; Sprunghosts nur mit SSH-Schlüssel (deren Kennwörter liegen in Termix).
 
 **Verteilung und Updates**
-- „Installieren“ (Einstellungen) kopiert den Explorer nach `%LOCALAPPDATA%\Programs\TermixExplorer` und legt einen
+- „Installieren“ (Einstellungen) kopiert den Explorer nach `%LOCALAPPDATA%\Programs\Raxoon` und legt einen
   Startmenü-Eintrag an — ohne Adminrechte.
 - Beim Start wird nach einer neueren Version gesucht (abschaltbar): zuerst auf git.lrafs.net
   (`beubl/Termix-Explorer`), dann auf GitHub. Gewinnt die neueste Version; bei gleicher Version die interne Quelle,
@@ -132,9 +132,9 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
   Quelle), prüft die SHA-256-Summe, ersetzt die EXE und startet neu.
 - **Release erstellen:** Version in `app.go` (und `wails.json`) erhöhen, committen, Tag pushen:
   `git tag v2.8.0 && git push origin v2.8.0` — der Workflow `.github/workflows/release-v2.yml` testet, baut und
-  veröffentlicht `TermixExplorer.exe` samt Prüfsumme. Danach dieselbe Version auf git.lrafs.net bereitstellen
+  veröffentlicht `Raxoon.exe` samt Prüfsumme – und dieselbe Datei zusätzlich als `TermixExplorer.exe` (+ Prüfsumme), weil noch installierte Termix-Explorer-2.x nur unter diesem Namen nach Updates suchen. Danach dieselbe Version auf git.lrafs.net bereitstellen
   (GitHub-Actions erreicht den internen Server nicht): `GITEA_TOKEN` setzen (Recht `write:repository`) und
-  `pwsh tools/publish-gitea.ps1 -Tag v2.8.0` (aus dem Repo-Hauptordner) — baut den Tag, pusht ihn nach `lrafs` und lädt EXE + Prüfsumme hoch.
+  `pwsh tools/publish-gitea.ps1 -Tag v2.8.0` (aus dem Repo-Hauptordner) — baut den Tag, pusht ihn nach `lrafs` und lädt beide EXE-Namen + Prüfsummen hoch.
 
 **Sync** (Quelle → Termix)
 - Profile für vCenter/ESXi, Proxmox (QEMU + LXC, API-Token oder Passwort), RDM-Export (JSON/CSV), CSV, nmap-Scan
@@ -149,10 +149,10 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
 
 **Automatisierung**
 ```
-TermixExplorer.exe sync "vCenter Produktion"            # abgleichen
-TermixExplorer.exe sync "vCenter Produktion" -dry-run   # nur anzeigen
-TermixExplorer.exe sync "Proxmox" -delete-orphans       # verschwundene Hosts löschen (Profil-Einstellung „löschen“)
-TermixExplorer.exe profiles                             # Profile auflisten
+Raxoon.exe sync "vCenter Produktion"            # abgleichen
+Raxoon.exe sync "vCenter Produktion" -dry-run   # nur anzeigen
+Raxoon.exe sync "Proxmox" -delete-orphans       # verschwundene Hosts löschen (Profil-Einstellung „löschen“)
+Raxoon.exe profiles                             # Profile auflisten
 ```
 Exit-Codes: 0 = ok, 1 = Fehler, 2 = Teilfehler — geeignet für die Windows-Aufgabenplanung.
 
@@ -201,18 +201,24 @@ jetzt der Pool) — vor dem ersten Sync mit 2.12 die Vorschau ansehen oder „Or
 
 | Was | Wo |
 |---|---|
-| Einstellungen, Profile, Sync-Zustand, Verlauf | `%APPDATA%\TermixExplorer\*.json` |
-| API-Key, vCenter-/Proxmox-Passwörter, Tokens | Windows-Anmeldeinformationsspeicher (`TermixExplorer/…`) |
+| Einstellungen, Profile, Sync-Zustand, Verlauf | `%APPDATA%\Raxoon\*.json` |
+| API-Key, vCenter-/Proxmox-Passwörter, Tokens | Windows-Anmeldeinformationsspeicher (`Raxoon/…`, alte Einträge `TermixExplorer/…` werden weiter gefunden) |
+
+Beim ersten Start von Raxoon wird der Datenordner `%APPDATA%\TermixExplorer` (Einstellungen, Anmeldeprofile,
+Offline-Kopie, gemerkte Ordner-Entscheidungen, Favoriten) nach `%APPDATA%\Raxoon` **kopiert**; der alte Ordner und die
+alten Einträge im Anmeldeinformationsspeicher bleiben unverändert (eine alte Version läuft notfalls weiter).
+Ein altes Termix-Explorer-Programm, das sich selbst aktualisiert, landet in Raxoon: Beim ersten Start zieht es nach
+`%LOCALAPPDATA%\Programs\Raxoon\Raxoon.exe` um und ersetzt die Startmenü-Verknüpfung.
 
 Beim ersten Start werden Einstellungen und Profile aus Termix Importer 1.x (`~/.termix-importer.json`,
 `~/.termix-explorer-profiles.json`) übernommen; die alten Dateien bleiben unverändert.
 Verbindungen zu Termix, vCenter und Proxmox gehen direkt (am System-Proxy vorbei).
 
-`TERMIX_EXPLORER_HOME=<Ordner>` nutzt einen getrennten Datenordner mit eigenem Namensraum im
+`RAXOON_HOME=<Ordner>` (früher `TERMIX_EXPLORER_HOME`, gilt weiter; ebenso `RAXOON_PAGE`, `RAXOON_EMBEDTEST` usw.) nutzt einen getrennten Datenordner mit eigenem Namensraum im
 Anmeldeinformationsspeicher — z. B. für eine zweite Termix-Instanz oder Tests.
-`TERMIX_EXPLORER_PAGE` öffnet beim Start eine Seite (`hosts`, `sync`, `sync/preview`, `history`, `settings`)
-oder mit `hosts/open:<Host-ID>` direkt eine Sitzung. `TERMIX_EXPLORER_EMBEDTEST=1` zusammen mit
-`TERMIX_EXPLORER_PAGE=hosts/embedtest` prüft das Einbetten von Fenstern ohne RDP-Server (bettet die Zeichentabelle ein).
+`RAXOON_PAGE` öffnet beim Start eine Seite (`hosts`, `sync`, `sync/preview`, `history`, `settings`)
+oder mit `hosts/open:<Host-ID>` direkt eine Sitzung. `RAXOON_EMBEDTEST=1` zusammen mit
+`RAXOON_PAGE=hosts/embedtest` prüft das Einbetten von Fenstern ohne RDP-Server (bettet die Zeichentabelle ein).
 
 ## Entwicklung
 
@@ -220,7 +226,7 @@ Voraussetzungen: Go ≥ 1.26, Node.js ≥ 20, Wails CLI v2 (`go install github.c
 
 ```
 wails dev                                   # Entwicklung mit Hot-Reload
-wails build -trimpath -ldflags "-s -w"      # → build/bin/TermixExplorer.exe
+wails build -trimpath -ldflags "-s -w"      # → build/bin/Raxoon.exe
 go test ./...                               # Tests (Engine, Quellen, Store, API-Integration)
 go run ./tools/mocktermix                   # Termix-Attrappe mit Demo-Hosts auf 127.0.0.1:8899 (Key: tmx_demo)
 ```

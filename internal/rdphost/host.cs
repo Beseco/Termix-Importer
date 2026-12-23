@@ -7,7 +7,7 @@
 //        [width=] [height=] [scale=100] [title=] [window=1] [selftest=1]
 // The password is read from the first line of stdin (never the command line).
 //
-// TermixRdpHost.exe verify=check|1 [message=] — Windows Hello for the app
+// TermixRdpHost.exe verify=check|1 [message=] [hwnd=] — Windows Hello for the app
 // lock: prints the availability resp. the verification result.
 // Exit code 0 = normal disconnect; a failure reason is written to stderr.
 
@@ -86,7 +86,37 @@ static class Program
 
     // Windows Hello: "check" prints the availability, otherwise the result of
     // the verification (Verified, Canceled, …).
-    static int Verify(string mode, string message)
+    // Binds the Hello dialog to the Raxoon window, so Windows shows it in front.
+    [ComImport, Guid("39E050C3-4E74-441A-8DC0-B81104DF949C"), InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]
+    interface IUserConsentVerifierInterop
+    {
+        IAsyncOperation<UserConsentVerificationResult> RequestVerificationForWindowAsync(
+            IntPtr appWindow, [MarshalAs(UnmanagedType.HString)] string message, [In] ref Guid riid);
+    }
+
+    [DllImport("combase.dll", PreserveSig = false)]
+    static extern void RoGetActivationFactory(
+        [MarshalAs(UnmanagedType.HString)] string classId, [In] ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out object factory);
+
+    static IAsyncOperation<UserConsentVerificationResult> RequestVerification(string message, IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero && IsWindow(hwnd))
+        {
+            try
+            {
+                var iid = new Guid("39E050C3-4E74-441A-8DC0-B81104DF949C");
+                object f;
+                RoGetActivationFactory("Windows.Security.Credentials.UI.UserConsentVerifier", ref iid, out f);
+                var riid = new Guid("FD596FFD-2318-558F-9DBE-D21DF43764A5"); // IAsyncOperation<UserConsentVerificationResult>
+                return ((IUserConsentVerifierInterop)f).RequestVerificationForWindowAsync(hwnd, message, ref riid);
+            }
+            catch { } // fall back to the unbound dialog
+        }
+        return UserConsentVerifier.RequestVerificationAsync(message);
+    }
+
+    static int Verify(string mode, string message, string hwnd)
     {
         try
         {
@@ -96,7 +126,7 @@ static class Program
                 Console.Out.WriteLine(avail.ToString());
                 return 0;
             }
-            var res = Await(UserConsentVerifier.RequestVerificationAsync(message != "" ? message : "Termix Explorer entsperren"));
+            var res = Await(RequestVerification(message != "" ? message : "Raxoon entsperren", HwndOf(hwnd)));
             Console.Out.WriteLine(res.ToString());
             return 0;
         }
@@ -105,6 +135,12 @@ static class Program
             Console.Out.WriteLine("Error " + Describe(ex));
             return 1;
         }
+    }
+
+    static IntPtr HwndOf(string s)
+    {
+        long n;
+        return long.TryParse(s, out n) ? new IntPtr(n) : IntPtr.Zero;
     }
 
     static Dictionary<string, string> Parse(string[] args)
@@ -139,7 +175,7 @@ static class Program
         Console.SetOut(new System.IO.StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
         Console.SetError(new System.IO.StreamWriter(Console.OpenStandardError(), utf8) { AutoFlush = true });
         var o = Parse(args);
-        if (Str(o, "verify") != "") return Verify(Str(o, "verify"), Str(o, "message"));
+        if (Str(o, "verify") != "") return Verify(Str(o, "verify"), Str(o, "message"), Str(o, "hwnd"));
         string password = "";
         try { password = Console.In.ReadLine() ?? ""; } catch { }
 

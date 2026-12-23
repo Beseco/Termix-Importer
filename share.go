@@ -32,7 +32,7 @@ func (a *App) ShareHosts(ids, roleIDs []int) (BulkResult, error) {
 	if a.locked() {
 		return r, errLocked
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return r, err
 	}
@@ -60,7 +60,7 @@ func (a *App) SetHostsTier(ids []int, tier string) (BulkResult, error) {
 		}
 		tier = "tier" + tier // "0" → "tier0"
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return r, err
 	}
@@ -68,7 +68,7 @@ func (a *App) SetHostsTier(ids []int, tier string) (BulkResult, error) {
 		h, err := a.cached(id)
 		if err == nil {
 			h.Tags = tiers.Set(h.Tags, tier)
-			if err = c.UpdateHost(id, h.UpdatePayload()); err == nil {
+			if err = c.UpdateHost(a.bg(), h); err == nil {
 				a.mu.Lock()
 				a.hosts[id] = h
 				a.mu.Unlock()

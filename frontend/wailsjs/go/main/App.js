@@ -14,12 +14,52 @@ export function CancelPreview() {
   return window['go']['main']['App']['CancelPreview']();
 }
 
+export function CentralAdmin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralAdmin'](arg1, arg2, arg3);
+}
+
+export function CentralExport(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralExport'](arg1, arg2, arg3);
+}
+
+export function CentralChangePassword(arg1, arg2) {
+  return window['go']['main']['App']['CentralChangePassword'](arg1, arg2);
+}
+
+export function CentralImportApply(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralImportApply'](arg1, arg2, arg3);
+}
+
+export function CentralImportPlan(arg1, arg2) {
+  return window['go']['main']['App']['CentralImportPlan'](arg1, arg2);
+}
+
+export function CentralImportSource() {
+  return window['go']['main']['App']['CentralImportSource']();
+}
+
+export function CentralLogin(arg1, arg2) {
+  return window['go']['main']['App']['CentralLogin'](arg1, arg2);
+}
+
+export function CentralLogout() {
+  return window['go']['main']['App']['CentralLogout']();
+}
+
+export function CentralProbe(arg1) {
+  return window['go']['main']['App']['CentralProbe'](arg1);
+}
+
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
 
 export function ConnectHost(arg1) {
   return window['go']['main']['App']['ConnectHost'](arg1);
+}
+
+export function DeleteFolder(arg1) {
+  return window['go']['main']['App']['DeleteFolder'](arg1);
 }
 
 export function CreateFolder(arg1) {
@@ -48,6 +88,10 @@ export function ExportHosts(arg1) {
 
 export function ExportOffline(arg1) {
   return window['go']['main']['App']['ExportOffline'](arg1);
+}
+
+export function ExportKeyInfo(arg1) {
+  return window['go']['main']['App']['ExportKeyInfo'](arg1);
 }
 
 export function ExportServerProfiles() {
@@ -98,6 +142,10 @@ export function GetLoginProfiles() {
   return window['go']['main']['App']['GetLoginProfiles']();
 }
 
+export function GetPolicy() {
+  return window['go']['main']['App']['GetPolicy']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
@@ -132,6 +180,14 @@ export function LoadHosts() {
 
 export function LoginInfo(arg1) {
   return window['go']['main']['App']['LoginInfo'](arg1);
+}
+
+export function LocalShellOpen(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LocalShellOpen'](arg1, arg2, arg3, arg4);
+}
+
+export function LocalShells() {
+  return window['go']['main']['App']['LocalShells']();
 }
 
 export function LockNow() {
@@ -274,6 +330,10 @@ export function StartPage() {
   return window['go']['main']['App']['StartPage']();
 }
 
+export function TrustCentral(arg1, arg2) {
+  return window['go']['main']['App']['TrustCentral'](arg1, arg2);
+}
+
 export function TestConnection(arg1) {
   return window['go']['main']['App']['TestConnection'](arg1);
 }
@@ -288,4 +348,28 @@ export function UnlockWithPassword() {
 
 export function Version() {
   return window['go']['main']['App']['Version']();
+}
+
+export function ExportLoginProfiles(selected) {
+  return window['go']['main']['App']['ExportLoginProfiles'](selected);
+}
+
+export function PreviewLoginProfiles() {
+  return window['go']['main']['App']['PreviewLoginProfiles']();
+}
+
+export function ImportLoginProfiles(selected, replace) {
+  return window['go']['main']['App']['ImportLoginProfiles'](selected, replace);
+}
+
+export function CentralBackup() {
+  return window['go']['main']['App']['CentralBackup']();
+}
+
+export function CentralRestore() {
+  return window['go']['main']['App']['CentralRestore']();
+}
+
+export function CentralAuditExport(query) {
+  return window['go']['main']['App']['CentralAuditExport'](query);
 }

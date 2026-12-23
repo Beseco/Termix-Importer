@@ -26,14 +26,29 @@ var ErrNoCache = errors.New("keine Offline-Kopie vorhanden")
 
 // Snapshot is a host list as stored in the offline copy and the host file.
 type Snapshot struct {
-	Version int           `json:"version"`
-	SavedAt time.Time     `json:"savedAt"`
-	Server  string        `json:"server"` // Termix URL it came from, "" for a hand-written file
-	Hosts   []termix.Host `json:"hosts"`
-	Folders []string      `json:"folders"`
+	ManagedFolders []string  `json:"-"` // live permissions only
+	Version        int       `json:"version"`
+	SavedAt        time.Time `json:"savedAt"`
+	// ExpiresAt: only in a signed export file – after this date the Explorer warns (but still shows the list).
+	ExpiresAt time.Time     `json:"expiresAt,omitzero"`
+	Server    string        `json:"server"` // Termix URL it came from, "" for a hand-written file
+	Hosts     []termix.Host `json:"hosts"`
+	Folders   []string      `json:"folders"`
 	// SyncStatus is the notes text of the Server-Sync status host (see
 	// serversync.StatusTag). The host itself is removed from Hosts.
 	SyncStatus string `json:"syncStatus,omitempty"`
+	// Access is what the Zentrale allows per host ID (only with the Zentrale as source).
+	Access map[int]HostAccess `json:"access,omitempty"`
+}
+
+// HostAccess is what the current user may do with one host of the Zentrale.
+type HostAccess struct {
+	Connect bool   `json:"connect"`
+	Manage  bool   `json:"manage"`
+	Account string `json:"account,omitempty"` // account to connect with (tier account)
+	Domain  string `json:"domain,omitempty"`
+	Tier    int    `json:"tier"`
+	Reason  string `json:"reason,omitempty"` // why it is greyed out
 }
 
 // ReadFile reads a host file (plain JSON).
@@ -53,6 +68,16 @@ func ReadFile(path string) (Snapshot, error) {
 // that may hold secrets are left out: notes and login fields other than the
 // domain.
 func WriteFile(path string, s Snapshot) error {
+	b, err := json.MarshalIndent(StripSecrets(s), "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, b, 0o644)
+}
+
+// StripSecrets returns s without free-text fields that may hold secrets (notes,
+// login fields other than the domain) and sets the format version.
+func StripSecrets(s Snapshot) Snapshot {
 	s.Version = formatVersion
 	hosts := make([]termix.Host, len(s.Hosts))
 	for i, h := range s.Hosts {
@@ -70,11 +95,8 @@ func WriteFile(path string, s Snapshot) error {
 		hosts[i] = h
 	}
 	s.Hosts = hosts
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(path, b, 0o644)
+	s.Access = nil
+	return s
 }
 
 // ReadCache reads the offline copy from dir.
@@ -96,6 +118,10 @@ func ReadCache(dir string) (Snapshot, error) {
 
 // WriteCache stores the offline copy in dir, readable only by this Windows user.
 func WriteCache(dir string, s Snapshot) error {
+	return writeProtected(dir, CacheFile, s)
+}
+func WriteLocal(dir string, s Snapshot) error { return writeProtected(dir, "einzelplatz.bin", s) }
+func writeProtected(dir, name string, s Snapshot) error {
 	s.Version = formatVersion
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -105,10 +131,16 @@ func WriteCache(dir string, s Snapshot) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(dir, CacheFile), enc, 0o600)
+	return writeAtomic(filepath.Join(dir, name), enc, 0o600)
 }
 
 func decode(b []byte) (Snapshot, error) {
+	var probe struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(b, &probe) == nil && probe.Format != "" {
+		return Snapshot{}, errors.New("Das ist eine unterschriebene Exportdatei — bitte als Hostquelle „Exportdatei“ wählen")
+	}
 	var s Snapshot
 	if err := json.Unmarshal(b, &s); err != nil {
 		return Snapshot{}, fmt.Errorf("kein gültiges JSON: %v", err)
@@ -168,4 +200,22 @@ func writeAtomic(path string, b []byte, perm os.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// ReadLocal never falls back to another source on a damaged list.
+func ReadLocal(dir string) (Snapshot, error) {
+	b, e := os.ReadFile(filepath.Join(dir, "einzelplatz.bin"))
+	if errors.Is(e, os.ErrNotExist) {
+		s := Snapshot{}
+		normalize(&s)
+		return s, nil
+	}
+	if e != nil {
+		return Snapshot{}, e
+	}
+	plain, e := unprotect(b)
+	if e != nil {
+		return Snapshot{}, e
+	}
+	return decode(plain)
 }

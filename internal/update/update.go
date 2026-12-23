@@ -1,4 +1,4 @@
-// Package update checks the release pages for a newer Termix Explorer,
+// Package update checks the release pages for a newer Raxoon,
 // replaces the running EXE, and installs it per user (no admin rights).
 // The internal Gitea comes first: the office firewall blocks EXE downloads
 // from GitHub, which stays as the fallback for machines outside.
@@ -34,7 +34,7 @@ var Sources = []Source{
 }
 
 // AssetName is the release file that contains the program.
-const AssetName = "TermixExplorer.exe"
+const AssetName = "Raxoon.exe"
 
 // Release is a newer version available for download.
 type Release struct {
@@ -42,7 +42,7 @@ type Release struct {
 	Notes     string   `json:"notes"`
 	URL       string   `json:"url"`      // release page
 	Download  string   `json:"download"` // EXE asset
-	SHA256    string   `json:"sha256"`   // from an optional TermixExplorer.exe.sha256 asset
+	SHA256    string   `json:"sha256"`   // from an optional Raxoon.exe.sha256 asset
 	Published string   `json:"published"`
 	Source    string   `json:"source"`  // where Download comes from
 	Mirrors   []Mirror `json:"mirrors"` // the same version elsewhere, tried if Download fails
@@ -120,7 +120,7 @@ func checkSource(ctx context.Context, src Source, current string) (*Release, err
 	// per_page is GitHub's, limit is Gitea's name for the page size.
 	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/repos/%s/releases?per_page=20&limit=20", src.API, src.Repo), nil)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "TermixExplorer-Updater")
+	req.Header.Set("User-Agent", "Raxoon-Updater")
 	resp, err := Client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s nicht erreichbar: %w", src.Name, err)
@@ -224,7 +224,7 @@ func Apply(ctx context.Context, rel Release, exe string, progress func(done, tot
 // download writes m to tmp and checks size and checksum; on error tmp is gone.
 func download(ctx context.Context, m Mirror, tmp string, progress func(done, total int64)) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", m.Download, nil)
-	req.Header.Set("User-Agent", "TermixExplorer-Updater")
+	req.Header.Set("User-Agent", "Raxoon-Updater")
 	resp, err := Client.Do(req)
 	if err != nil {
 		return fmt.Errorf("Download fehlgeschlagen: %w", err)
@@ -281,7 +281,7 @@ func Cleanup(exe string) { _ = os.Remove(exe + ".old") }
 // InstallDir is the per-user install location.
 func InstallDir() string {
 	base, _ := os.UserCacheDir() // %LOCALAPPDATA%
-	return filepath.Join(base, "Programs", "TermixExplorer")
+	return filepath.Join(base, "Programs", "Raxoon")
 }
 
 // Installed reports whether exe already runs from the install location.
@@ -289,4 +289,29 @@ func Installed(exe string) bool {
 	a, err1 := filepath.Abs(exe)
 	b, err2 := filepath.Abs(filepath.Join(InstallDir(), AssetName))
 	return err1 == nil && err2 == nil && strings.EqualFold(a, b)
+}
+
+// LegacyInstallDir is the install location of the program under its old name
+// (Termix Explorer). Old versions update the EXE there in place.
+func LegacyInstallDir() string {
+	base, _ := os.UserCacheDir()
+	return filepath.Join(base, "Programs", "TermixExplorer")
+}
+
+// InLegacyInstall reports whether exe runs from the old install folder, e.g.
+// after an old Termix Explorer replaced itself by the first Raxoon version.
+func InLegacyInstall(exe string) bool {
+	a, err := filepath.Abs(filepath.Dir(exe))
+	b, err2 := filepath.Abs(LegacyInstallDir())
+	return err == nil && err2 == nil && strings.EqualFold(a, b)
+}
+
+// CleanLegacyInstall removes the program files of the old install folder
+// (EXE, .old, .new) and the folder if it is empty then. Data folders are not touched.
+func CleanLegacyInstall() {
+	dir := LegacyInstallDir()
+	for _, n := range []string{"TermixExplorer.exe", "TermixExplorer.exe.old", "TermixExplorer.exe.new"} {
+		_ = os.Remove(filepath.Join(dir, n))
+	}
+	_ = os.Remove(dir) // only succeeds when empty
 }

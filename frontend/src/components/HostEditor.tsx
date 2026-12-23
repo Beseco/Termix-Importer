@@ -83,6 +83,8 @@ export default function HostEditor(p: {
     onClose: () => void
     /** created: the new host when one was added ("Neuer Host"). */
     onSaved: (created?: Host) => void
+    /** With the Zentrale: no passwords or Termix credentials are stored, only login profiles. */
+    central?: boolean
 }) {
     const s = useStyles()
     const notify = useNotify()
@@ -169,7 +171,7 @@ export default function HostEditor(p: {
                     {isNew ? 'Neuer Host' : 'Host bearbeiten'}
                 </DrawerHeaderTitle>
                 {isNew ? <Caption1 className={s.dim}>
-                    Wird in Termix angelegt und ist danach für alle sichtbar, die Termix-Hosts sehen dürfen.
+                    {p.central ? "Der Server wird am gewählten Speicherort angelegt." : "Der Server wird in Termix angelegt."}
                 </Caption1> : <div className={s.meta}>
                     <Badge appearance="tint">ID {h.id}</Badge>
                     <Badge appearance="tint" color="informative">Anmeldung: {authLabel}</Badge>
@@ -177,8 +179,8 @@ export default function HostEditor(p: {
                             onClick={() => App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
                         Verbinden
                     </Button>
-                    <Button size="small" appearance="transparent" icon={<Open20Regular/>}
-                            onClick={() => App.OpenInTermix(h.id)}>Webterminal</Button>
+                    {!p.central && <Button size="small" appearance="transparent" icon={<Open20Regular/>}
+                            onClick={() => App.OpenInTermix(h.id)}>Webterminal</Button>}
                 </div>}
             </DrawerHeader>
             <DrawerBody>
@@ -231,7 +233,7 @@ export default function HostEditor(p: {
                                   onOptionSelect={(_, d) => setA({mode: d.optionValue ?? 'none', clearPassword: false})}>
                             {p.host?.authType === 'key' && !savedProfile &&
                                 <Option value="key">SSH-Schlüssel (in Termix gespeichert)</Option>}
-                            {Object.entries(AUTH_LABEL).map(([k, v]) =>
+                            {Object.entries(AUTH_LABEL).filter(([k]) => !p.central || k === 'none' || k === 'profile').map(([k, v]) =>
                                 <Option key={k} value={k} disabled={k === 'password' && !!lockingProfile}>{v}</Option>)}
                         </Dropdown>
                     </Field>
@@ -261,7 +263,7 @@ export default function HostEditor(p: {
                                validationState={auth.profile && !chosenProfile ? 'warning' : 'none'}
                                validationMessage={auth.profile && !chosenProfile
                                    ? `Sie selbst haben kein Profil „${auth.profile}“ – beim Verbinden wird nachgefragt.` : undefined}
-                               hint="Gespeichert wird nur der Name (in Termix am Host, für alle Kollegen). Jeder verbindet mit seinem eigenen Profil dieses Namens; ein am Host gespeichertes Passwort wird entfernt.">
+                               hint={p.central ? "Nur der Profilname wird am Server gespeichert." : "Gespeichert wird nur der Name (in Termix am Host, für alle Kollegen). Jeder verbindet mit seinem eigenen Profil dieses Namens; ein am Host gespeichertes Passwort wird entfernt."}>
                             <Combobox freeform value={auth.profile} placeholder="z. B. Tier 3"
                                       onChange={e => setA({profile: e.target.value})}
                                       onOptionSelect={(_, d) => setA({profile: d.optionValue ?? ''})}>
@@ -283,7 +285,7 @@ export default function HostEditor(p: {
                         <Switch label="Zertifikatsfehler ignorieren" checked={h.rdpIgnoreCert}
                                 onChange={(_, d) => set({rdpIgnoreCert: d.checked})}/>
                     </>}
-                    <Divider/>
+                    {!p.central && <><Divider/>
                     <div className={s.webHead}>
                         <Subtitle2>Web-Oberflächen</Subtitle2>
                         <Button size="small" appearance="subtle" icon={<Add20Regular/>}
@@ -328,7 +330,7 @@ export default function HostEditor(p: {
                     {!isNew && <Caption1 className={s.dim}>
                         Gespeicherte Passwörter und Schlüssel werden nie angezeigt und bleiben beim Speichern unverändert,
                         solange oben nichts Neues eingegeben wird. Weitere Termix-Einstellungen (Jump-Hosts, Proxy …) bleiben erhalten.
-                    </Caption1>}
+                    </Caption1>}</>}
                 </div>
             </DrawerBody>
             <DrawerFooter>

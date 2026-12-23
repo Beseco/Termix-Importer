@@ -153,6 +153,50 @@ export namespace filexfer {
 
 export namespace hostsource {
 	
+	export class ExportInfo {
+	    keyId: string;
+	    createdAt: string;
+	    expiresAt: string;
+	    expired: boolean;
+	    keySource: string;
+	    previousAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.keyId = source["keyId"];
+	        this.createdAt = source["createdAt"];
+	        this.expiresAt = source["expiresAt"];
+	        this.expired = source["expired"];
+	        this.keySource = source["keySource"];
+	        this.previousAt = source["previousAt"];
+	    }
+	}
+	export class HostAccess {
+	    connect: boolean;
+	    manage: boolean;
+	    account?: string;
+	    domain?: string;
+	    tier: number;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostAccess(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connect = source["connect"];
+	        this.manage = source["manage"];
+	        this.account = source["account"];
+	        this.domain = source["domain"];
+	        this.tier = source["tier"];
+	        this.reason = source["reason"];
+	    }
+	}
 	export class SyncStatusInfo {
 	    state: string;
 	    time: string;
@@ -194,6 +238,27 @@ export namespace hostsource {
 		    }
 		    return a;
 		}
+	}
+
+}
+
+export namespace localshell {
+	
+	export class Shell {
+	    id: string;
+	    name: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Shell(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.path = source["path"];
+	    }
 	}
 
 }
@@ -243,6 +308,40 @@ export namespace main {
 	        this.firstError = source["firstError"];
 	    }
 	}
+	export class TermixImportSource {
+	    configured: boolean;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TermixImportSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.configured = source["configured"];
+	        this.url = source["url"];
+	    }
+	}
+	export class ExportKeyStatus {
+	    fingerprint: string;
+	    error: string;
+	    admin: boolean;
+	    adminFile: string;
+	    adminFingerprint: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportKeyStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fingerprint = source["fingerprint"];
+	        this.error = source["error"];
+	        this.admin = source["admin"];
+	        this.adminFile = source["adminFile"];
+	        this.adminFingerprint = source["adminFingerprint"];
+	    }
+	}
 	export class FileListing {
 	    path: string;
 	    entries: filexfer.Entry[];
@@ -276,10 +375,16 @@ export namespace main {
 		}
 	}
 	export class HostsResult {
+	    managedFolders: string[];
 	    hosts: termix.Host[];
 	    folders: string[];
 	    server: string;
 	    mode: string;
+	    loginMethod: string;
+	    account: string;
+	    access: Record<number, hostsource.HostAccess>;
+	    fingerprint: string;
+	    export?: hostsource.ExportInfo;
 	    savedAt: string;
 	    notice: string;
 	    oldFolders: termix.FolderRename[];
@@ -292,8 +397,14 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.hosts = this.convertValues(source["hosts"], termix.Host);
 	        this.folders = source["folders"];
+	        this.managedFolders = source["managedFolders"];
 	        this.server = source["server"];
 	        this.mode = source["mode"];
+	        this.loginMethod = source["loginMethod"];
+	        this.account = source["account"];
+	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
+	        this.fingerprint = source["fingerprint"];
+	        this.export = this.convertValues(source["export"], hostsource.ExportInfo);
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
 	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
@@ -510,6 +621,20 @@ export namespace sources {
 
 export namespace store {
 	
+	export class Policy {
+	    appLockRequired: boolean;
+	    appLockMaxIdleMinutes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Policy(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appLockRequired = source["appLockRequired"];
+	        this.appLockMaxIdleMinutes = source["appLockMaxIdleMinutes"];
+	    }
+	}
 	export class SourceConfig {
 	    host: string;
 	    port: number;
@@ -667,8 +792,12 @@ export namespace store {
 	    appLock: boolean;
 	    autoLockMinutes: number;
 	    updateCheck: boolean;
+        importLocal?: boolean;
 	    hostSource: string;
+	    centralUrl: string;
+	    centralPin: string;
 	    hostFile: string;
+	    exportKey: string;
 	    onlyReachable: boolean;
 	    tier: string;
 	
@@ -694,8 +823,12 @@ export namespace store {
 	        this.appLock = source["appLock"];
 	        this.autoLockMinutes = source["autoLockMinutes"];
 	        this.updateCheck = source["updateCheck"];
+            this.importLocal = source["importLocal"];
 	        this.hostSource = source["hostSource"];
+	        this.centralUrl = source["centralUrl"];
+	        this.centralPin = source["centralPin"];
 	        this.hostFile = source["hostFile"];
+	        this.exportKey = source["exportKey"];
 	        this.onlyReachable = source["onlyReachable"];
 	        this.tier = source["tier"];
 	    }

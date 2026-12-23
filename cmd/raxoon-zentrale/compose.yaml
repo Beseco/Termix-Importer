@@ -1,0 +1,29 @@
+services:
+  raxoon-zentrale:
+    build:
+      context: ../..
+      dockerfile: cmd/raxoon-zentrale/Dockerfile
+    # Nur lokal veröffentlicht; für den Betrieb im Netz Adresse anpassen.
+    ports:
+      - "127.0.0.1:18443:8443"
+    volumes:
+      - daten:/data
+    # Für ein eigenes Zertifikat zusätzlich unter volumes einhängen
+    #  - ./tls:/tls:ro
+    environment:
+      # Im Betrieb besser als Datei statt als Umgebungsvariable (per „docker inspect“ lesbar):
+      #   RAXOON_ADMIN_TOKEN_FILE: /run/secrets/raxoon_admin_token   (+ secrets: unten, Datei ./admin-token.txt)
+      RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
+      # Anmeldeweg: passwort (Standard), ldap (Active Directory) oder geraet (nur ausdrücklich, Kontoname wird vom Gerät nur behauptet)
+      RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
+      # RAXOON_TRUST: test   # nur Test: neue Geräteschlüssel ohne Freigabe annehmen
+      # RAXOON_CONFIG_FILE: /config/tiers.json
+    #   RAXOON_TLS_CERT_FILE: /tls/server.crt
+    #   RAXOON_TLS_KEY_FILE: /tls/server.key
+# Für den Betrieb (Token als Docker-Secret): unter dem Dienst „secrets: [raxoon_admin_token]“ eintragen,
+# RAXOON_ADMIN_TOKEN oben entfernen und hier einkommentieren:
+# secrets:
+#   raxoon_admin_token:
+#     file: ./admin-token.txt
+volumes:
+  daten:

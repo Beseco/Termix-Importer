@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Raxoon – Entwurf A: Waschbär-Maske</title>
+  <rect width="256" height="256" rx="56" fill="#1f2a44"/>
+  <!-- Ohren -->
+  <path d="M52 92 L66 38 L112 70 Z" fill="#aab4c8"/>
+  <path d="M204 92 L190 38 L144 70 Z" fill="#aab4c8"/>
+  <!-- Kopf -->
+  <path d="M128 66 C186 66 214 104 214 148 C214 196 176 222 128 222 C80 222 42 196 42 148 C42 104 70 66 128 66 Z" fill="#e8ecf4"/>
+  <!-- Maske -->
+  <path d="M50 118 C84 104 108 120 128 132 C148 120 172 104 206 118 C210 150 190 170 160 166 C142 164 134 154 128 146 C122 154 114 164 96 166 C66 170 46 150 50 118 Z" fill="#1f2a44"/>
+  <!-- Augen -->
+  <circle cx="92" cy="140" r="12" fill="#5ad1c2"/>
+  <circle cx="164" cy="140" r="12" fill="#5ad1c2"/>
+  <!-- Nase -->
+  <path d="M116 176 L140 176 L128 190 Z" fill="#1f2a44"/>
+</svg>

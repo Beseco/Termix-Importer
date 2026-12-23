@@ -1,7 +1,9 @@
 package hostsource
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,17 +19,20 @@ type fakeRemote struct {
 	calls             int
 }
 
-func (f *fakeRemote) Reachable(time.Duration) error { f.calls++; return f.reachErr }
-func (f *fakeRemote) ListHosts() ([]termix.Host, error) {
+func (f *fakeRemote) List(context.Context) (Snapshot, error) {
 	f.calls++
-	return f.hosts, f.listErr
+	if f.reachErr != nil {
+		return Snapshot{}, fmt.Errorf("Termix nicht erreichbar: %v", f.reachErr)
+	}
+	if f.listErr != nil {
+		return Snapshot{}, fmt.Errorf("Termix-Fehler: %v", f.listErr)
+	}
+	return Snapshot{Server: "http://termix.lan", Hosts: f.hosts, Folders: []string{"Tier0"}}, nil
 }
-func (f *fakeRemote) ListFolders() ([]string, error) { f.calls++; return []string{"Tier0"}, nil }
-func (f *fakeRemote) BaseURL() string                { return "http://termix.lan" }
 
 var now = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
-func cfg(dir string, r Remote) Config {
+func cfg(dir string, r Online) Config {
 	return Config{Source: "termix", CacheDir: dir, Remote: r, Now: func() time.Time { return now }}
 }
 
@@ -134,5 +139,37 @@ func TestBackOnline(t *testing.T) {
 	}
 	if c, _ := ReadCache(dir); len(c.Hosts) != 2 {
 		t.Fatalf("cache must be rewritten when back online: %d hosts", len(c.Hosts))
+	}
+}
+
+type accessRemote struct{ fakeRemote }
+
+func (f *accessRemote) List(ctx context.Context) (Snapshot, error) {
+	s, err := f.fakeRemote.List(ctx)
+	s.Access = map[int]HostAccess{1: {Connect: false, Manage: true, Reason: "Tier 0"}}
+	return s, err
+}
+
+// Zentrale: live mode is "central"; the offline copy keeps the access info, but only for the same server.
+func TestLoadCentralKeepsAccessInOfflineCopy(t *testing.T) {
+	dir := t.TempDir()
+	r := &accessRemote{fakeRemote{hosts: online().hosts}}
+	c := Config{Source: ModeCentral, CacheDir: dir, Remote: r, CacheServer: "http://termix.lan", Now: func() time.Time { return now }}
+	res, err := Load(c)
+	if err != nil || res.Mode != ModeCentral || res.Access[1].Reason != "Tier 0" {
+		t.Fatalf("live: %+v %v", res, err)
+	}
+	r.reachErr = errors.New("aus")
+	res, err = Load(c)
+	if err != nil || res.Mode != ModeCache || res.Access[1].Connect || !res.Access[1].Manage {
+		t.Fatalf("offline: %+v %v", res, err)
+	}
+	c.CacheServer = "https://andere-zentrale"
+	if _, err = Load(c); err == nil {
+		t.Fatal("Kopie einer anderen Zentrale darf nicht angezeigt werden")
+	}
+	c.Remote = nil
+	if _, err = Load(c); !errors.Is(err, ErrCentralNotConfigured) {
+		t.Fatalf("ohne Adresse: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // testServer is a minimal SSH server: password "geheim" for user "admin",
@@ -292,5 +293,129 @@ func TestJumpHostAuthHint(t *testing.T) {
 	if !errors.As(err, &e) || !strings.Contains(e.Message, "Sprunghost bastion") ||
 		!strings.Contains(e.Message, "Anmeldung offline nur mit SSH-Schlüssel möglich") || strings.Contains(e.Message, "in Termix prüfen") {
 		t.Fatalf("want the hop's own hint, got %v", err)
+	}
+}
+
+// agentSocket starts an SSH agent on a Unix socket holding keys (like
+// Bitwarden's agent on the Windows pipe). No keys = a locked Bitwarden.
+func agentSocket(t *testing.T, keys ...any) string {
+	t.Helper()
+	kr := agent.NewKeyring()
+	for _, k := range keys {
+		if err := kr.Add(agent.AddedKey{PrivateKey: k}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sock := filepath.Join(t.TempDir(), "agent.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); agent.ServeAgent(kr, c) }()
+		}
+	}()
+	return sock
+}
+
+func TestAgentMissingAndLocked(t *testing.T) {
+	addr, hk := testServer(t)
+	host, port := split(addr)
+	cfg := cfgFor(t)
+	tgt := Target{Address: host, Port: port, User: "deploy", NeedAgent: true, TrustKey: ssh.FingerprintSHA256(hk.PublicKey())}
+	var e *Error
+
+	cfg.AgentPipe = filepath.Join(t.TempDir(), "gibt-es-nicht.sock") // Bitwarden not running
+	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAgentMissing || !strings.Contains(e.Message, "Bitwarden starten") {
+		t.Fatalf("missing agent: %v", err)
+	}
+	if e := CheckAgent(cfg); e == nil || e.Code != CodeAgentMissing {
+		t.Fatalf("CheckAgent missing: %v", e)
+	}
+
+	cfg.AgentPipe = agentSocket(t) // reachable, but no keys: locked
+	e = nil
+	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAgentLocked || !strings.Contains(e.Message, "gesperrt") {
+		t.Fatalf("locked agent: %v", err)
+	}
+	if e := CheckAgent(cfg); e == nil || e.Code != CodeAgentLocked {
+		t.Fatalf("CheckAgent locked: %v", e)
+	}
+}
+
+func TestAgentRetryWithoutRestart(t *testing.T) {
+	addr, hk := testServer(t)
+	host, port := split(addr)
+	cfg := cfgFor(t)
+	tgt := Target{Address: host, Port: port, User: "deploy", NeedAgent: true, TrustKey: ssh.FingerprintSHA256(hk.PublicKey())}
+	cfg.AgentPipe = filepath.Join(t.TempDir(), "agent.sock")
+	if _, err := Dial(cfg, tgt); err == nil {
+		t.Fatal("no agent yet")
+	}
+	// Bitwarden is started and unlocked: same config, second try works.
+	kr := agent.NewKeyring()
+	kr.Add(agent.AddedKey{PrivateKey: clientPriv})
+	ln, err := net.Listen("unix", cfg.AgentPipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); agent.ServeAgent(kr, c) }()
+		}
+	}()
+	conn, err := Dial(cfg, tgt)
+	if err != nil {
+		t.Fatalf("second try: %v", err)
+	}
+	conn.Close()
+	if CheckAgent(cfg) != nil {
+		t.Fatal("CheckAgent should pass")
+	}
+}
+
+func TestAgentKeyRejected(t *testing.T) {
+	addr, hk := testServer(t)
+	host, port := split(addr)
+	cfg := cfgFor(t)
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	cfg.AgentPipe = agentSocket(t, other)
+	tgt := Target{Address: host, Port: port, User: "deploy", NeedAgent: true, TrustKey: ssh.FingerprintSHA256(hk.PublicKey())}
+	var e *Error
+	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAgentRejected || !strings.Contains(e.Message, "abgelehnt") {
+		t.Fatalf("rejected: %v", err)
+	}
+	// Without the agent login the old message stays.
+	tgt.NeedAgent = false
+	e = nil
+	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAuth {
+		t.Fatalf("plain: %v", err)
+	}
+}
+
+func TestAgentJumpHost(t *testing.T) {
+	jaddr, jhk := testServer(t)
+	taddr, thk := testServer(t)
+	jh, jp := split(jaddr)
+	th, tp := split(taddr)
+	cfg := cfgFor(t)
+	cfg.AgentPipe = filepath.Join(t.TempDir(), "weg.sock")
+	tgt := Target{Address: th, Port: tp, User: "deploy", TrustKey: ssh.FingerprintSHA256(thk.PublicKey()),
+		Jumps: []Hop{{Name: "sprung", Address: jh, Port: jp, User: "deploy", NeedAgent: true}}}
+	_ = jhk
+	var e *Error
+	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAgentMissing || !strings.HasPrefix(e.Message, "Sprunghost sprung:") {
+		t.Fatalf("jump: %v", err)
 	}
 }

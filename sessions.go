@@ -14,24 +14,28 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termix-explorer/internal/connect"
+	"termix-explorer/internal/localshell"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/rdpembed"
 	"termix-explorer/internal/rdphost"
 	"termix-explorer/internal/sshterm"
+	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
 
-// sessions holds the embedded SSH terminals and RDP windows.
+// sessions holds the embedded SSH terminals, local consoles and RDP windows.
 type sessions struct {
-	mu  sync.Mutex
-	ssh map[string]*sshterm.Session
-	rdp *rdpembed.Manager
+	mu    sync.Mutex
+	ssh   map[string]*sshterm.Session
+	local *localshell.Manager // has its own lock
+	rdp   *rdpembed.Manager
 }
 
 func newSessions() *sessions {
 	return &sessions{
-		ssh: map[string]*sshterm.Session{},
-		rdp: rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
+		ssh:   map[string]*sshterm.Session{},
+		local: localshell.NewManager(),
+		rdp:   rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
 	}
 }
 
@@ -43,6 +47,7 @@ func (s *sessions) closeAll() {
 		delete(s.ssh, id)
 	}
 	s.mu.Unlock()
+	s.local.CloseAll()
 	s.rdp.CloseAll()
 }
 
@@ -50,13 +55,17 @@ func (s *sessions) closeAll() {
 // password or key — credential, inherited folder credential, shared host).
 // A host that names a login profile uses this user's profile of that name instead.
 func (a *App) login(h termix.Host) termix.Login {
+	return a.withTierAccount(h, a.baseLogin(h))
+}
+
+func (a *App) baseLogin(h termix.Host) termix.Login {
 	if lg, _, ok := a.profileLogin(h); ok {
 		return lg
 	}
 	if a.offline() {
 		return a.offlineLogin(h)
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return termix.Login{User: h.Username}
 	}
@@ -141,9 +150,11 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
 		if _, r, ok := a.profileLogin(jh); ok {
 			hop.AuthHint = profileHint(r)
+			hop.NeedAgent = r.Found && r.Method == logins.MethodAgent && hop.Password == "" && hop.Key == ""
 			if typed != "" && sameProfile(target, r.Profile) {
 				if a.typedTrusted(h, jh, r.Profile) {
 					hop.Password = typed
+					hop.NeedAgent = false
 				} else {
 					hop.Password = ""
 					hop.AuthHint = "Profil „" + r.Profile + "“: Passwort wurde für diesen Sprung-Host (" + j.IP + ") nicht freigegeben"
@@ -160,6 +171,9 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 // sshTarget builds the SSH target of a host: login profile or Termix login
 // (or what the user typed in the tab), jump hosts and the trusted fingerprint.
 func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
+	if why := a.connectBlocked(h.ID); why != "" {
+		return sshterm.Target{}, SSHResult{Code: "error", Message: why}, false
+	}
 	lg := a.login(h)
 	t := connect.TargetFor(h, lg)
 	key, keyPass := lg.Key, lg.KeyPassword
@@ -189,8 +203,12 @@ func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm
 		res.Code, res.Message = "error", err.Error()
 		return sshterm.Target{}, res, false
 	}
+	needAgent := false
+	if _, r, ok := a.profileLogin(h); ok && r.Found && r.Method == logins.MethodAgent && typed == "" {
+		needAgent = true
+	}
 	return sshterm.Target{Jumps: jumps, Address: t.Address, Port: t.Port, User: t.User,
-		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey}, res, true
+		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey, NeedAgent: needAgent}, res, true
 }
 
 func sshFailure(res SSHResult, err error) SSHResult {
@@ -249,22 +267,73 @@ func (a *App) sshSession(sid string) *sshterm.Session {
 	return a.sess.ssh[sid]
 }
 
+// SSHWrite, SSHResize and SSHClose serve every terminal tab: SSH sessions
+// and local consoles (LocalShellOpen) share the same terminal ids and events.
 func (a *App) SSHWrite(sid, data string) {
 	if s := a.sshSession(sid); s != nil {
 		_ = s.Write([]byte(data))
+		return
+	}
+	if a.sess.local.Has(sid) {
+		_ = a.sess.local.Write(sid, []byte(data))
 	}
 }
 
 func (a *App) SSHResize(sid string, cols, rows int) {
 	if s := a.sshSession(sid); s != nil {
 		_ = s.Resize(cols, rows)
+		return
 	}
+	_ = a.sess.local.Resize(sid, cols, rows)
 }
 
 func (a *App) SSHClose(sid string) {
 	if s := a.sshSession(sid); s != nil {
 		s.Close()
+		return
 	}
+	a.sess.local.Close(sid)
+}
+
+// ── Lokale Konsole ────────────────────────────────────────────────
+
+// LocalShells lists the consoles on this PC (PowerShell, PowerShell 7 when
+// installed, Command Prompt); empty outside Windows.
+func (a *App) LocalShells() []localshell.Shell {
+	sh := localshell.Available()
+	if sh == nil {
+		return []localshell.Shell{}
+	}
+	return sh
+}
+
+// localClosedMessage is what the tab shows when the console has ended.
+func localClosedMessage(code int) string {
+	if code == 0 {
+		return "Sitzung beendet"
+	}
+	if code < 0 {
+		return "Sitzung beendet (Ende nicht lesbar)"
+	}
+	return fmt.Sprintf("Sitzung beendet (Exit-Code %d)", code)
+}
+
+// LocalShellOpen starts console shellID (see LocalShells) for terminal sid,
+// hidden behind a pseudo console in the user's profile folder. Output and the
+// end of the session arrive as "ssh:data" / "ssh:closed" like an SSH tab;
+// keystrokes, size and closing go through SSHWrite/SSHResize/SSHClose.
+func (a *App) LocalShellOpen(sid, shellID string, cols, rows int) error {
+	if a.locked() {
+		return errLocked
+	}
+	if a.sshSession(sid) != nil {
+		return fmt.Errorf("Terminal %s ist schon geöffnet", sid)
+	}
+	return a.sess.local.Open(sid, shellID, cols, rows, func(b []byte) {
+		runtime.EventsEmit(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
+	}, func(code int) {
+		runtime.EventsEmit(a.ctx, "ssh:closed", sid, localClosedMessage(code))
+	})
 }
 
 // ── RDP ───────────────────────────────────────────────────────────
@@ -275,6 +344,9 @@ func (a *App) SSHClose(sid string) {
 // asks for it.
 // A login profile without a usable password asks in the tab as well.
 func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options, string, error) {
+	if why := a.connectBlocked(h.ID); why != "" {
+		return rdphost.Options{}, "", errors.New(why)
+	}
 	lg := a.login(h)
 	typed := password
 	if user != "" {
@@ -370,7 +442,7 @@ func (a *App) RDPClose(sid string) { a.sess.rdp.Close(sid) }
 // EmbedSelfTest embeds the Windows character map instead of an RDP session,
 // to check the window embedding without a server (TERMIX_EXPLORER_EMBEDTEST=1).
 func (a *App) EmbedSelfTest(sid string) error {
-	if os.Getenv("TERMIX_EXPLORER_EMBEDTEST") != "1" {
+	if store.Env("EMBEDTEST") != "1" {
 		return errors.New("nicht aktiviert")
 	}
 	cmd := exec.Command("charmap.exe")

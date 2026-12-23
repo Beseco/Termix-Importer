@@ -33,7 +33,7 @@ func TestLoadHostsFallsBackToOfflineCopy(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeTermix || len(r.Hosts) != 1 {
 		t.Fatalf("online: %+v, %v", r, err)
 	}
-	if _, err := a.client(); err != nil {
+	if _, err := a.backend(); err != nil {
 		t.Fatalf("online client must work: %v", err)
 	}
 	srv.Close() // data centre down
@@ -42,7 +42,7 @@ func TestLoadHostsFallsBackToOfflineCopy(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeCache || len(r.Hosts) != 1 || r.SavedAt == "" || r.Notice == "" {
 		t.Fatalf("offline: %+v, %v", r, err)
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("offline: Termix calls must be refused, got %v", err)
 	}
 	lg := a.login(r.Hosts[0])
@@ -67,7 +67,7 @@ func TestLoadHostsFromFile(t *testing.T) {
 	if err != nil || r.Mode != hostsource.ModeFile || len(r.Hosts) != 1 || r.Server != "Datei: hosts.json" {
 		t.Fatalf("file mode: %+v, %v", r, err)
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("file mode: Termix calls must be refused, got %v", err)
 	}
 }
@@ -134,7 +134,66 @@ func TestFileModeWithBrokenFileNeverUsesTermix(t *testing.T) {
 	if _, err := a.LoadHosts(); err == nil {
 		t.Fatal("missing host file must be an error")
 	}
-	if _, err := a.client(); !errors.Is(err, errNoTermix) {
+	if _, err := a.backend(); !errors.Is(err, errNoTermix) {
 		t.Fatalf("file mode must never use Termix, even after a failed load: %v", err)
+	}
+}
+
+func TestLocalSwitch(t *testing.T) {
+	a, srv := offlineApp(t)
+	defer srv.Close()
+	s, err := a.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.HostSource, s.ImportLocal = hostsource.ModeLocal, true
+	if err := a.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	a = NewApp(a.store)
+	r, err := a.LoadHosts()
+	if err != nil || r.Mode != hostsource.ModeLocal || len(r.Hosts) != 1 || r.Hosts[0].Name != "jump01" {
+		t.Fatal(r, err)
+	}
+	if _, err := a.DeleteHosts([]int{r.Hosts[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	r, err = NewApp(a.store).LoadHosts()
+	if err != nil || len(r.Hosts) != 0 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestDeleteFolderBySource(t *testing.T) {
+	a, srv := offlineApp(t)
+	defer srv.Close()
+	if _, err := a.LoadHosts(); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := a.CreateFolder("Leer"); err != nil || !stored {
+		t.Fatal(stored, err)
+	}
+	if a.DeleteFolder("Leer") == nil {
+		t.Fatal("Termix darf keine Hosts mitlöschen")
+	}
+	srv.Close()
+	if r, err := a.LoadHosts(); err != nil || r.Mode != hostsource.ModeCache || a.DeleteFolder("Leer") == nil {
+		t.Fatal(r, err)
+	}
+	if err := a.store.SaveSettings(store.Settings{HostSource: hostsource.ModeLocal}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.LoadHosts(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.CreateFolder("Leer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteFolder("Leer"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := a.LoadHosts(); err != nil || len(r.Folders) != 0 {
+		t.Fatal(r, err)
 	}
 }

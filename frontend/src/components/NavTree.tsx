@@ -136,6 +136,8 @@ export interface NavTreeProps {
     onHostMenu: (e: MouseEvent, h: Host) => void
     onFolderMenu: (e: MouseEvent, path: string) => void
     onDropHosts: (folder: string, ids: number[]) => void
+    // Hosts the user may not connect to (Zentrale): shown greyed out, with the reason.
+    blocked?: Record<number, string>
 }
 
 export default function NavTree(p: NavTreeProps) {
@@ -368,8 +370,8 @@ export default function NavTree(p: NavTreeProps) {
                         : <span className={s.sshIcon}><Globe16Regular/></span>
                 return (
                     <div key={(r.fav ? 'fh:' : 'h:') + h.id} role="treeitem" data-selected={sel}
-                         className={mergeClasses(s.row, sel && s.selected)} style={pad}
-                         title={`${h.name} — ${h.ip}:${h.port}\n${STATUS_LABEL[st?.state ?? 'unknown']}${st?.detail ? ` (${st.detail})` : ''}`}
+                         className={mergeClasses(s.row, sel && s.selected)} style={p.blocked?.[h.id] ? {...pad, opacity: 0.5} : pad}
+                         title={p.blocked?.[h.id] ? `${h.name} — nicht verbindbar: ${p.blocked[h.id]}` : `${h.name} — ${h.ip}:${h.port}\n${STATUS_LABEL[st?.state ?? 'unknown']}${st?.detail ? ` (${st.detail})` : ''}`}
                          draggable
                          onDragStart={e => {
                              e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify([h.id]))

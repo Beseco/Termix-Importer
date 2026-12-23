@@ -1,0 +1,101 @@
+#!/bin/sh
+# Alle Vorab-Prüfungen vor einem Testprogramm oder einer Veröffentlichung in einem Befehl.
+# Aufruf im Projektordner:  tools/vorabpruefung.sh
+# Läuft auf der Klaus-VM (Docker, Container „klaus“ als Quelle des Projektordners).
+# Bricht beim ersten Fehler ab und sagt, woran es liegt. Ändert nichts am Quellcode.
+set -eu
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+IMG=golang:1.26
+# Feste Erwartung: Diese Adressen suchen laufende Explorer nach Updates. Nicht eigenmächtig ändern!
+ERWARTET_GITEA='beubl/Termix-Explorer'
+ERWARTET_GITHUB='Beseco/Termix-Importer'
+
+schritt() { printf '\n== %s\n' "$1"; }
+fehler() { printf '\nABBRUCH: %s\n' "$1" >&2; exit 1; }
+drun() { # Go-Kommando im Container, Projekt über „klaus“ eingebunden
+	docker run --rm --volumes-from klaus -w "$ROOT" "$@"
+}
+
+schritt "0/6 Quellordner sauber (Übernahme nach main)"
+# Dateien, die nicht dem Projekt-Benutzer gehören (z. B. von einem Docker-Lauf als root erzeugt) und noch nicht
+# in Git sind, lassen sich später nicht löschen und blockieren die Übernahme nach main
+# („untracked working tree files would be overwritten“, Fehler #2285). Ausgaben gehören nach build/.
+fremd=$(git ls-files --others --exclude-standard | while read -r f; do
+	case "$f" in build/*) continue ;; esac
+	[ "$(stat -c %u "$f")" = "$(id -u)" ] || echo "$f"
+done)
+[ -z "$fremd" ] || fehler "Unversionierte Dateien gehören einem anderen Benutzer und blockieren die Übernahme nach main: $(echo "$fremd" | head -5 | tr '\n' ' ')– Docker-Läufe, die Dateien schreiben, mit -u \$(id -u):\$(id -g) starten oder nach build/ schreiben."
+echo "Keine fremden unversionierten Dateien"
+
+schritt "1/6 Versionsnummer und Update-Adressen"
+v_app=$(sed -n 's/^const Version = "\(.*\)"/\1/p' app.go)
+v_wails=$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json)
+[ -n "$v_app" ] && [ -n "$v_wails" ] || fehler "Versionsnummer in app.go oder wails.json nicht gefunden."
+[ "$v_app" = "$v_wails" ] || fehler "Versionsnummern verschieden: app.go=$v_app, wails.json=$v_wails. Beide müssen gleich sein."
+echo "Version $v_app (app.go und wails.json gleich)"
+grep -q "Repo: \"$ERWARTET_GITEA\"" internal/update/update.go || fehler "Update-Adresse git.lrafs.net ($ERWARTET_GITEA) fehlt oder wurde geändert (internal/update/update.go). Laufende Explorer suchen dort."
+grep -q "Repo: \"$ERWARTET_GITHUB\"" internal/update/update.go || fehler "Update-Adresse GitHub ($ERWARTET_GITHUB) fehlt oder wurde geändert (internal/update/update.go). Laufende Explorer suchen dort."
+grep -q 'API: "https://git.lrafs.net/api/v1"' internal/update/update.go || fehler "Update-Schnittstelle von git.lrafs.net wurde geändert (internal/update/update.go)."
+grep -q 'API: "https://api.github.com"' internal/update/update.go || fehler "Update-Schnittstelle von GitHub wurde geändert (internal/update/update.go)."
+[ "$(grep -c 'Repo: "' internal/update/update.go)" = 2 ] || fehler "Es gibt mehr oder weniger als zwei Update-Adressen (internal/update/update.go)."
+echo "Update-Adressen unverändert"
+# Übergang Termix Explorer -> Raxoon: Release muss dieselbe Datei auch als TermixExplorer.exe anhängen.
+grep -q 'TermixExplorer.exe.sha256' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
+grep -q 'build/bin/TermixExplorer.exe' tools/publish-gitea.ps1 || fehler "tools/publish-gitea.ps1 hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
+grep -q '"v3\.\*"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion baut keine Tags v3.* (Raxoon 3 würde nie veröffentlicht)."
+echo "Release hängt zusätzlich TermixExplorer.exe an und baut v2.* und v3.*"
+
+schritt "2/6 Oberfläche bauen"
+(cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
+echo "Oberfläche gebaut"
+
+schritt "3/6 Tests der Pakete unter internal/"
+drun $IMG sh -c "go test ./internal/... ./cmd/... ./tools/raxoon-anmelden/..." || fehler "Tests unter internal/ fehlgeschlagen."
+
+schritt "4/6 Tests des Hauptpakets (mit Windows-freiem Ersatz für updates.go)"
+drun -e CGO_ENABLED=0 $IMG sh -c '
+	set -e
+	t=$(mktemp -d)
+	sed "s/&syscall.SysProcAttr{[^}]*}/\&syscall.SysProcAttr{}/" updates.go > $t/updates.go
+	printf "{\"Replace\":{\"%s/updates.go\":\"%s/updates.go\"}}" "$PWD" "$t" > $t/overlay.json
+	mkdir -p frontend/dist && [ -f frontend/dist/index.html ] || touch frontend/dist/index.html
+	go test -overlay=$t/overlay.json .
+' || fehler "Tests des Hauptpakets fehlgeschlagen."
+
+schritt "5/6 Windows-Programm vorab bauen und prüfen"
+# Ohne Windows-Ressource (.syso) zeigt Windows nur das Standard-Symbol (Todo #2291). „wails build“ erzeugt sie
+# in der Release-Aktion; hier ohne Wails mit go-winres: Symbol, Manifest und Versionsinfo wie bei Wails.
+mkdir -p build/testprogramm
+name=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' wails.json)
+firma=$(sed -n 's/.*"companyName": *"\([^"]*\)".*/\1/p' wails.json)
+komm=$(sed -n 's/.*"comments": *"\([^"]*\)".*/\1/p' wails.json)
+rechte=$(sed -n 's/.*"copyright": *"\([^"]*\)".*/\1/p' wails.json)
+res=build/testprogramm/res
+rm -rf "$res"; mkdir -p "$res"
+sed -e "s/{{\.Name}}/$name/g" -e "s/{{\.Info\.ProductVersion}}/$v_app/g" build/windows/wails.exe.manifest > "$res/manifest.xml"
+trap 'rm -f rsrc_windows_amd64.syso' EXIT
+cp build/windows/icon.ico "$res/icon.ico"
+cat > "$res/winres.json" <<JSON
+{
+  "RT_GROUP_ICON": {"APP": {"0000": "icon.ico"}},
+  "RT_MANIFEST": {"#1": {"0409": "manifest.xml"}},
+  "RT_VERSION": {"#1": {"0000": {
+    "fixed": {"file_version": "$v_app.0", "product_version": "$v_app.0"},
+    "info": {"0409": {"ProductVersion": "$v_app", "CompanyName": "$firma", "FileDescription": "$name", "LegalCopyright": "$rechte", "ProductName": "$name", "Comments": "$komm"}}
+  }}}
+}
+JSON
+drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@latest && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
+[ -s rsrc_windows_amd64.syso ] || fehler "Windows-Ressource fehlt nach go-winres."
+drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/Raxoon.exe . && ls -l build/testprogramm/Raxoon.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
+rm -f rsrc_windows_amd64.syso
+# Symbol-Prüfung: Die EXE muss Symbolgruppen enthalten, sonst zeigt Windows das Standard-Symbol.
+drun -u "$(id -u):$(id -g)" $IMG sh -c "$ROOT/build/testprogramm/bin/go-winres extract --dir $res/extrakt build/testprogramm/Raxoon.exe" >/dev/null || fehler "Die EXE enthält keine Windows-Ressource (Symbol fehlt)."
+{ ls "$res"/extrakt/* 2>/dev/null | grep -qi '\.ico$' && grep -q 'RT_MANIFEST' "$res"/extrakt/winres.json; } || fehler "Die EXE enthält kein Programmsymbol – Windows zeigt dann das Standard-Symbol (Todo #2291)."
+echo "Symbol, Manifest und Versionsinfo sind in der EXE eingebettet"
+
+schritt "6/6 Zentrale bauen (Linux)"
+drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
+
+printf '\nALLES GRÜN: Version %s, Adressen unverändert, Bau und Tests in Ordnung.\n' "$v_app"

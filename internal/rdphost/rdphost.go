@@ -26,7 +26,7 @@ func Path() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(base, "TermixExplorer", "bin")
+	dir := filepath.Join(base, "Raxoon", "bin")
 	path := filepath.Join(dir, "TermixRdpHost-"+hex.EncodeToString(sum[:4])+".exe")
 	if st, err := os.Stat(path); err == nil && st.Size() == int64(len(exe)) {
 		return path, nil

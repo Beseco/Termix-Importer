@@ -19,6 +19,10 @@ import {
     History24Regular,
     LockClosed24Regular,
     Navigation20Regular,
+    Person24Filled,
+    Person24Regular,
+    PeopleSettings24Filled,
+    PeopleSettings24Regular,
     Server24Filled,
     Server24Regular,
     Settings24Filled,
@@ -36,13 +40,18 @@ import HostsPage from './pages/HostsPage'
 import SyncPage from './pages/SyncPage'
 import HistoryPage from './pages/HistoryPage'
 import SettingsPage from './pages/SettingsPage'
+import AdminPage from './pages/AdminPage'
+import AccountPage from './pages/AccountPage'
+import {useCentralAdmin} from './lib/central'
 
 const HostsIcon = bundleIcon(Server24Filled, Server24Regular)
 const SyncIcon = bundleIcon(ArrowSync24Filled, ArrowSync24Regular)
 const HistoryIcon = bundleIcon(History24Filled, History24Regular)
+const AccountIcon = bundleIcon(Person24Filled, Person24Regular)
 const SettingsIcon = bundleIcon(Settings24Filled, Settings24Regular)
+const AdminIcon = bundleIcon(PeopleSettings24Filled, PeopleSettings24Regular)
 
-type Page = 'hosts' | 'sync' | 'history' | 'settings'
+type Page = 'hosts' | 'sync' | 'history' | 'settings' | 'admin' | 'account'
 
 const useStyles = makeStyles({
     shell: {
@@ -120,6 +129,11 @@ export default function App() {
     }, [compact])
     const systemDark = useSystemDark()
     const dark = themeSetting === 'dark' || (themeSetting === 'system' && systemDark)
+    // „Zentrale verwalten“ only for Verwalter (the Zentrale checks every call itself).
+    const isAdmin = useCentralAdmin(settings?.hostSource === 'central' && !!settings?.centralPin && !lock?.locked, `${settingsRev}|${page}`)
+    useEffect(() => {
+        if (page === 'admin' && !isAdmin) setPage('hosts')
+    }, [page, isAdmin])
 
     const reloadSettings = useCallback(() => {
         Api.GetSettings().then(s => {
@@ -147,7 +161,7 @@ export default function App() {
         // First start without server → open the settings.
         Promise.all([Api.GetSettings(), Api.StartPage()]).then(([s, start]) => {
             if (start) setPage(start.split('/')[0] as Page)
-            else if (!s.termixUrl || !s.apiKey) setPage('settings')
+            else if (s.hostSource === 'termix' && (!s.termixUrl || !s.apiKey)) setPage('settings')
         }).catch(() => undefined)
     }, [reloadSettings])
 
@@ -159,7 +173,7 @@ export default function App() {
                         <div className={styles.brand}>
                             <Button appearance="subtle" icon={<Navigation20Regular/>} aria-label="Navigation ein-/ausklappen"
                                     onClick={() => setCompact(c => !c)}/>
-                            {!compact && <><img className={styles.logo} src={logo} alt=""/>Termix Explorer</>}
+                            {!compact && <><img className={styles.logo} src={logo} alt=""/>Raxoon</>}
                         </div>
                         <TabList
                             className={styles.tabs}
@@ -171,6 +185,7 @@ export default function App() {
                             <Tab value="hosts" icon={<HostsIcon/>} title="Hosts">{!compact && 'Hosts'}</Tab>
                             <Tab value="sync" icon={<SyncIcon/>} title="Sync">{!compact && 'Sync'}</Tab>
                             <Tab value="history" icon={<HistoryIcon/>} title="Verlauf">{!compact && 'Verlauf'}</Tab>
+                            {isAdmin && <Tab value="admin" icon={<AdminIcon/>} title="Zentrale verwalten">{!compact && 'Zentrale verwalten'}</Tab>}
                         </TabList>
                         {settings?.appLock && (
                             <Button appearance="subtle" icon={<LockClosed24Regular/>} title="Jetzt sperren"
@@ -179,6 +194,7 @@ export default function App() {
                         )}
                         <TabList vertical size="large" selectedValue={page}
                                  onTabSelect={(_, d) => setPage(d.value as Page)}>
+                            <Tab value="account" icon={<AccountIcon/>} title="Mein Konto">{!compact && 'Mein Konto'}</Tab>
                             <Tab value="settings" icon={<SettingsIcon/>} title="Einstellungen">{!compact && 'Einstellungen'}</Tab>
                         </TabList>
                         <Caption1 className={styles.footer}>{compact ? `v${version}` : `Version ${version}`}</Caption1>
@@ -188,7 +204,7 @@ export default function App() {
                         {/* The hosts page stays mounted: open SSH/RDP sessions must survive page switches. */}
                         <div className={styles.page} style={{display: page === 'hosts' ? undefined : 'none'}}>
                             <ErrorBoundary>
-                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings}/>
+                                <HostsPage active={page === 'hosts' && !lock?.locked} reloadToken={settingsRev} settings={settings} onOpenSettings={() => { try { localStorage.setItem('termix-explorer.settings.tab', 'speicher') } catch { /* ignore */ } setPage('settings') }} onOpenAccount={() => setPage('account')} onOpenAdmin={() => setPage('admin')}/>
                             </ErrorBoundary>
                         </div>
                         {page !== 'hosts' && (
@@ -197,6 +213,8 @@ export default function App() {
                                     {page === 'sync' && <SyncPage/>}
                                     {page === 'history' && <HistoryPage/>}
                                     {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
+                                    {page === 'admin' && <AdminPage/>}
+                                    {page === 'account' && <AccountPage onSignedOut={() => { reloadSettings(); setPage('hosts') }}/>}
                                 </ErrorBoundary>
                             </div>
                         )}

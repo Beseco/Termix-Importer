@@ -1,0 +1,32 @@
+# Raxoon-Zentrale, Testpaket. Start:  RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+services:
+  raxoon-zentrale:
+    build: .
+    # Im Test nur auf diesem Rechner. Für Kollegen im Netz: "18443:8443" (dann ist die Zentrale im Netz erreichbar!).
+    ports:
+      - "127.0.0.1:18443:8443"
+    volumes:
+      - daten:/data
+      - ./sync:/config:ro
+    environment:
+      # Für den Dauerbetrieb besser RAXOON_ADMIN_TOKEN_FILE mit Docker-Secret nutzen (die Umgebungsvariable ist per „docker inspect“ lesbar).
+      RAXOON_ADMIN_TOKEN: ${RAXOON_ADMIN_TOKEN:?Betreiber-Token setzen (mindestens 16 Zeichen)}
+      # Server-Sync in der Zentrale (VMware, Proxmox, Dateien …): Profildatei im eingehängten Ordner ./sync.
+      # Ohne Wert läuft kein Sync. Beispiel: RAXOON_SYNC_CONFIG=/config/beispiel-profile.json
+      RAXOON_SYNC_CONFIG: ${RAXOON_SYNC_CONFIG:-}
+      SYNC_INTERVAL: ${SYNC_INTERVAL:-15m}
+      SYNC_ONCE: ${SYNC_ONCE:-}   # 1 = nur ein Lauf beim Start
+      # Anmeldeweg: passwort (eigenes Passwort je Benutzer), ldap (Active Directory) oder geraet (Geräteschlüssel, Stufe 1)
+      RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
+      # Testmodus (nur bewusst einschalten): RAXOON_TRUST=test nimmt neue Geräteschlüssel ohne Freigabe an
+      # und erlaubt die Geräteanmeldung auch im Passwort-/AD-Modus. Die Zentrale warnt dann im Protokoll.
+      RAXOON_TRUST: ${RAXOON_TRUST:-}
+      # Nur bei RAXOON_AUTH=ldap (Werte des eigenen AD eintragen):
+      RAXOON_LDAP_URL: ${RAXOON_LDAP_URL:-}                 # ldaps://dc1.firma.local:636
+      RAXOON_LDAP_BASE_DN: ${RAXOON_LDAP_BASE_DN:-}         # DC=firma,DC=local
+      RAXOON_LDAP_BIND_DN: ${RAXOON_LDAP_BIND_DN:-}         # Dienstkonto, z. B. CN=svc-raxoon,OU=Dienste,DC=firma,DC=local
+      RAXOON_LDAP_BIND_PASSWORD_FILE: ${RAXOON_LDAP_BIND_PASSWORD_FILE:-}  # Datei mit dem Passwort des Dienstkontos (eingehängt)
+      RAXOON_LDAP_UPN_DOMAIN: ${RAXOON_LDAP_UPN_DOMAIN:-}   # ohne Dienstkonto: firma.local (Anmeldung als name@firma.local)
+      RAXOON_LDAP_CA_FILE: ${RAXOON_LDAP_CA_FILE:-}         # Stammzertifikat der AD-Zertifizierungsstelle (eingehängt)
+volumes:
+  daten:

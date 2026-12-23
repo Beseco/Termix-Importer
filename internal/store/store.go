@@ -38,10 +38,14 @@ type Settings struct {
 	AppLock          bool     `json:"appLock"`          // lock at start, on Windows lock and when idle
 	AutoLockMinutes  int      `json:"autoLockMinutes"`  // 0 = only at start and on Windows lock
 	UpdateCheck      bool     `json:"updateCheck"`      // look for new versions at start (git.lrafs.net, GitHub)
-	HostSource       string   `json:"hostSource"`       // termix | file (host file, Termix is not used)
-	HostFile         string   `json:"hostFile"`         // path of the host file for HostSource "file"
-	OnlyReachable    bool     `json:"onlyReachable"`    // host list: check every host from this PC, hide unreachable ones
-	Tier             string   `json:"tier"`             // host list: only hosts with this tier tag ("" = all)
+	ImportLocal      bool     `json:"importLocal,omitempty"`
+	HostSource       string   `json:"hostSource"`    // termix | central (Zentrale) | file (host file, Termix is not used) | export (signed export file, read only)
+	CentralURL       string   `json:"centralUrl"`    // https address of the Zentrale (HostSource "central")
+	CentralPin       string   `json:"centralPin"`    // confirmed certificate fingerprint (hex); only set by App.TrustCentral
+	HostFile         string   `json:"hostFile"`      // path of the host file for HostSource "file" / the export file for "export"
+	ExportKey        string   `json:"exportKey"`     // public key of the Zentrale for signed export files (HostSource "export"), no secret
+	OnlyReachable    bool     `json:"onlyReachable"` // host list: check every host from this PC, hide unreachable ones
+	Tier             string   `json:"tier"`          // host list: only hosts with this tier tag ("" = all)
 }
 
 // SourceConfig holds the settings of every source type; each type uses a subset.
@@ -109,16 +113,30 @@ type Store struct {
 	mu      sync.Mutex
 }
 
-// Open uses %APPDATA%\TermixExplorer and migrates v1 data on first start.
+// DataDirName is the folder name below %APPDATA% (before the rename: TermixExplorer).
+const DataDirName = "Raxoon"
+const legacyDataDirName = "TermixExplorer"
+
+// Env reads a setting from the environment: RAXOON_<name>, else (old name)
+// TERMIX_EXPLORER_<name>.
+func Env(name string) string {
+	if v := os.Getenv("RAXOON_" + name); v != "" {
+		return v
+	}
+	return os.Getenv("TERMIX_EXPLORER_" + name)
+}
+
+// Open uses %APPDATA%\Raxoon; on the first start it takes over the data of
+// %APPDATA%\TermixExplorer (see MigrateLegacy) and migrates v1 data.
 func Open() (*Store, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: filepath.Join(base, "TermixExplorer"), Secrets: secrets.Default}
-	// TERMIX_EXPLORER_HOME: separate data directory and secret namespace,
-	// e.g. for tests or a second Termix instance. No v1 migration there.
-	custom := os.Getenv("TERMIX_EXPLORER_HOME")
+	s := &Store{Dir: filepath.Join(base, DataDirName), Secrets: secrets.Default}
+	// RAXOON_HOME (old: TERMIX_EXPLORER_HOME): separate data directory and secret
+	// namespace, e.g. for tests or a second Termix instance. No migration there.
+	custom := Env("HOME")
 	if custom != "" {
 		if abs, err := filepath.Abs(custom); err == nil {
 			custom = abs // also normalises / vs \
@@ -126,11 +144,17 @@ func Open() (*Store, error) {
 		s.Dir = custom
 		secrets.UseNamespace(strings.ToLower(custom))
 	}
+	_, existed := os.Stat(s.Dir)
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	if home, err := os.UserHomeDir(); err == nil && custom == "" {
-		s.MigrateV1(home)
+	if custom == "" {
+		if existed != nil {
+			s.MigrateLegacy(filepath.Join(base, legacyDataDirName), filepath.Join(base, legacyDataDirName+".exe"))
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			s.MigrateV1(home)
+		}
 	}
 	return s, nil
 }
@@ -178,6 +202,8 @@ func (s *Store) Settings() (Settings, error) {
 		return st, err
 	}
 	st.APIKey = key
+	// Die Richtlinie der Zentrale gilt bei jedem Lesen – eine geänderte settings.json hebelt sie nicht aus.
+	st = ApplyPolicy(st, s.policyLocked())
 	if st.ShareRoles == nil {
 		st.ShareRoles = []string{}
 	}
@@ -194,6 +220,7 @@ func (s *Store) SaveSettings(st Settings) error {
 		return err
 	}
 	st.APIKey = ""
+	st = ApplyPolicy(st, s.policyLocked())
 	return s.writeJSON("settings.json", st)
 }
 

@@ -18,15 +18,17 @@ import (
 	"termix-explorer/internal/connect"
 	"termix-explorer/internal/engine"
 	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/hoststore"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/reach"
 	"termix-explorer/internal/sources"
+	"termix-explorer/internal/sshterm"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
 )
 
 // Version of the application.
-const Version = "2.12.0"
+const Version = "3.1.0"
 
 // App is bound to the frontend; every exported method is callable from JS.
 type App struct {
@@ -41,6 +43,8 @@ type App struct {
 	plans   map[string]engine.Plan
 	sess    *sessions
 	prober  *reach.Prober
+	access  map[int]hostsource.HostAccess // what the Zentrale allows per host (nil without Zentrale)
+	central *centralHandle
 
 	// One instance each: their mutex guards the files behind them.
 	vault *logins.HostVault
@@ -64,9 +68,11 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	a.mu.Lock()
 	if a.lockStop != nil {
 		close(a.lockStop)
 	}
+	a.mu.Unlock()
 	a.sess.closeAll()
 }
 
@@ -80,7 +86,7 @@ var errNoTermix = errors.New("Im Offline- bzw. Dateimodus nicht verfügbar — T
 // offline reports whether Termix must not be used: the hosts come from the
 // offline copy or a host file, or file mode is set (even if loading failed).
 func (a *App) offline() bool {
-	if s, err := a.store.Settings(); err == nil && s.HostSource == hostsource.ModeFile {
+	if s, err := a.store.Settings(); err == nil && (s.HostSource == hostsource.ModeLocal || s.HostSource == hostsource.ModeFile || s.HostSource == hostsource.ModeExport || s.HostSource == hostsource.ModeCentral) {
 		return true
 	}
 	a.mu.Lock()
@@ -88,18 +94,48 @@ func (a *App) offline() bool {
 	return a.mode != hostsource.ModeTermix
 }
 
-func (a *App) client() (*termix.Client, error) {
-	if a.offline() {
-		return nil, errNoTermix
-	}
+// backend is the writable place the hosts live in (hoststore.Store). In
+// offline copy and host file mode there is none.
+func (a *App) backend() (hoststore.Store, error) {
 	s, err := a.store.Settings()
 	if err != nil {
 		return nil, err
 	}
+	if s.HostSource == hostsource.ModeLocal {
+		return hoststore.Local{Dir: a.store.Dir}, nil
+	}
+	if s.HostSource == hostsource.ModeCentral {
+		return a.centralBackend(s)
+	}
+	if a.offline() {
+		return nil, errNoTermix
+	}
 	if s.TermixURL == "" || s.APIKey == "" {
 		return nil, errors.New("Bitte zuerst Termix-Server und API-Key in den Einstellungen hinterlegen")
 	}
-	return clientFor(s), nil
+	return hoststore.NewTermix(clientFor(s)), nil
+}
+
+// extras gives the functions only Termix has (credentials, roles, web
+// endpoints, status, login lookup); other stores do not offer them.
+func (a *App) extras() (hoststore.TermixExtras, error) {
+	b, err := a.backend()
+	if err != nil {
+		return nil, err
+	}
+	x, ok := b.(hoststore.TermixExtras)
+	if !ok {
+		return nil, errNoTermix
+	}
+	return x, nil
+}
+
+// bg is the context for store calls: the app's, or a plain one before startup (tests).
+func (a *App) bg() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
 }
 
 // ── App info & settings ───────────────────────────────────────────
@@ -107,20 +143,43 @@ func (a *App) client() (*termix.Client, error) {
 func (a *App) Version() string { return Version }
 
 // StartPage lets TERMIX_EXPLORER_PAGE open a specific page (hosts, sync, history, settings).
-func (a *App) StartPage() string { return os.Getenv("TERMIX_EXPLORER_PAGE") }
+func (a *App) StartPage() string { return store.Env("PAGE") }
 
+// GetSettings returns the settings with the Zentrale's policy already applied.
 func (a *App) GetSettings() (store.Settings, error) { return a.store.Settings() }
+
+// GetPolicy returns the last known policy of the Zentrale (kept locally, valid offline too).
+// The settings page greys out what it prescribes.
+func (a *App) GetPolicy() store.Policy { return a.store.Policy() }
 
 func (a *App) SaveSettings(s store.Settings) error {
 	if a.locked() {
 		return errLocked
 	}
+	// The confirmed fingerprint is only set by TrustCentral, never by the page.
+	if old, err := a.store.Settings(); err == nil {
+		if s.ImportLocal && s.HostSource == hostsource.ModeLocal && old.HostSource == hostsource.ModeTermix {
+			src, e := hostsource.Load(hostsource.Config{Remote: hoststore.NewTermix(clientFor(old)), CacheDir: a.store.Dir, CacheServer: strings.TrimRight(old.TermixURL, "/")})
+			if e != nil {
+				return e
+			}
+			if e = (hoststore.Local{Dir: a.store.Dir}).Import(src.Snapshot); e != nil {
+				return e
+			}
+		}
+		s.CentralURL = strings.TrimSpace(s.CentralURL)
+		s.CentralPin = old.CentralPin
+		if sameURL(old.CentralURL, s.CentralURL) == false {
+			s.CentralPin = ""
+		}
+	}
+	s.ImportLocal = false
 	return a.store.SaveSettings(s)
 }
 
 // TestConnection checks unsaved settings and returns the number of hosts.
 func (a *App) TestConnection(s store.Settings) (string, error) {
-	hosts, err := clientFor(s).ListHosts()
+	hosts, err := hoststore.NewTermix(clientFor(s)).Hosts()
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +187,7 @@ func (a *App) TestConnection(s store.Settings) (string, error) {
 }
 
 func (a *App) ListCredentials() ([]termix.Credential, error) {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +195,7 @@ func (a *App) ListCredentials() ([]termix.Credential, error) {
 }
 
 func (a *App) ListRoles() ([]termix.Role, error) {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +205,22 @@ func (a *App) ListRoles() ([]termix.Role, error) {
 // ── Hosts ─────────────────────────────────────────────────────────
 
 type HostsResult struct {
-	Hosts   []termix.Host `json:"hosts"`
-	Folders []string      `json:"folders"`
-	Server  string        `json:"server"`
-	Mode    string        `json:"mode"`    // termix | cache | file
-	SavedAt string        `json:"savedAt"` // RFC3339: when the offline copy / file was written
-	Notice  string        `json:"notice"`  // why the offline copy is shown
+	ManagedFolders []string      `json:"managedFolders"`
+	Hosts          []termix.Host `json:"hosts"`
+	Folders        []string      `json:"folders"`
+	Server         string        `json:"server"`
+	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
+	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
+	LoginMethod string `json:"loginMethod"`
+	Account     string `json:"account"`
+	// Access is what the Zentrale allows per host ID (only with the Zentrale; offline copy too).
+	Access map[int]hostsource.HostAccess `json:"access"`
+	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).
+	Fingerprint string `json:"fingerprint"`
+	// Export: what was checked on a signed export file (Mode export).
+	Export  *hostsource.ExportInfo `json:"export"`
+	SavedAt string                 `json:"savedAt"` // RFC3339: when the offline copy / file was written
+	Notice  string                 `json:"notice"`  // why the offline copy is shown
 	// Folders in the old "\" notation the user was not asked about yet.
 	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
@@ -165,12 +234,37 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		return HostsResult{}, err
 	}
 	cfg := hostsource.Config{Source: s.HostSource, File: s.HostFile, CacheDir: a.store.Dir}
-	if s.TermixURL != "" && s.APIKey != "" {
-		cfg.Remote = clientFor(s)
+	if s.HostSource == hostsource.ModeExport {
+		keys, src, err := hostsource.ExportKeys(s.ExportKey)
+		if err != nil {
+			return HostsResult{}, err
+		}
+		cfg.ExportKeys, cfg.ExportKeySource = keys, src
+	}
+	if s.HostSource == hostsource.ModeCentral {
+		if pending, ok := a.centralPending(s); ok {
+			return pending, nil
+		}
+		cfg.CacheServer = strings.TrimRight(s.CentralURL, "/")
+		if s.CentralURL != "" {
+			c, err := a.centralClient(s)
+			if err != nil {
+				return HostsResult{}, err
+			}
+			if login, ok := a.centralLogin(s, c); ok {
+				return login, nil
+			}
+			cfg.Remote = c
+		}
+	} else if s.HostSource != hostsource.ModeLocal && s.TermixURL != "" && s.APIKey != "" {
+		cfg.Remote = hoststore.NewTermix(clientFor(s))
 	}
 	r, err := hostsource.Load(cfg)
 	if err != nil {
 		return HostsResult{}, err
+	}
+	if r.Mode == hostsource.ModeCentral {
+		a.refreshPolicy(s)
 	}
 	hosts := r.Hosts
 	folders := map[string]bool{}
@@ -188,14 +282,15 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.hosts = cache
 	a.mode = r.Mode
 	a.syncSt = r.SyncStatus
+	a.access = r.Access
 	a.savedAt = time.Time{}
-	if r.Mode != hostsource.ModeTermix {
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral {
 		a.savedAt = r.SavedAt
 	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	res := HostsResult{Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice}
-	if r.Mode != hostsource.ModeTermix && !r.SavedAt.IsZero() {
+	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
 	res.OldFolders = []termix.FolderRename{}
@@ -210,6 +305,10 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	if r.Mode == hostsource.ModeFile {
 		res.Server = "Datei: " + filepath.Base(s.HostFile)
 	}
+	if r.Mode == hostsource.ModeExport {
+		res.Server = "Exportdatei: " + filepath.Base(s.HostFile)
+		res.Export = r.Export
+	}
 	return res, nil
 }
 
@@ -220,7 +319,7 @@ func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) 
 	if a.locked() {
 		return nil, errLocked
 	}
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +327,7 @@ func (a *App) RenameOldFolders(folders []string) ([]termix.FolderRename, error) 
 	if err != nil {
 		return nil, err
 	}
-	res, err := termix.RenameOldFolders(c, folders)
+	res, err := c.RenameOldFolders(folders)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +381,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
@@ -302,7 +401,7 @@ func (a *App) SaveHost(edit termix.Host, auth termix.AuthEdit) error {
 			}
 		}
 	}
-	if err := c.UpdateHostWithAuth(h, auth); err != nil {
+	if err := c.UpdateHostAuth(a.bg(), h, auth); err != nil {
 		return err
 	}
 	if auth.Mode == termix.AuthProfile || logins.FromTags(h.Tags) != "" { // a profile now decides: drop passwords remembered per host
@@ -346,7 +445,7 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 	if a.locked() {
 		return termix.Host{}, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return termix.Host{}, err
 	}
@@ -354,11 +453,7 @@ func (a *App) CreateHost(edit termix.Host, auth termix.AuthEdit) (termix.Host, e
 	if err != nil {
 		return termix.Host{}, err
 	}
-	payload, err := h.CreatePayloadWithAuth(auth)
-	if err != nil {
-		return termix.Host{}, err
-	}
-	created, err := c.CreateHost(payload)
+	created, err := c.CreateHost(a.bg(), h, auth)
 	if err != nil {
 		return termix.Host{}, err
 	}
@@ -379,7 +474,7 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 	if a.locked() {
 		return false, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return false, err
 	}
@@ -390,7 +485,7 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 	if name == "" {
 		return false, errors.New("Ordnername fehlt")
 	}
-	if err := c.CreateFolder(name); err != nil {
+	if err := c.CreateFolder(a.bg(), name); err != nil {
 		if errors.Is(err, termix.ErrNotFound) {
 			return false, nil
 		}
@@ -399,17 +494,37 @@ func (a *App) CreateFolder(name string) (stored bool, err error) {
 	return true, nil
 }
 
+func (a *App) DeleteFolder(name string) error {
+	if a.locked() {
+		return errLocked
+	}
+	if clean, err := termix.CleanFolder(name); err != nil || clean == "" || clean != name {
+		return errors.New("Ungültiger Ordnername")
+	}
+	a.mu.Lock()
+	mode := a.mode
+	a.mu.Unlock()
+	if mode != hostsource.ModeLocal && mode != hostsource.ModeCentral {
+		return hoststore.ErrUnsupported
+	}
+	c, err := a.backend()
+	if err != nil {
+		return err
+	}
+	return c.DeleteFolder(a.bg(), name)
+}
+
 // MoveHosts puts hosts into a folder ("" = no folder).
 func (a *App) MoveHosts(ids []int, folder string) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
 	folder = engine.NormalizeFolder(folder)
-	err = c.MoveHosts(ids, folder)
+	err = c.MoveHosts(a.bg(), ids, folder)
 	if !errors.Is(err, termix.ErrNotFound) {
 		return err
 	}
@@ -419,7 +534,7 @@ func (a *App) MoveHosts(ids []int, folder string) error {
 		h, err := a.cached(id)
 		if err == nil {
 			h.Folder = folder
-			err = c.UpdateHost(id, h.UpdatePayload())
+			err = c.UpdateHost(a.bg(), h)
 		}
 		if err != nil {
 			errs = append(errs, err.Error())
@@ -435,14 +550,14 @@ func (a *App) DeleteHosts(ids []int) (int, error) {
 	if a.locked() {
 		return 0, errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	var first error
 	for _, id := range ids {
-		if err := c.DeleteHost(id); err != nil {
+		if err := c.DeleteHost(a.bg(), id); err != nil {
 			if first == nil {
 				first = err
 			}
@@ -460,7 +575,7 @@ func (a *App) RenameFolder(oldName, newName string) error {
 	if a.locked() {
 		return errLocked
 	}
-	c, err := a.client()
+	c, err := a.backend()
 	if err != nil {
 		return err
 	}
@@ -468,11 +583,11 @@ func (a *App) RenameFolder(oldName, newName string) error {
 	if newName == "" {
 		return errors.New("Neuer Ordnername fehlt")
 	}
-	return c.RenameFolder(oldName, newName)
+	return c.RenameFolder(a.bg(), oldName, newName)
 }
 
 func (a *App) OpenInTermix(id int) error {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return err
 	}
@@ -490,6 +605,9 @@ func (a *App) ConnectHost(id int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if why := a.connectBlocked(id); why != "" {
+		return "", errors.New(why)
+	}
 	s, err := a.store.Settings()
 	if err != nil {
 		return "", err
@@ -499,6 +617,14 @@ func (a *App) ConnectHost(id int) (string, error) {
 		// Own window via the RDP helper: it can take the password from Termix.
 		if err := a.openRDPWindow(h); err == nil {
 			return termix.RDP, nil
+		}
+	}
+	if h.ConnectionType == termix.SSH || h.ConnectionType == "" {
+		// External ssh.exe says nothing when the agent is missing: check first.
+		if _, r, ok := a.profileLogin(h); ok && r.Found && r.Method == logins.MethodAgent {
+			if e := sshterm.CheckAgent(sshterm.DefaultConfig(a.store.Dir)); e != nil {
+				return "", errors.New(e.Message)
+			}
 		}
 	}
 	err = connect.Session(h, a.login(h), opt)
@@ -512,7 +638,7 @@ func (a *App) ConnectHost(id int) (string, error) {
 }
 
 func (a *App) OpenTermix() error {
-	c, err := a.client()
+	c, err := a.extras()
 	if err != nil {
 		return err
 	}
@@ -580,8 +706,8 @@ func (a *App) exportSnapshot(ids []int) hostsource.Snapshot {
 		}
 	}
 	snap := hostsource.Snapshot{SavedAt: time.Now(), Hosts: hosts, Folders: keys(folders)}
-	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile {
-		snap.Server = s.TermixURL
+	if s, err := a.store.Settings(); err == nil && mode != hostsource.ModeFile && mode != hostsource.ModeExport {
+		snap.Server = serverID(s)
 	}
 	return snap
 }

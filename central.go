@@ -1,0 +1,282 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	osuser "os/user"
+	"strings"
+	"time"
+
+	"termix-explorer/internal/hostsource"
+	"termix-explorer/internal/hoststore"
+	"termix-explorer/internal/store"
+	"termix-explorer/internal/termix"
+)
+
+// The Zentrale as storage place (concept docs/konzepte/raxoon-3.0.md): hosts and
+// folders come filtered by the server; per host it says what may be done and which
+// tier account to connect with.
+
+type centralHandle struct {
+	key   string
+	store *hoststore.Central
+}
+
+var errNoCentral = errors.New("Die Zentrale ist gerade nicht verbunden – nur Ansehen der letzten Liste")
+
+func sameURL(a, b string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/"))
+}
+
+// serverID names the server the hosts come from (keys of remembered passwords and confirmations).
+func serverID(s store.Settings) string {
+	if s.HostSource == hostsource.ModeCentral {
+		return strings.TrimRight(s.CentralURL, "/")
+	}
+	return s.TermixURL
+}
+
+// windowsAccount is the Windows login as DOMAIN\user, which the Zentrale uses to recognise the user.
+func windowsAccount() string {
+	if n, d := os.Getenv("USERNAME"), os.Getenv("USERDOMAIN"); n != "" && d != "" {
+		return d + `\` + n
+	}
+	if u, err := osuser.Current(); err == nil {
+		return u.Username
+	}
+	return os.Getenv("USER")
+}
+
+// centralClient returns the (kept) client for the settings; it signs in once per session.
+func (a *App) centralClient(s store.Settings) (*hoststore.Central, error) {
+	acc := windowsAccount()
+	key := s.CentralURL + "|" + s.CentralPin + "|" + acc
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.central != nil && a.central.key == key {
+		return a.central.store, nil
+	}
+	dk, err := hoststore.DeviceKey(a.store.Dir)
+	if err != nil {
+		return nil, err
+	}
+	host, _ := os.Hostname()
+	c := &hoststore.Central{URL: s.CentralURL, Pin: s.CentralPin, Account: acc, Computer: host, Key: dk}
+	a.central = &centralHandle{key, c}
+	return c, nil
+}
+
+// centralBackend is the writable Zentrale – only while the list is live (not the offline copy).
+func (a *App) centralBackend(s store.Settings) (hoststore.Store, error) {
+	if s.CentralURL == "" {
+		return nil, hostsource.ErrCentralNotConfigured
+	}
+	a.mu.Lock()
+	mode := a.mode
+	a.mu.Unlock()
+	if mode != hostsource.ModeCentral {
+		return nil, errNoCentral
+	}
+	return a.centralClient(s)
+}
+
+// centralPending: the Zentrale's certificate has not been confirmed yet. Then nothing is
+// loaded; the page shows the fingerprint to confirm.
+func (a *App) centralPending(s store.Settings) (HostsResult, bool) {
+	if s.CentralURL == "" || s.CentralPin != "" {
+		return HostsResult{}, false
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
+	defer cancel()
+	fp, err := hoststore.ProbeFingerprint(ctx, s.CentralURL)
+	if err != nil {
+		return HostsResult{}, false // Load reports the error (offline copy)
+	}
+	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
+		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true
+}
+
+// centralLogin: the Zentrale wants account and password (password or AD mode) and there is no
+// session yet. Then nothing is loaded; the page asks for the login.
+func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (HostsResult, bool) {
+	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
+	defer cancel()
+	m, err := c.NeedsLogin(ctx)
+	if err != nil || m == "" {
+		return HostsResult{}, false // not reachable: Load shows the offline copy
+	}
+	acc := windowsAccount()
+	if i := strings.LastIndexAny(acc, `\/`); i >= 0 {
+		acc = acc[i+1:]
+	}
+	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
+		Mode: "central-login", LoginMethod: m, Account: acc, Access: map[int]hostsource.HostAccess{}}, true
+}
+
+// CentralLogin signs in at the Zentrale with account and password (own password or AD).
+// The password is not stored; after the session ends the page asks again.
+func (a *App) CentralLogin(account, password string) error {
+	if a.locked() {
+		return errLocked
+	}
+	account = strings.TrimSpace(account)
+	if account == "" || password == "" {
+		return errors.New("Bitte Konto und Passwort eingeben")
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
+	}
+	if s.HostSource != hostsource.ModeCentral || s.CentralURL == "" {
+		return hostsource.ErrCentralNotConfigured
+	}
+	c, err := a.centralClient(s)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 20*time.Second)
+	defer cancel()
+	return c.PasswordLogin(ctx, account, password)
+}
+
+// CentralLogout ends the session at the Zentrale on this PC (the next load asks again).
+func (a *App) CentralLogout() {
+	a.mu.Lock()
+	h := a.central
+	a.mu.Unlock()
+	if h != nil {
+		h.store.Logout()
+	}
+}
+
+// CentralProbe shows the fingerprint of the certificate at url (nothing is trusted or sent).
+func (a *App) CentralProbe(url string) (string, error) {
+	if a.locked() {
+		return "", errLocked
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 10*time.Second)
+	defer cancel()
+	fp, err := hoststore.ProbeFingerprint(ctx, strings.TrimSpace(url))
+	if err != nil {
+		return "", err
+	}
+	return hoststore.FormatFingerprint(fp), nil
+}
+
+// TrustCentral saves the confirmed fingerprint for url. It only works if the Zentrale still
+// presents exactly that certificate, so a swapped certificate cannot be confirmed by accident.
+func (a *App) TrustCentral(url, fingerprint string) error {
+	if a.locked() {
+		return errLocked
+	}
+	want := hoststore.NormalizeFingerprint(fingerprint)
+	if want == "" {
+		return errors.New("Der Fingerabdruck ist ungültig")
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 10*time.Second)
+	defer cancel()
+	got, err := hoststore.ProbeFingerprint(ctx, strings.TrimSpace(url))
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("Die Zentrale zeigt jetzt ein anderes Zertifikat (%s) als bestätigt", hoststore.FormatFingerprint(got))
+	}
+	s, err := a.store.Settings()
+	if err != nil {
+		return err
+	}
+	s.CentralURL, s.CentralPin = strings.TrimSpace(url), got
+	return a.store.SaveSettings(s)
+}
+
+// centralAccess is what the Zentrale allows for host id (ok=false: not a Zentrale list).
+func (a *App) centralAccess(id int) (hostsource.HostAccess, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.access[id]
+	return acc, ok
+}
+
+// connectBlocked is the reason why host id must not be opened ("" = allowed).
+func (a *App) connectBlocked(id int) string {
+	if acc, ok := a.centralAccess(id); ok && !acc.Connect {
+		if acc.Reason != "" {
+			return acc.Reason
+		}
+		return "Dieser Eintrag ist nur zum Verwalten freigegeben, nicht zum Verbinden"
+	}
+	return ""
+}
+
+// withTierAccount puts the account the Zentrale names for this host (tier account)
+// in place of the host's own user. Passwords stay with the login profiles: the one the host
+// names, or else one called like the account.
+func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
+	acc, ok := a.centralAccess(h.ID)
+	if !ok || !acc.Connect || acc.Account == "" {
+		return lg
+	}
+	if lg.Source != "profile" { // no profile at the host: a profile named like the account may bring the password
+		if r := a.resolveProfile(acc.Account, true); r.Found {
+			lg.Password, lg.Key, lg.KeyPassword, lg.Source = "", "", "", "profile"
+			if r.Password != "" && a.profileTrusted(h, r.Profile) {
+				lg.Password = r.Password
+			}
+		}
+	}
+	lg.User = acc.Account
+	if acc.Domain != "" {
+		lg.Domain = acc.Domain
+	}
+	return lg
+}
+
+// parsePolicy reads the policy from the answer of GET /v1/me. ok is false when the Zentrale
+// sends none (older version): then the policy known so far stays.
+func parsePolicy(body []byte) (store.Policy, bool) {
+	var m struct {
+		Policy *store.Policy `json:"policy"`
+	}
+	if json.Unmarshal(body, &m) != nil || m.Policy == nil {
+		return store.Policy{}, false
+	}
+	p := *m.Policy
+	if p.AppLockMaxIdleMinutes < 0 {
+		p.AppLockMaxIdleMinutes = 0
+	}
+	return p, true
+}
+
+// rememberPolicy keeps a new policy on this PC and makes sure the lock watcher runs.
+// An unreachable Zentrale never calls this, so the last known policy stays in force.
+func (a *App) rememberPolicy(p store.Policy) {
+	if a.store.Policy() != p {
+		if err := a.store.SavePolicy(p); err != nil {
+			return
+		}
+	}
+	if s, err := a.store.Settings(); err == nil && s.AppLock {
+		a.startLockWatch()
+	}
+}
+
+// refreshPolicy asks the live Zentrale for its policy (once per list load).
+func (a *App) refreshPolicy(s store.Settings) {
+	c, err := a.centralClient(s)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
+	defer cancel()
+	body, err := c.Call(ctx, "GET", "me", nil)
+	if err != nil {
+		return
+	}
+	if p, ok := parsePolicy(body); ok {
+		a.rememberPolicy(p)
+	}
+}

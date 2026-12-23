@@ -1,4 +1,4 @@
-// Command termix-sync runs the Termix Explorer sync profiles on a server
+// Command termix-sync runs the Raxoon sync profiles on a server
 // (Docker): one run at start, then every SYNC_INTERVAL. Configuration comes
 // from the environment, profiles from the file exported by the Explorer.
 package main
@@ -47,68 +47,39 @@ func run(ctx context.Context, getenv func(string) string, stdout, stderr io.Writ
 		return 1
 	}
 	statusOn := env("SYNC_STATUS", "1") != "0"
-	if cfg.TermixURL == "" || cfg.APIKey == "" {
-		fmt.Fprintln(stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein")
+	// Ziel „Zentrale“: ZENTRALE_URL gesetzt. Sonst Termix (bisheriges Verhalten).
+	var central *serversync.CentralTarget
+	if env("ZENTRALE_URL", "") != "" {
+		token := env("ZENTRALE_TOKEN", "")
+		if f := env("ZENTRALE_TOKEN_FILE", ""); token == "" && f != "" {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				fmt.Fprintf(stderr, "ZENTRALE_TOKEN_FILE nicht lesbar: %v\n", err)
+				return 1
+			}
+			token = strings.TrimSpace(string(b))
+		}
+		central = &serversync.CentralTarget{URL: env("ZENTRALE_URL", ""), Token: token, Fingerprint: env("ZENTRALE_FINGERPRINT", "")}
+		if err := central.Validate(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		cfg.Central = central
+	} else if cfg.TermixURL == "" || cfg.APIKey == "" {
+		fmt.Fprintln(stderr, "TERMIX_URL und TERMIX_API_KEY müssen gesetzt sein (oder ZENTRALE_URL, ZENTRALE_TOKEN und ZENTRALE_FINGERPRINT für die Zentrale)")
 		return 1
 	}
 
 	log := func(format string, a ...any) {
 		fmt.Fprintf(stdout, "%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
 	}
-	if !cfg.VerifySSL {
+	if central != nil {
+		log("Ziel: Zentrale %s", central.URL)
+		if err := central.Test(); err != nil {
+			log("WARNUNG – Zentrale nicht nutzbar: %v", err)
+		}
+	} else if !cfg.VerifySSL {
 		log("WARNUNG – TERMIX_VERIFY_SSL=false: Zertifikat von Termix wird nicht geprüft")
 	}
-	runOnce := func() int {
-		f, err := serversync.Load(path) // re-read every run: changes need no restart
-		if err != nil {
-			log("Profile nicht lesbar: %v", err)
-			return 1
-		}
-		log("Sync startet (%d Profile)", len(f.Profiles))
-		// After SIGTERM no further profile starts; the running one may finish
-		// (up to 30 s – the compose example sets stop_grace_period accordingly).
-		done := make(chan int, 1)
-		go func() {
-			res := serversync.RunOnceDetailed(ctx, cfg, f, stdout)
-			if statusOn {
-				// A failing status write is only a warning; the result stays as it is.
-				if err := serversync.WriteRunStatus(cfg, f, res); err != nil {
-					log("WARNUNG – Statuseintrag nicht geschrieben: %v", err)
-				}
-			}
-			done <- res.Failed
-		}()
-		select {
-		case n := <-done:
-			return n
-		case <-ctx.Done():
-			select {
-			case n := <-done:
-				return n
-			case <-time.After(30 * time.Second):
-				log("Beendet während eines Laufs")
-				return 1
-			}
-		}
-	}
-
-	log("termix-sync: %s, alle %s", path, interval)
-	failed := runOnce()
-	if once {
-		if failed > 0 {
-			return 2
-		}
-		return 0
-	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			log("termix-sync beendet")
-			return 0
-		case <-t.C:
-			runOnce()
-		}
-	}
+	return serversync.Serve(ctx, cfg, serversync.ServeOptions{Name: "termix-sync", Path: path, Interval: interval, Once: once, Status: statusOn}, stdout)
 }

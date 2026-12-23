@@ -1,0 +1,4 @@
+name,ip,os,folder
+sync-web01,192.0.2.101,linux,Sync / Linux
+sync-db01,192.0.2.102,linux,Sync / Linux
+sync-dc01,192.0.2.110,windows,Sync / Windows

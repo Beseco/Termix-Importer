@@ -149,3 +149,54 @@ func TestAskedFolders(t *testing.T) {
 		t.Fatalf("other server: %v", a)
 	}
 }
+
+func TestMigrateLegacyCopiesOnceAndKeepsOld(t *testing.T) {
+	root := t.TempDir()
+	oldDir := filepath.Join(root, "TermixExplorer")
+	oldWeb := filepath.Join(root, "TermixExplorer.exe")
+	for f, c := range map[string]string{
+		"settings.json":          `{"termixUrl":"http://t"}`,
+		"logins.json":            `[{"name":"Admin"}]`,
+		"asked_folders.json":     `{"a":1}`,
+		"offline/hosts.json":     `[]`,
+		"bin/rdphost.exe":        "x",
+		"settings.json.tmp":      "halb",
+		"webview/EBWebView/junk": "nicht uebernehmen",
+	} {
+		p := filepath.Join(oldDir, f)
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		_ = os.WriteFile(p, []byte(c), 0o600)
+	}
+	_ = os.MkdirAll(filepath.Join(oldWeb, "EBWebView"), 0o700)
+	_ = os.WriteFile(filepath.Join(oldWeb, "EBWebView", "Local Storage"), []byte("fav"), 0o600)
+
+	s := &Store{Dir: filepath.Join(root, "Raxoon"), Secrets: secrets.NewMemory()}
+	_ = os.MkdirAll(s.Dir, 0o700)
+	if n := s.MigrateLegacy(oldDir, oldWeb); n != 5 {
+		t.Fatalf("kopiert: %d, erwartet 5", n)
+	}
+	for _, f := range []string{"settings.json", "logins.json", "asked_folders.json", "offline/hosts.json", "webview/EBWebView/Local Storage", legacyMarker} {
+		if _, err := os.Stat(filepath.Join(s.Dir, f)); err != nil {
+			t.Errorf("fehlt: %s", f)
+		}
+	}
+	for _, f := range []string{"bin", "settings.json.tmp", "webview/EBWebView/junk"} {
+		if _, err := os.Stat(filepath.Join(s.Dir, f)); err == nil {
+			t.Errorf("darf nicht übernommen werden: %s", f)
+		}
+	}
+	if got, _ := s.Settings(); got.TermixURL != "http://t" {
+		t.Errorf("Einstellungen nicht lesbar: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(oldDir, "settings.json")); err != nil {
+		t.Error("alter Ordner wurde verändert")
+	}
+	// zweiter Start: nichts mehr; neue Änderungen bleiben
+	_ = os.WriteFile(filepath.Join(s.Dir, "settings.json"), []byte(`{"termixUrl":"http://neu"}`), 0o600)
+	if n := s.MigrateLegacy(oldDir, oldWeb); n != 0 {
+		t.Errorf("zweiter Lauf kopiert %d", n)
+	}
+	if got, _ := s.Settings(); got.TermixURL != "http://neu" {
+		t.Error("neue Einstellungen überschrieben")
+	}
+}

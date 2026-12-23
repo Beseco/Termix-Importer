@@ -1,8 +1,10 @@
 # Zentraler Sync
 
-Der **Zentrale Sync** (`termix-sync`) gleicht die Hosts aus den Quellen des Explorers – vCenter, Proxmox, CSV, RDM – regelmäßig mit Termix ab. Er läuft als Docker-Container auf dem Server, neben Termix. Damit stimmen die Hosts in Termix auch dann, wenn niemand den Explorer am PC gestartet hat.
+> Ab Raxoon 3 heißt der Explorer **Raxoon** (bisher Termix Explorer). Wo unten „Explorer“ steht, ist Raxoon gemeint.
 
-Diese Seite richtet sich an Admins. Die Einrichtung im Explorer selbst steht unter [Funktionen](Funktionen).
+Der **Zentrale Sync** (`termix-sync`) gleicht die Hosts aus den Quellen von Raxoon – vCenter, Proxmox, CSV, RDM – regelmäßig mit Termix ab. Er läuft als Docker-Container auf dem Server, neben Termix. Damit stimmen die Hosts in Termix auch dann, wenn niemand den Explorer am PC gestartet hat.
+
+Diese Seite richtet sich an Admins. Die Einrichtung in Raxoon selbst steht unter [Funktionen](Funktionen).
 
 ## Was der Sync macht
 
@@ -11,6 +13,8 @@ Diese Seite richtet sich an Admins. Die Einrichtung im Explorer selbst steht unt
 - Von Hand verschobene Hosts und von Hand gesetzte Tags bleiben erhalten.
 - Ein Tier-Tag aus der Quelle (z. B. Proxmox-Tag `tier1`) ersetzt den bisherigen Tier-Tag.
 - Der Container liest die Profildatei bei jedem Lauf neu. Nach einem neuen Export ist kein Neustart nötig.
+
+> **Hinweis Raxoon 3:** Die Server aus Termix in die neue Zentrale zu übernehmen geht jetzt direkt in Raxoon unter „Zentrale verwalten → Aus Termix übernehmen“ (mit Vorschau und Freigaben für Gruppen), ohne Befehl am Server. Der Befehl `uebernahme` der Zentrale bleibt als Alternative. Siehe `cmd/raxoon-zentrale/README.md`.
 
 ## Voraussetzungen
 
@@ -22,7 +26,7 @@ Diese Seite richtet sich an Admins. Die Einrichtung im Explorer selbst steht unt
 
 ## Schritt 1: Profile exportieren
 
-1. Im Explorer die **Sync-Seite** öffnen und **„Alle Profile für den Server exportieren…“** wählen.
+1. In Raxoon die **Sync-Seite** öffnen und **„Alle Profile für den Server exportieren…“** wählen.
 2. Die Datei auf den Server kopieren, als `termix-sync/profiles.json` neben die `docker-compose.yml` von Termix.
 3. Die Datei für den Container lesbar machen: `chmod 644 termix-sync/profiles.json` (Besitzer `root`, siehe Abschnitt „Wer darf die Profildatei ändern?“).
 
@@ -33,10 +37,10 @@ Die Datei enthält **keine Passwörter und Tokens**. Die kommen in die `.env` (S
 Ohne Registry, direkt aus dem Git-Repository:
 
 ```bash
-docker build -t termix-sync https://git.lrafs.net/beubl/Termix-Explorer.git#v2.12.0:v2
+docker build -t termix-sync https://git.lrafs.net/beubl/Termix-Explorer.git#<Tag>
 ```
 
-Ab Version 2.13 entfällt in dieser Adresse das `:v2` am Ende. Sonst bleibt der Befehl gleich.
+Ab Raxoon 3 steht hinter dem `#` der Tag der Veröffentlichung, z. B. `v3.1.0` (die genaue Nummer steht in den Versionshinweisen). Der alte Weg mit `:v2` am Ende (z. B. `#v2.12.0:v2`) gilt nur noch für Tags bis 2.12.0.
 
 **Ist das Repository privat**, geht der Bau über eine lokale Kopie:
 
