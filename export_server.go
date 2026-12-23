@@ -49,7 +49,13 @@ func (a *App) ExportServerProfiles() (ServerExport, error) {
 
 // composeWith adds the profile secrets to the compose example.
 func composeWith(env []string) string {
-	c := serversync.ComposeExample
+	return composeFrom(serversync.ComposeExample, env)
+}
+
+// composeFrom arbeitet auf einer beliebigen Vorlage; Windows-Zeilenenden (CRLF, z. B. durch git autocrlf)
+// werden vorher zu \n vereinheitlicht, sonst findet die Ersetzung ihre Stelle nicht.
+func composeFrom(c string, env []string) string {
+	c = strings.ReplaceAll(c, "\r\n", "\n")
 	if len(env) == 0 {
 		return c
 	}
