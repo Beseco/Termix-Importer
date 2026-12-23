@@ -1,14 +1,14 @@
 # Veröffentlichung Raxoon 3 – Checkliste
 
 > Für den User. Stand 2026-12-23 (Todo #2317). Gilt für jede Veröffentlichung ab Raxoon 3.
-> Die Versionsnummer ist noch nicht festgelegt (Frage an den User, Empfehlung 3.1.0). Solange sie in `app.go` auf 2.12.0 steht, nichts taggen.
+> Aktuelle Version: **3.1.1** (3.1.0 wurde nie veröffentlicht, der Bau scheiterte an zwei Tests unter Windows, behoben). Der Tag muss zur Nummer in `app.go` passen.
 
 ## Vorher
 
 - [ ] **Testliste abgenommen.** Die Prüfschritte aus `docs/test/raxoon-3.0-testprogramm-9.md` und `docs/test/raxoon-3.1-testprogramm-1.md` sind am Windows-PC mit echtem Termix und einer echten Zentrale bestanden. Offene Punkte stehen in den Versionshinweisen.
 - [ ] **Sicherheitsprüfung abgeschlossen.** Der Sicherheitsprüfer hat den Stand freigegeben, Funde mittlerer Schwere oder höher sind erledigt.
 - [ ] **Vorab-Prüfung grün.** Die Klaus-VM führt `tools/vorabpruefung.sh` aus. Das Logbuch zeigt „ALLES GRÜN“ mit der Versionsnummer.
-- [ ] **Versionsnummer festgelegt und eingetragen.** `app.go` und `wails.json` haben dieselbe Nummer (z. B. 3.1.0). Die Frage an den User ist beantwortet.
+- [ ] **Versionsnummer festgelegt und eingetragen.** `app.go` und `wails.json` haben dieselbe Nummer (aktuell 3.1.1).
 - [ ] **Versionshinweise gelesen.** `docs/release-notes/v3-entwurf.md` stimmt; die offenen Punkte am Ende sind erledigt oder bewusst verschoben.
 - [ ] **Zentrale gesichert.** Auf dem Server der Zentrale eine Sicherung ziehen (Zentrale verwalten → Sicherung → „Sicherung speichern…“) **und** das Datenvolume kopieren (siehe Technische Details). Beides außerhalb des Servers ablegen.
 - [ ] **Termix gesichert** (falls der Termix-Server produktiv genutzt wird und vor der Übernahme noch nicht gesichert ist).

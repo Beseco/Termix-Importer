@@ -1,7 +1,7 @@
 # Raxoon 3 – Entwurf: Was ist neu
 
 > Entwurf vom 2026-12-23. Grundlage sind alle Änderungen seit Version 2.12.0, einschließlich der Inhalte des nie veröffentlichten Stands 2.13.
-> Die Versionsnummer in `app.go` und `wails.json` ist noch offen (Frage an den User, Empfehlung 3.1.0). Vor dem Veröffentlichen die Punkte unten am Ende prüfen.
+> Die Version heißt **3.1.1**. 3.1.0 wurde nie veröffentlicht: Der Bau scheiterte unter Windows an zwei Tests (behoben). Vor dem Veröffentlichen die Punkte unten am Ende prüfen.
 
 ## Was ist neu?
 
