@@ -269,7 +269,11 @@ func (a *App) sshSession(sid string) *sshterm.Session {
 
 // SSHWrite, SSHResize and SSHClose serve every terminal tab: SSH sessions
 // and local consoles (LocalShellOpen) share the same terminal ids and events.
+// While the app is locked input is dropped (not queued); output keeps running.
 func (a *App) SSHWrite(sid, data string) {
+	if a.locked() {
+		return
+	}
 	if s := a.sshSession(sid); s != nil {
 		_ = s.Write([]byte(data))
 		return
@@ -435,7 +439,11 @@ func (a *App) RDPBounds(sid string, x, y, w, h int, visible bool) {
 	a.sess.rdp.SetBounds(sid, rdpembed.Rect{X: x, Y: y, W: w, H: h}, visible)
 }
 
-func (a *App) RDPFocus(sid string) { a.sess.rdp.Focus(sid) }
+func (a *App) RDPFocus(sid string) {
+	if !a.locked() {
+		a.sess.rdp.Focus(sid)
+	}
+}
 
 func (a *App) RDPClose(sid string) { a.sess.rdp.Close(sid) }
 

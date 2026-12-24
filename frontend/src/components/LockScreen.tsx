@@ -1,13 +1,15 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import {Body1, Button, Caption1, makeStyles, MessageBar, MessageBarBody, Spinner, Title2, tokens} from '@fluentui/react-components'
+import {createPortal} from 'react-dom'
+import {Body1, Button, Caption1, FluentProvider, makeStyles, MessageBar, MessageBarBody, Spinner, Title2, tokens} from '@fluentui/react-components'
 import {Fingerprint24Regular, LockClosed48Regular, Person24Regular} from '@fluentui/react-icons'
 import {App, errMsg} from '../api'
+import {lockLayer} from '../lib/lockLayer'
 import {applock} from '../../wailsjs/go/models'
 import logo from '../assets/logo.png'
 
 const useStyles = makeStyles({
     screen: {
-        position: 'fixed', inset: 0, zIndex: 1000000,
+        position: 'fixed', inset: 0,
         display: 'grid', placeItems: 'center',
         backgroundColor: tokens.colorNeutralBackground2,
     },
@@ -66,6 +68,8 @@ export default function LockScreen(p: { state: applock.State }) {
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
+            // A focused button handles Enter itself (otherwise both unlock ways would start).
+            if ((e.target as HTMLElement).closest?.('button')) return
             if (e.key === 'Enter' && !busy && wait <= 0) unlock()
         }
         window.addEventListener('keydown', onKey)
@@ -75,8 +79,8 @@ export default function LockScreen(p: { state: applock.State }) {
     const hello = p.state.method === 'hello'
     const since = p.state.since ? new Date(p.state.since).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'}) : ''
 
-    return (
-        <div className={s.screen} role="dialog" aria-modal="true" aria-label="Raxoon gesperrt">
+    return createPortal(
+        <FluentProvider><div className={s.screen} role="dialog" aria-modal="true" aria-label="Raxoon gesperrt">
             <div className={s.card}>
                 <div className={s.brand}><img src={logo} alt="" width={24} height={24}/>Raxoon</div>
                 <LockClosed48Regular className={s.lock}/>
@@ -105,6 +109,7 @@ export default function LockScreen(p: { state: applock.State }) {
                     {' '}Offene Sitzungen laufen im Hintergrund weiter.
                 </Caption1>
             </div>
-        </div>
+        </div></FluentProvider>,
+        lockLayer,
     )
 }

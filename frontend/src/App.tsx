@@ -38,6 +38,7 @@ import {EventsOn} from '../wailsjs/runtime/runtime'
 import {applock} from '../wailsjs/go/models'
 import HostsPage from './pages/HostsPage'
 import {useCentralAdmin} from './lib/central'
+import {useLockLayer} from './lib/lockLayer'
 import {views} from './lib/preload'
 
 const SyncPage = lazy(views.sync)
@@ -116,6 +117,7 @@ export default function App() {
     const [settingsRev, setSettingsRev] = useState(0)
     const [settings, setSettings] = useState<Settings | null>(null)
     const [lock, setLock] = useState<applock.State | null>(null)
+    useLockLayer(!!lock?.locked)
     const [compact, setCompact] = useState(() => {
         try {
             return localStorage.getItem('termix-explorer.nav.compact') !== '0'

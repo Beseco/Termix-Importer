@@ -122,3 +122,4 @@ Wird auf dem eigenen Zweig `klaus/raxoon-3.2` gebaut, damit die Testversion 3.1.
   - [x] [erledigt] Teil 2: Raxoon fragt beim ersten Anmelden nach einem eigenen Passwort (Todo #2490)
 - [x] [erledigt] Bei einem Ausfall der Zentrale erscheint die letzte Serverliste nach wenigen Sekunden und der Hinweis nennt den wahren Grund (nicht erreichbar, Störung, geändertes Zertifikat). Lehnt die Zentrale den Zugriff ab, wird keine alte Liste gezeigt und die gemerkte gelöscht; nach Anmeldung eines anderen Kontos erscheint nie die Liste des Vorgängers (Todo #2491)
 - [x] [erledigt] Raxoon zeigt die Serverliste früher an und lädt andere Seiten und Sitzungsfenster anschließend im Leerlauf oder beim Öffnen (Todo #2492)
+- [x] [erledigt] App-Sperre dichter: Ein gesperrtes Raxoon gibt keine Tastatureingaben mehr an offene Konsolen weiter und verdeckt auch offene oder gerade ladende Fenster; nach dem Entsperren geht es an derselben Stelle weiter (Todo #2495)

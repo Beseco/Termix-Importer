@@ -24,3 +24,8 @@ input, textarea, [contenteditable] {
 }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, .55); }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* App lock: see lib/lockLayer.ts. Not display:none, so terminals keep their size and lists their position. */
+#lock-layer { outline: none; }
+body.locked > #lock-layer { position: fixed; inset: 0; z-index: 2147483647; }
+body.locked > :not(#lock-layer) { visibility: hidden !important; opacity: 0 !important; }
