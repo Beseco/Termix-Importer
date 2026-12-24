@@ -201,6 +201,7 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var canonical string
 	var ad *adUser
+	var verified string // der geprüfte Hash; nur im Passwortmodus
 	if mode == AuthLDAP {
 		if s.ldap == nil {
 			fail(w, 503)
@@ -251,6 +252,10 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 			failMsg(w, 401, badLogin)
 			return
 		}
+		verified = h
+		if s.afterPasswordCheck != nil {
+			s.afterPasswordCheck()
+		}
 	}
 	s.clearFailures(name) // die Zählung je Adresse bleibt bewusst stehen
 	sess := session{account: canonical, method: mode, exp: time.Now().Add(sessionTTL)}
@@ -268,6 +273,22 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	token := s.newSession(sess)
+	// Wurde das Passwort während der Anmeldung geändert, gilt die Sitzung nicht. Erst eintragen,
+	// dann nachsehen: Ein späterer Wechsel beendet sie über endSessions.
+	if mode == AuthPassword {
+		var current sql.NullString
+		err := s.db.QueryRowContext(ctx, `SELECT pwhash FROM users WHERE id=?`, sess.userID).Scan(&current)
+		if err != nil || current.String != verified {
+			s.endSession(token)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				fail(w, 500)
+				return
+			}
+			s.audit(ctx, canonical, "anmeldung-fehlgeschlagen", "passwort inzwischen geändert "+in.Computer)
+			failMsg(w, 401, badLogin)
+			return
+		}
+	}
 	s.audit(ctx, canonical, "anmeldung", mode+" "+in.Computer)
 	writeJSON(w, 200, map[string]any{"token": token, "expires": sess.exp.UTC().Format(time.RFC3339), "account": canonical, "mustChangePassword": mustChange})
 }
@@ -347,6 +368,7 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 	}
 	if !okOld {
 		s.noteFailure(p.name)
+		s.audit(r.Context(), p.name, "passwort-ändern-fehlgeschlagen", "")
 		failMsg(w, 403, "Das bisherige Passwort stimmt nicht")
 		return
 	}
@@ -379,6 +401,13 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 	s.endOtherSessions(p.name, tokenKey(token))
 	s.audit(r.Context(), p.name, "passwort-ändern", "")
 	writeJSON(w, 204, nil)
+}
+
+// endSession verwirft eine einzelne Sitzung.
+func (s *server) endSession(token string) {
+	s.mu.Lock()
+	delete(s.sessions, tokenKey(token))
+	s.mu.Unlock()
 }
 
 // endSessions meldet alle Sitzungen eines Kontos ab (z. B. nach neuem Passwort).

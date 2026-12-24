@@ -124,3 +124,4 @@ Wird auf dem eigenen Zweig `klaus/raxoon-3.2` gebaut, damit die Testversion 3.1.
 - [x] [erledigt] Raxoon zeigt die Serverliste früher an und lädt andere Seiten und Sitzungsfenster anschließend im Leerlauf oder beim Öffnen (Todo #2492)
 - [x] [erledigt] App-Sperre dichter: Ein gesperrtes Raxoon gibt keine Tastatureingaben mehr an offene Konsolen weiter und verdeckt auch offene oder gerade ladende Fenster; nach dem Entsperren geht es an derselben Stelle weiter (Todo #2495)
 - [x] [erledigt] Raxoon löscht die gemerkte Serverliste auch dann, wenn die Zentrale eine laufende Anmeldung beendet (z. B. Konto gelöscht) oder ein neues Passwort verlangt; sie erscheint dann auch ohne Netz nicht wieder (Todo #2496)
+- [x] [erledigt] Passwortwechsel an der Zentrale abgesichert: Eine Anmeldung mit dem alten Passwort, die genau während des Wechsels läuft, wird abgelehnt; falsche Eingaben beim Wechsel stehen im Protokoll (Todo #2497)

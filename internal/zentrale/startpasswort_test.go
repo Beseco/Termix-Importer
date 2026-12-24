@@ -159,3 +159,60 @@ func TestStartPasswordIgnoredWithAD(t *testing.T) {
 	_, tok := e.pwLogin("Nachname", "ad-passwort-1")
 	e.must(tok, "GET", "hosts", "", 200)
 }
+
+// Wechselt das Passwort, während eine Anmeldung mit dem alten läuft, entsteht keine Sitzung.
+func TestPasswordChangedDuringLogin(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Auth = AuthPassword
+	e, s := pwEnv(t, cfg)
+	e.seed()
+	a := adminToken
+	e.must(a, "PUT", "users/1/password", `{"password":"start-passwort-1"}`, 204)
+	_, erste := e.pwLogin("Nachname", "start-passwort-1")
+
+	s.afterPasswordCheck = func() {
+		s.afterPasswordCheck = nil
+		e.must(erste, "POST", "me/password", `{"old":"start-passwort-1","new":"eigenes-passwort-1"}`, 204)
+	}
+	if code, _ := e.pwLogin("Nachname", "start-passwort-1"); code != 401 {
+		t.Fatalf("Anmeldung mit altem Passwort: %d", code)
+	}
+	s.mu.Lock()
+	n := len(s.sessions)
+	s.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("Sitzungen: %d", n)
+	}
+	e.must(erste, "GET", "hosts", "", 200)
+
+	// Gelöschtes Konto während der Anmeldung: ebenfalls keine Sitzung.
+	s.afterPasswordCheck = func() {
+		s.afterPasswordCheck = nil
+		if _, err := s.db.Exec(`DELETE FROM users WHERE id=1`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, tok := e.pwLogin("Nachname", "eigenes-passwort-1"); code == 200 || tok != "" {
+		t.Fatalf("Anmeldung eines gelöschten Kontos: %d", code)
+	}
+}
+
+// Ein falsches bisheriges Passwort beim Wechsel steht im Protokoll, ohne die Passwörter.
+func TestFailedPasswordChangeAudited(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Auth = AuthPassword
+	e, _ := pwEnv(t, cfg)
+	e.seed()
+	e.must(adminToken, "PUT", "users/1/password", `{"password":"start-passwort-1"}`, 204)
+	_, tok := e.pwLogin("Nachname", "start-passwort-1")
+	e.must(tok, "POST", "me/password", `{"old":"falsch-falsch","new":"eigenes-passwort-1"}`, 403)
+	audit := e.must(adminToken, "GET", "audit", "", 200)
+	if !strings.Contains(audit, "passwort-ändern-fehlgeschlagen") {
+		t.Fatalf("Protokoll: %s", audit)
+	}
+	for _, pw := range []string{"start-passwort", "eigenes-passwort", "falsch-falsch"} {
+		if strings.Contains(audit, pw) {
+			t.Fatalf("Passwort im Protokoll: %s", pw)
+		}
+	}
+}

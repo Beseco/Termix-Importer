@@ -58,6 +58,8 @@ type server struct {
 
 	ldap directory
 	logf func(format string, args ...any)
+
+	afterPasswordCheck func() // nur für Tests: läuft zwischen Passwortprüfung und Sitzung
 }
 
 func randomHex(n int) string {
