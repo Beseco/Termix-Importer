@@ -127,7 +127,9 @@ func Load(c Config) (Result, error) {
 		return Result{Snapshot: s, Mode: mode}, nil
 	}
 	if errors.Is(err, ErrPasswordChange) {
-		// Eine gesperrte Sitzung darf auch keine Offline-Kopie anzeigen.
+		// Eine gesperrte Sitzung darf auch keine Offline-Kopie anzeigen – auch nicht nach
+		// einem Neustart ohne Netz.
+		RemoveCache(c.CacheDir, c.CacheServer)
 		return Result{Mode: ModePassword, Snapshot: Snapshot{Server: c.CacheServer, Access: map[int]HostAccess{}}}, nil
 	}
 	if c.Source == ModeCentral {

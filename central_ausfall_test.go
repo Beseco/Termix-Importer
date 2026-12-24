@@ -9,10 +9,13 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -280,4 +283,123 @@ func TestSitzungAbgelaufenZeigtAnmeldung(t *testing.T) {
 		handler.ServeHTTP(w, r)
 	})
 	loadMode(t, a, "central-login", 0)
+}
+
+// passwordCentral is a trusted Zentrale in password mode with the list loaded; admin calls
+// its API as the operator.
+func passwordCentral(t *testing.T) (a *App, srv *httptest.Server, admin func(method, path, body string) string) {
+	t.Helper()
+	a, srv = centralAppMode(t, "Nachname", false, true)
+	r, err := a.LoadHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.TrustCentral(srv.URL, r.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CentralChangePassword("Startpasswort1", "MeinPasswort2"); err != nil {
+		t.Fatal(err)
+	}
+	loadMode(t, a, hostsource.ModeCentral, 4)
+	if _, err := hostsource.ReadCache(a.store.Dir); err != nil {
+		t.Fatal("keine Kopie angelegt")
+	}
+	return a, srv, func(method, path, body string) string {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+"/api/v1/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer betreiber-test-token-1234")
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode > 299 {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, b)
+		}
+		return string(b)
+	}
+}
+
+func userPath(t *testing.T, admin func(method, path, body string) string) string {
+	t.Helper()
+	var us []struct {
+		ID      int
+		Account string
+	}
+	if err := json.Unmarshal([]byte(admin("GET", "users", "")), &us); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range us {
+		if u.Account == "Nachname" {
+			return "users/" + strconv.Itoa(u.ID)
+		}
+	}
+	t.Fatal("Konto fehlt")
+	return ""
+}
+
+// noListOffline: neither this App's memory nor a restart without the Zentrale shows a list.
+func noListOffline(t *testing.T, a *App, srv *httptest.Server) {
+	t.Helper()
+	if len(a.exportSnapshot(nil).Hosts) != 0 {
+		t.Error("Liste noch im Speicher")
+	}
+	if _, err := a.backend(); err == nil {
+		t.Error("Schreiben noch möglich")
+	}
+	srv.Close()
+	if r, err := NewApp(a.store).LoadHosts(); err == nil {
+		t.Fatalf("Kopie noch da: %+v", r)
+	}
+}
+
+func TestKontoGeloeschtOhneKopie(t *testing.T) {
+	a, srv, admin := passwordCentral(t)
+	admin("DELETE", userPath(t, admin), "")
+	loadMode(t, a, "central-login", 0)
+	noListOffline(t, a, srv)
+}
+
+// Es genügt, dass irgendein Aufruf die beendete Anmeldung bemerkt.
+func TestKontoGeloeschtBeiAnderemAufrufBemerkt(t *testing.T) {
+	a, srv, admin := passwordCentral(t)
+	admin("DELETE", userPath(t, admin), "")
+	if _, err := a.CentralAdmin("GET", "me", ""); err == nil {
+		t.Fatal("beendete Anmeldung gilt noch")
+	}
+	srv.Close()
+	if r, err := NewApp(a.store).LoadHosts(); err == nil {
+		t.Fatalf("Kopie noch da: %+v", r)
+	}
+}
+
+func TestNeuesStartpasswortOhneKopie(t *testing.T) {
+	a, srv, admin := passwordCentral(t)
+	a.CentralLogout() // die alte Sitzung wird nie abgewiesen: Nur die Sperre selbst löscht die Kopie
+	admin("PUT", userPath(t, admin)+"/password", `{"password":"Startpasswort3"}`)
+	if err := a.CentralLogin("Nachname", "Startpasswort3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostsource.ReadCache(a.store.Dir); err != nil {
+		t.Fatal("Kopie schon vor der Sperrseite weg, Test prüft nichts")
+	}
+	loadMode(t, a, hostsource.ModePassword, 0)
+	noListOffline(t, a, srv)
+}
+
+// Abmelden und ein Start ohne Sitzung führen zur Anmeldung, löschen die Kopie aber nicht.
+func TestAnmeldeseiteAlleinBehaeltKopie(t *testing.T) {
+	a, srv, _ := passwordCentral(t)
+	a.CentralLogout()
+	loadMode(t, a, "central-login", 0)
+	if len(a.exportSnapshot(nil).Hosts) != 0 {
+		t.Error("Liste noch im Speicher")
+	}
+	loadMode(t, NewApp(a.store), "central-login", 0)
+	srv.Close()
+	loadMode(t, NewApp(a.store), hostsource.ModeCache, 4)
 }

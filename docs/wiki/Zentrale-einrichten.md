@@ -91,6 +91,11 @@ Raxoon zeigt nach wenigen Sekunden die zuletzt gesehene Serverliste („Offline-
 
 Meldet sich auf demselben PC ein anderes Konto an, wird die gemerkte Liste des vorherigen Kontos gelöscht.
 
+Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale eine laufende Anmeldung beendet hat (z. B. Konto gelöscht, neues Startpasswort) oder zuerst ein eigenes Passwort verlangt. Läuft eine Anmeldung nur normal ab, bleibt die Liste erhalten.
+
+- **Nach einem Neustart der Zentrale** gelten alle Anmeldungen als beendet. War Raxoon dabei angemeldet, fehlt die gemerkte Liste bis zur nächsten Anmeldung. Dasselbe gilt im AD-Modus, wenn die Zentrale die AD-Gruppen nicht nachprüfen kann.
+- **Grenze des Schutzes:** Raxoon erfährt vom Entzug nur über die laufende Anmeldung. Wer sich danach nicht mehr mit der Zentrale verbindet oder wessen Anmeldung schon vorher abgelaufen oder beendet war (auch durch Schließen von Raxoon), kann die alte Liste ohne Netz weiter sehen. Sie enthält keine Passwörter, aber Namen, Adressen und Notizen. Scheidet jemand aus, deshalb auch den PC einziehen oder das Windows-Konto sperren und wichtige Kennwörter auf den Servern ändern.
+
 ## Typische Fehler
 
 - **Compose bricht beim Start mit „Betreiber-Token setzen“ ab**: `RAXOON_ADMIN_TOKEN` ist nicht gesetzt oder kürzer als 16 Zeichen.

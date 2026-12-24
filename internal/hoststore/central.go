@@ -154,6 +154,10 @@ type Central struct {
 	Account  string // Windows login as DOMAIN\user
 	Computer string
 	Key      ed25519.PrivateKey
+	// OnRevoked (optional) is called when the Zentrale refuses a session that should still be
+	// valid: account deleted, password reset, or the Zentrale restarted. Not called when a
+	// session simply ran out.
+	OnRevoked func()
 
 	mu         sync.Mutex
 	hc         *http.Client
@@ -490,9 +494,15 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 		var ae *apiError
 		if errors.As(err, &ae) && ae.Status == 401 && try == 0 {
 			c.mu.Lock()
-			c.token = ""
-			c.mustChange = false
+			current := token == c.token // else someone signed in again (or out) meanwhile
+			if current {
+				c.token = ""
+				c.mustChange = false
+			}
 			c.mu.Unlock()
+			if current && c.OnRevoked != nil {
+				c.OnRevoked()
+			}
 			continue
 		}
 		return err

@@ -65,6 +65,9 @@ func (a *App) centralClient(s store.Settings) (*hoststore.Central, error) {
 	}
 	host, _ := os.Hostname()
 	c := &hoststore.Central{URL: s.CentralURL, Pin: s.CentralPin, Account: acc, Computer: host, Key: dk}
+	// Whatever call notices it (list, administration, editing): the offline copy goes.
+	dir, server := a.store.Dir, strings.TrimRight(s.CentralURL, "/")
+	c.OnRevoked = func() { hostsource.RemoveCache(dir, server) }
 	a.central = &centralHandle{key, c}
 	return c, nil
 }
@@ -109,6 +112,7 @@ func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (res HostsRes
 	if err != nil || m == "" {
 		return HostsResult{}, false, err
 	}
+	a.forgetHosts("central-login")
 	return loginResult(s, m), true, nil
 }
 
@@ -129,20 +133,25 @@ func (f failedRemote) List(context.Context) (hostsource.Snapshot, error) {
 	return hostsource.Snapshot{}, f.err
 }
 
+// forgetHosts drops the list in memory too: nothing of it may be connected or exported any more.
+func (a *App) forgetHosts(mode string) {
+	a.mu.Lock()
+	a.hosts, a.access, a.mode, a.syncSt, a.savedAt = map[int]termix.Host{}, nil, mode, "", time.Time{}
+	a.mu.Unlock()
+}
+
 // centralRefused turns the errors after which no list may be shown into a page state:
 // the session ran out (sign in again) or the Zentrale refuses access.
 func (a *App) centralRefused(s store.Settings, err error) (HostsResult, bool) {
 	var login *hoststore.LoginNeededError
 	if errors.As(err, &login) {
+		a.forgetHosts("central-login")
 		return loginResult(s, login.Method), true
 	}
 	if !errors.Is(err, hostsource.ErrDenied) {
 		return HostsResult{}, false
 	}
-	// Forget the list in memory too: nothing of it may be connected or exported any more.
-	a.mu.Lock()
-	a.hosts, a.access, a.mode, a.syncSt, a.savedAt = map[int]termix.Host{}, nil, "central-denied", "", time.Time{}
-	a.mu.Unlock()
+	a.forgetHosts("central-denied")
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
 		Mode: "central-denied", Notice: err.Error(), Access: map[int]hostsource.HostAccess{}}, true
 }
