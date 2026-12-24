@@ -35,6 +35,8 @@ func TestVerwaltungOhneToken(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("Anmeldung Verwalter: %d", code)
 	}
+	e.must(chef, "GET", "admin/targets", "", 403)
+	e.must(chef, "POST", "me/password", `{"old":"`+res2.StartPasswd+`","new":"chef-eigenes-passwort"}`, 204)
 	if !strings.Contains(e.must(chef, "GET", "me", "", 200), `"admin":true`) {
 		t.Fatal("Verwalter nicht erkannt")
 	}
@@ -76,6 +78,7 @@ func TestVerwaltungOhneToken(t *testing.T) {
 	e.must(chef, "POST", "grants", `{"groupId":`+itoa(gid)+`,"folder":"Gibt es nicht","perm":"connect"}`, 400)
 	grant := e.id(chef, "grants", `{"groupId":`+itoa(gid)+`,"folder":"Firma","perm":"connect"}`)
 
+	eigenePasswoerter(t, s.db)
 	code, mm := e.pwLogin("mustermann", "startpasswort-1")
 	if code != 200 {
 		t.Fatalf("Anmeldung Kollege: %d", code)

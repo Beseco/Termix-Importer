@@ -259,8 +259,13 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 		if err != nil || approved == 0 {
 			return nil, errors.New("Sitzung ungültig")
 		}
-	} else if err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, sess.account).Scan(&p.userID); err != nil {
-		return nil, errors.New("Sitzung ungültig")
+	} else {
+		var mustChange bool
+		if err := s.db.QueryRowContext(ctx, `SELECT id, must_change FROM users WHERE account=?`, sess.account).Scan(&p.userID, &mustChange); err != nil {
+			return nil, errors.New("Sitzung ungültig")
+		}
+		// Nur wer sich mit dem Passwort der Zentrale angemeldet hat, muss es ändern (nicht AD).
+		p.mustChange = mustChange && sess.method == AuthPassword
 	}
 	if sess.userID != 0 && sess.userID != p.userID {
 		return nil, errors.New("Sitzung ungültig") // Konto wurde gelöscht und unter gleichem Namen neu angelegt

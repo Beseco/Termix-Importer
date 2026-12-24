@@ -48,6 +48,8 @@ type principal struct {
 	method string // Anmeldeweg der Sitzung
 	userID int
 	groups []string
+	// mustChange: Anmeldung mit einem Startpasswort, bis zum Wechsel gibt es nichts.
+	mustChange bool
 
 	rule    TierRule
 	base    string

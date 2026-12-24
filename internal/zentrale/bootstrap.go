@@ -114,7 +114,7 @@ func SetupUser(ctx context.Context, db *sql.DB, account string, admin, password 
 	}
 	if password {
 		res.StartPasswd = randomPassword()
-		if _, err = tx.ExecContext(ctx, `UPDATE users SET pwhash=? WHERE id=?`, HashPassword(res.StartPasswd), uid); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE users SET pwhash=?, must_change=1 WHERE id=?`, HashPassword(res.StartPasswd), uid); err != nil {
 			return res, err
 		}
 	}

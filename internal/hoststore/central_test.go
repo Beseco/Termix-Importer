@@ -274,6 +274,13 @@ func TestCentralPasswordLogin(t *testing.T) {
 	if m, _ := c.NeedsLogin(ctx); m != "" {
 		t.Fatal("nach Anmeldung noch NeedsLogin")
 	}
+	// Das vom Verwalter gesetzte Passwort ist ein Startpasswort: erst nach dem Wechsel gibt es Daten.
+	if _, err := c.List(ctx); err == nil || !strings.Contains(err.Error(), "eigenes Passwort") {
+		t.Fatalf("Startpasswort: %v", err)
+	}
+	if _, err := c.Call(ctx, "POST", "me/password", []byte(`{"old":"nachname-passwort","new":"eigenes-passwort-1"}`)); err != nil {
+		t.Fatal(err)
+	}
 	acc, _ := listed(t, c)
 	if acc["A"].Account != "Nachname" || acc["B"].Account != "T2-Nachname" || acc["C"].Connect || !acc["C"].Manage {
 		t.Fatalf("Rechte: %+v", acc)

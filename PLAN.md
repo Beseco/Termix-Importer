@@ -113,3 +113,12 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [x] [erledigt] Mehrzeiliges Einfügen im Terminal (Rechtsklick und Strg+Umschalt+V) verhält sich wie in Windows Terminal: Zeilenenden werden vereinheitlicht und geschütztes Einfügen (Bracketed Paste) genutzt, so läuft ein ganzer Befehlsblock zuverlässig; Prüfschritt 8 in `docs/test/raxoon-3.1-testprogramm-1.md` (Todo #2431)
 - [x] [erledigt] Veröffentlichungs-Checkliste für den User (`docs/veroeffentlichung-checkliste.md`: vorher, veröffentlichen, danach, zurückrollen), Versionshinweise-Entwurf für Raxoon 3 (`docs/release-notes/v3-entwurf.md`) und Wiki-Vorlagen: Zentrale einrichten, Termix übernehmen, Sicherung und Wiederherstellung, App-Sperre-Richtlinie; „Zentraler Sync“ auf Raxoon-Namen und neuen Bau-Tag geprüft (Todo #2317)
 - [wartet] Wiki-Seiten aus `docs/wiki` auf git.lrafs.net übernehmen (Übernahme durch den User, wie bei Todo #1618)
+
+## Meilenstein 3.2: Sicherer Start und robuster Alltag
+Wird auf dem eigenen Zweig `klaus/raxoon-3.2` gebaut, damit die Testversion 3.1.1 davon unberührt bleibt.
+
+- [ ] [läuft] Neue Benutzer müssen ihr Startpasswort sofort ändern
+  - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
+  - [ ] [offen] Teil 2: Raxoon fragt beim ersten Anmelden nach einem eigenen Passwort (Todo #2490)
+- [ ] [offen] Bei einem Ausfall der Zentrale bleibt die letzte Serverliste schnell sichtbar, mit ehrlicher Meldung (Todo #2491)
+- [ ] [offen] Raxoon startet spürbar schneller (Todo #2492)

@@ -16,9 +16,11 @@ func TestRichtlinieSpeichernUndAusliefern(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	eigenePasswoerter(t, s.db)
 	_, chef := e.pwLogin("chef", res.StartPasswd)
 	uid := e.id(chef, "users", `{"account":"mustermann"}`)
 	e.must(chef, "PUT", "users/"+itoa(uid)+"/password", `{"password":"startpasswort-1"}`, 204)
+	eigenePasswoerter(t, s.db)
 	_, mm := e.pwLogin("mustermann", "startpasswort-1")
 
 	type me struct {

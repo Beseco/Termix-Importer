@@ -60,6 +60,7 @@ func TestPasswordMode(t *testing.T) {
 	e.must(a, "PUT", "users/1/password", `{"password":"kurz"}`, 400)
 	e.must(a, "PUT", "users/1/password", `{"password":"nachname-passwort"}`, 204)
 	e.must(a, "PUT", "users/2/password", `{"password":"tiernull-passwort"}`, 204)
+	eigenePasswoerter(t, s.db)
 	users := e.must(a, "GET", "users", "", 200)
 	if strings.Contains(users, "argon2") || strings.Contains(users, "passwort") || !strings.Contains(users, `"hasPassword":true`) {
 		t.Fatalf("Benutzerliste verrät Hash oder Passwort: %s", users)
@@ -113,6 +114,7 @@ func TestPasswordMode(t *testing.T) {
 	for i := 0; i < maxFailures; i++ {
 		e.pwLogin(`Nachname`, "falsch-falsch")
 	}
+	eigenePasswoerter(t, s.db) // die Sperre nach dem Startpasswort prüft startpasswort_test.go
 	if code, _ := e.pwLogin(`Nachname`, "vom-verwalter-1"); code != 429 {
 		t.Fatalf("Sperre greift nicht: %d", code)
 	}

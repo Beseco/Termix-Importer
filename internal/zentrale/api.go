@@ -103,9 +103,10 @@ func initSchema(db *sql.DB) error {
 // migrate ergänzt Spalten, die ältere Datenbanken (erstes Testprogramm) noch nicht haben.
 func migrate(db *sql.DB) error {
 	add := []struct{ table, col, def string }{
-		{"users", "source", "TEXT NOT NULL DEFAULT 'lokal'"}, // lokal | ad
-		{"users", "pwhash", "TEXT"},                          // argon2id, nur Passwortmodus
-		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},   // verknüpfte AD-Gruppe (vollständiger DN)
+		{"users", "source", "TEXT NOT NULL DEFAULT 'lokal'"},   // lokal | ad
+		{"users", "pwhash", "TEXT"},                            // argon2id, nur Passwortmodus
+		{"users", "must_change", "INTEGER NOT NULL DEFAULT 0"}, // 1: Startpasswort, zuerst ein eigenes setzen
+		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},     // verknüpfte AD-Gruppe (vollständiger DN)
 	}
 	for _, a := range add {
 		var n int
@@ -153,8 +154,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
 	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)
 	mux.HandleFunc("POST "+v+"auth/password", s.handlePasswordLogin)
-	mux.HandleFunc("GET "+v+"me", s.authed(s.handleMe))
-	mux.HandleFunc("POST "+v+"me/password", s.authed(s.changeOwnPassword))
+	mux.HandleFunc("GET "+v+"me", s.authedStartPassword(s.handleMe))
+	mux.HandleFunc("POST "+v+"me/password", s.authedStartPassword(s.changeOwnPassword))
 
 	mux.HandleFunc("GET "+v+"hosts", s.authed(s.listHosts))
 	mux.HandleFunc("POST "+v+"hosts", s.authed(s.saveHost))
@@ -181,7 +182,23 @@ func noStore(h http.Handler) http.Handler {
 
 type handler func(w http.ResponseWriter, r *http.Request, p *principal)
 
+// codePasswordChange ist die maschinenlesbare Kennung der Sperre nach einem Startpasswort.
+const codePasswordChange = "password-change-required"
+
+// authed verlangt eine Anmeldung. Wer noch ein Startpasswort benutzt, bekommt hier nichts:
+// Jeder neue Weg ist damit von selbst gesperrt.
 func (s *server) authed(h handler) http.HandlerFunc {
+	return s.authedStartPassword(func(w http.ResponseWriter, r *http.Request, p *principal) {
+		if p.mustChange {
+			writeJSON(w, 403, map[string]string{"error": "Bitte zuerst ein eigenes Passwort festlegen. Das Startpasswort gilt nur für die erste Anmeldung.", "code": codePasswordChange})
+			return
+		}
+		h(w, r, p)
+	})
+}
+
+// authedStartPassword lässt auch Anmeldungen mit Startpasswort durch – nur für GET me und POST me/password.
+func (s *server) authedStartPassword(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := s.who(r)
 		if p == nil {
@@ -239,7 +256,7 @@ func pathID(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p *principal) {
-	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest, "login": p.method}
+	out := map[string]any{"account": p.name, "admin": p.admin, "groups": p.groups, "trustTest": s.cfg.TrustTest, "login": p.method, "mustChangePassword": p.mustChange}
 	if p.all {
 		out["groups"] = []string{}
 		out["policy"] = s.loadPolicy(r.Context())

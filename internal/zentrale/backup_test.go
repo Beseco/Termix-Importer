@@ -26,6 +26,7 @@ func backupEnv(t *testing.T) (*env, *server, string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	eigenePasswoerter(t, s.db)
 	_, ct := e.pwLogin("chef", chef.StartPasswd)
 	_, kt := e.pwLogin("kollege", kol.StartPasswd)
 	return e, s, ct, kt, cfg.DataDir
