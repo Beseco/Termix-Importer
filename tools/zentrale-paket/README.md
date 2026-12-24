@@ -1,0 +1,37 @@
+# Raxoon-Zentrale @VERSION@
+
+Der gemeinsame Server für Raxoon im Team. Fertig gebaut für Linux (x86-64), kein Quellcode nötig.
+Gebraucht werden Docker und Docker Compose.
+
+## Starten
+
+```bash
+cp .env.example .env      # dann .env ausfüllen (mindestens das Betreiber-Token)
+chmod 600 .env
+docker compose up --build -d
+docker compose logs raxoon-zentrale   # zeigt den Zertifikat-Fingerabdruck
+```
+
+Ersten Verwalter anlegen (Konto ohne Domäne):
+
+```bash
+docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>
+```
+
+Ohne Eintrag `RAXOON_LISTEN` in der `.env` ist die Zentrale nur auf diesem Rechner erreichbar.
+
+## Aktualisieren
+
+Vorher in Raxoon eine Sicherung anlegen. Dann das neue Paket an derselben Stelle entpacken
+(`.env`, eigene Dateien in `sync/` und das Datenvolumen bleiben) und neu starten:
+
+```bash
+tar xzf raxoon-zentrale-<neue Version>.tar.gz
+cd raxoon-zentrale && docker compose up --build -d
+```
+
+Eigene Änderungen an `compose.yaml` und an den Beispieldateien in `sync/` werden dabei überschrieben.
+
+## Prüfsumme
+
+Vor dem Entpacken: `sha256sum -c raxoon-zentrale-@VERSION@.tar.gz.sha256`

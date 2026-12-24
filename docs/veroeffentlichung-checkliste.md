@@ -21,9 +21,9 @@
 - [ ] **Testversion zuerst (empfohlen).** Tag mit Bindestrich, z. B. `v3.1.0-beta.1`, setzen und pushen. Er wird als Vorabversion veröffentlicht, und das Team bekommt ihn nicht über den Updater.
 - [ ] **Echte Version.** Tag `v<Versionsnummer>` auf `main` setzen und pushen, z. B. `v3.1.0`. Der Tag muss genau zur Nummer in `app.go` passen, sonst bricht die Aktion ab.
 - [ ] **Aktion abwarten.** Auf GitHub unter „Actions“ läuft „Raxoon – Release“. Sie ist grün, wenn sie durch ist.
-- [ ] **Release-Seite prüfen.** Dort müssen vier Dateien stehen: `Raxoon.exe`, `Raxoon.exe.sha256`, `TermixExplorer.exe`, `TermixExplorer.exe.sha256`. Die Namen müssen so heißen.
+- [ ] **Release-Seite prüfen.** Dort müssen sechs Dateien stehen: `Raxoon.exe`, `Raxoon.exe.sha256`, `TermixExplorer.exe`, `TermixExplorer.exe.sha256` (die Namen müssen so heißen) sowie das Server-Paket der Zentrale `raxoon-zentrale-<Version>.tar.gz` mit `.sha256`.
 - [ ] **Prüfsumme vergleichen.** Die heruntergeladene `Raxoon.exe` ergibt dieselbe SHA-256-Prüfsumme wie in der `.sha256`-Datei (siehe Technische Details).
-- [ ] **Interne Veröffentlichung auf git.lrafs.net.** Die GitHub-Aktion erreicht git.lrafs.net nicht. Deshalb auf dem Entwicklungs-PC `tools/publish-gitea.ps1` mit dem Tag ausführen. Danach dort dieselben vier Dateien prüfen.
+- [ ] **Interne Veröffentlichung auf git.lrafs.net.** Die GitHub-Aktion erreicht git.lrafs.net nicht. Deshalb auf dem Entwicklungs-PC `tools/publish-gitea.ps1` mit dem Tag ausführen. Danach dort die vier Windows-Dateien prüfen (das Server-Paket liegt nur auf GitHub).
 - [ ] **Versionshinweise verschicken.** `docs/release-notes/v3-entwurf.md` (ohne Entwurfsteile) an die Kollegen.
 
 ## Danach
@@ -50,7 +50,7 @@ Ein Tag und ein Release sollten nur der Mensch löschen. Klaus setzt und löscht
 ### Technische Details
 
 **Vorab-Prüfung** (auf der Klaus-VM, Docker nötig):
-`tools/vorabpruefung.sh` prüft Version (`app.go` und `wails.json`), Update-Adressen, die Release-Aktion (`.github/workflows/release-v2.yml` mit `v3.*` und `TermixExplorer.exe`), Bau, Tests und den Windows-Vorabbau mit Symbol und Versionsinfo.
+`tools/vorabpruefung.sh` prüft Version (`app.go` und `wails.json`), Update-Adressen, die Release-Aktion (`.github/workflows/release-v2.yml` mit `v3.*`, `TermixExplorer.exe` und dem Server-Paket der Zentrale), baut dieses Paket probeweise, Bau, Tests und den Windows-Vorabbau mit Symbol und Versionsinfo.
 
 **Tag und Release:** Die Aktion läuft bei Tags `v2.*` und `v3.*` (`on.push.tags`). Ein Tag mit Bindestrich wird als Vorabversion veröffentlicht. Die Aktion prüft, dass der Tag ohne Bindestrich-Anhang zu `const Version` in `app.go` passt.
 

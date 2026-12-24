@@ -44,6 +44,7 @@ echo "Update-Adressen unverändert"
 grep -q 'TermixExplorer.exe.sha256' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
 grep -q 'build/bin/TermixExplorer.exe' tools/publish-gitea.ps1 || fehler "tools/publish-gitea.ps1 hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
 grep -q '"v3\.\*"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion baut keine Tags v3.* (Raxoon 3 würde nie veröffentlicht)."
+grep -q 'tools/zentrale-release-paket.sh' .github/workflows/release-v2.yml && grep -qF '$paket "$paket.sha256"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt das Server-Paket der Zentrale nicht mehr an."
 echo "Release hängt zusätzlich TermixExplorer.exe an und baut v2.* und v3.*"
 
 schritt "2/6 Oberfläche bauen"
@@ -97,5 +98,7 @@ echo "Symbol, Manifest und Versionsinfo sind in der EXE eingebettet"
 
 schritt "6/6 Zentrale bauen (Linux)"
 drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
+# Dasselbe Skript baut in der Release-Aktion das Server-Paket für GitHub.
+drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG tools/zentrale-release-paket.sh "$v_app" build/testprogramm/release-paket || fehler "Das Server-Paket der Zentrale lässt sich nicht zusammenstellen."
 
 printf '\nALLES GRÜN: Version %s, Adressen unverändert, Bau und Tests in Ordnung.\n' "$v_app"

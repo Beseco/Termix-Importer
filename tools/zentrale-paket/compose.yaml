@@ -1,10 +1,13 @@
-# Raxoon-Zentrale, Testpaket. Start:  RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+# Raxoon-Zentrale. Start:  RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+# Einstellungen am besten in eine Datei „.env“ neben dieser Datei schreiben.
+name: raxoon-zentrale
 services:
   raxoon-zentrale:
     build: .
-    # Im Test nur auf diesem Rechner. Für Kollegen im Netz: "18443:8443" (dann ist die Zentrale im Netz erreichbar!).
+    restart: unless-stopped
+    # Ohne RAXOON_LISTEN nur auf diesem Rechner. Für Kollegen im Netz: RAXOON_LISTEN=18443 (dann ist die Zentrale im Netz erreichbar!).
     ports:
-      - "127.0.0.1:18443:8443"
+      - "${RAXOON_LISTEN:-127.0.0.1:18443}:8443"
     volumes:
       - daten:/data
       - ./sync:/config:ro
@@ -16,6 +19,9 @@ services:
       RAXOON_SYNC_CONFIG: ${RAXOON_SYNC_CONFIG:-}
       SYNC_INTERVAL: ${SYNC_INTERVAL:-15m}
       SYNC_ONCE: ${SYNC_ONCE:-}   # 1 = nur ein Lauf beim Start
+      # Eigenes Zertifikat (leer = die Zentrale erzeugt selbst eines):
+      RAXOON_TLS_CERT_FILE: ${RAXOON_TLS_CERT_FILE:-}       # z. B. /config/server.crt
+      RAXOON_TLS_KEY_FILE: ${RAXOON_TLS_KEY_FILE:-}         # z. B. /config/server.key
       # Anmeldeweg: passwort (eigenes Passwort je Benutzer), ldap (Active Directory) oder geraet (Geräteschlüssel, Stufe 1)
       RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
       # Testmodus (nur bewusst einschalten): RAXOON_TRUST=test nimmt neue Geräteschlüssel ohne Freigabe an

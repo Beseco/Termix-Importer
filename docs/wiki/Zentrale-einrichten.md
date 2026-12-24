@@ -7,19 +7,31 @@ Diese Seite richtet sich an Admins. Den Alltag mit der Zentrale (Gruppen, Freiga
 ## Was du brauchst
 
 - Einen Rechner oder Server mit **Docker** und **Docker Compose**, der im Netz der Kollegen erreichbar ist.
-- Das **Zentrale-Paket** (Ordner `tools/zentrale-paket` im Repository): Dockerfile, `compose.yaml` und einen Ordner `sync`.
+- Das **Zentrale-Paket** `raxoon-zentrale-<Version>.tar.gz` (siehe unten „Paket herunterladen“).
 - Ein **Betreiber-Token** mit mindestens 16 Zeichen. Es ist der Generalschlüssel für die Zentrale: sicher aufbewahren.
 - Entscheidung: **Anmeldung mit eigenem Passwort** (Standard, ohne AD) oder **über das Active Directory**.
 
-## Schritt 1: Starten
+## Paket herunterladen
 
-Im Ordner des Pakets:
+Auf GitHub unter [Releases](https://github.com/Beseco/Termix-Importer/releases) bei der gewünschten Version die Dateien `raxoon-zentrale-<Version>.tar.gz` und `raxoon-zentrale-<Version>.tar.gz.sha256` herunterladen und auf den Server legen. Dort prüfen und entpacken:
 
 ```bash
-RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen> docker compose up --build -d
+sha256sum -c raxoon-zentrale-<Version>.tar.gz.sha256
+tar xzf raxoon-zentrale-<Version>.tar.gz
+cd raxoon-zentrale
 ```
 
-Im Test steht der Port nur auf diesem Rechner offen (`127.0.0.1:18443`). Für Kollegen im Netz den Port in der `compose.yaml` freigeben. Dann ist die Zentrale im Netz erreichbar.
+Das Paket enthält eine Kurzanleitung (`README.md`) und läuft auf Linux (x86-64).
+
+## Schritt 1: Starten
+
+```bash
+cp .env.example .env    # Betreiber-Token eintragen
+chmod 600 .env
+docker compose up --build -d
+```
+
+Im Auslieferungszustand steht der Port nur auf diesem Rechner offen (`127.0.0.1:18443`). Für Kollegen im Netz in der `.env` `RAXOON_LISTEN=18443` eintragen. Dann ist die Zentrale im Netz erreichbar.
 
 ## Schritt 2: Zertifikat prüfen
 
@@ -29,11 +41,11 @@ Beim ersten Start erzeugt die Zentrale ein eigenes Zertifikat und schreibt seine
 docker compose logs raxoon-zentrale
 ```
 
-Diesen Fingerabdruck bestätigen die Kollegen beim ersten Verbinden in Raxoon. Danach merkt sich Raxoon ihn und lehnt jedes andere Zertifikat ab. Ein eigenes Zertifikat (z. B. von der internen Zertifizierungsstelle) wird über die Einstellungen `RAXOON_TLS_CERT_FILE` und `RAXOON_TLS_KEY_FILE` in der `compose.yaml` eingebunden. Der Fingerabdruck ändert sich dann, und alle Kollegen bestätigen ihn einmal neu.
+Diesen Fingerabdruck bestätigen die Kollegen beim ersten Verbinden in Raxoon. Danach merkt sich Raxoon ihn und lehnt jedes andere Zertifikat ab. Ein eigenes Zertifikat (z. B. von der internen Zertifizierungsstelle) wird über die Einstellungen `RAXOON_TLS_CERT_FILE` und `RAXOON_TLS_KEY_FILE` in der `.env` eingetragen (Dateien in den Ordner `sync` legen, im Container `/config`). Der Fingerabdruck ändert sich dann, und alle Kollegen bestätigen ihn einmal neu.
 
 ## Schritt 3: Anmeldeweg wählen
 
-In der `compose.yaml` unter `RAXOON_AUTH`:
+In der `.env` unter `RAXOON_AUTH`:
 
 - **`passwort`** (Standard): Jeder Benutzer hat ein eigenes Passwort, das die Zentrale nur als Hash speichert. Ein Verwalter setzt es, der Benutzer kann es selbst ändern (Raxoon: „Mein Konto“).
 - **`ldap`**: Anmeldung über das Active Directory. Dafür die Einstellungen `RAXOON_LDAP_URL`, `RAXOON_LDAP_BASE_DN` und ein Dienstkonto eintragen. Die Verbindung ist nur verschlüsselt (LDAPS oder StartTLS).
@@ -75,6 +87,6 @@ Die Zentrale speichert keine Passwörter der Server und keine Schlüssel. Die An
 
 ## Technische Details
 
-- Start: `tools/zentrale-paket/compose.yaml`, Dockerfile und Anleitung im Paket. Die Daten liegen im Volume `daten` unter `/data`.
-- Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_CONFIG_FILE` (Tier-Regeln).
+- Das Paket baut `tools/zentrale-release-paket.sh` aus den Vorlagen in `tools/zentrale-paket`. Die Daten liegen im Volume `daten` unter `/data`.
+- Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_LISTEN`, `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_CONFIG_FILE` (Tier-Regeln).
 - Die vollständige API-Beschreibung steht in `cmd/raxoon-zentrale/README.md`.
