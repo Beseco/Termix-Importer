@@ -196,6 +196,8 @@ func TestRestoreRejects(t *testing.T) {
 	truncated := good[:len(good)/2]
 	newer := other("", schemaVersion+1)
 	missing := other(`DROP TABLE grants`, -1)
+	withTrigger := other(`CREATE TRIGGER heimlich AFTER INSERT ON audit BEGIN DELETE FROM audit; END`, -1)
+	withView := other(`CREATE VIEW heimlich AS SELECT 1`, -1)
 
 	cases := map[string][]byte{
 		"Textdatei":            []byte("das ist keine Datenbank"),
@@ -205,6 +207,8 @@ func TestRestoreRejects(t *testing.T) {
 		"abgeschnitten":        truncated,
 		"zu neue Version":      newer,
 		"Tabelle fehlt":        missing,
+		"versteckter Trigger":  withTrigger,
+		"versteckte Ansicht":   withView,
 		"nur SQLite-Kopfzeile": append([]byte("SQLite format 3\x00"), make([]byte, 100)...),
 	}
 	for name, data := range cases {
@@ -263,4 +267,3 @@ func TestBackupDisabledWithoutDataDir(t *testing.T) {
 		t.Fatalf("%d", code)
 	}
 }
-

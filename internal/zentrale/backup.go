@@ -145,6 +145,13 @@ func checkBackupFile(ctx context.Context, file string) error {
 			return errors.New("Das ist keine Sicherung der Zentrale (Tabelle „" + t + "“ fehlt).")
 		}
 	}
+	var extra int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type IN ('trigger','view')`).Scan(&extra); err != nil {
+		return bad
+	}
+	if extra > 0 {
+		return errors.New("Die Sicherung enthält Bestandteile, die eine Zentrale nie anlegt.")
+	}
 	var ver int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil {
 		return bad
