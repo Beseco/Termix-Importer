@@ -121,4 +121,4 @@ Wird auf dem eigenen Zweig `klaus/raxoon-3.2` gebaut, damit die Testversion 3.1.
   - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
   - [x] [erledigt] Teil 2: Raxoon fragt beim ersten Anmelden nach einem eigenen Passwort (Todo #2490)
 - [x] [erledigt] Bei einem Ausfall der Zentrale erscheint die letzte Serverliste nach wenigen Sekunden und der Hinweis nennt den wahren Grund (nicht erreichbar, Störung, geändertes Zertifikat). Lehnt die Zentrale den Zugriff ab, wird keine alte Liste gezeigt und die gemerkte gelöscht; nach Anmeldung eines anderen Kontos erscheint nie die Liste des Vorgängers (Todo #2491)
-- [ ] [offen] Raxoon startet spürbar schneller (Todo #2492)
+- [x] [erledigt] Raxoon zeigt die Serverliste früher an und lädt andere Seiten und Sitzungsfenster anschließend im Leerlauf oder beim Öffnen (Todo #2492)

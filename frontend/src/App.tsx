@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react'
+import {lazy, Suspense, useCallback, useEffect, useState} from 'react'
 import {
     Button,
     Caption1,
@@ -37,12 +37,14 @@ import {UpdateBanner} from './components/UpdatePanel'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {applock} from '../wailsjs/go/models'
 import HostsPage from './pages/HostsPage'
-import SyncPage from './pages/SyncPage'
-import HistoryPage from './pages/HistoryPage'
-import SettingsPage from './pages/SettingsPage'
-import AdminPage from './pages/AdminPage'
-import AccountPage from './pages/AccountPage'
 import {useCentralAdmin} from './lib/central'
+import {views} from './lib/preload'
+
+const SyncPage = lazy(views.sync)
+const HistoryPage = lazy(views.history)
+const SettingsPage = lazy(views.settings)
+const AdminPage = lazy(views.admin)
+const AccountPage = lazy(views.account)
 
 const HostsIcon = bundleIcon(Server24Filled, Server24Regular)
 const SyncIcon = bundleIcon(ArrowSync24Filled, ArrowSync24Regular)
@@ -210,11 +212,13 @@ export default function App() {
                         {page !== 'hosts' && (
                             <div className={styles.page}>
                                 <ErrorBoundary key={page}>
-                                    {page === 'sync' && <SyncPage/>}
-                                    {page === 'history' && <HistoryPage/>}
-                                    {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
-                                    {page === 'admin' && <AdminPage/>}
-                                    {page === 'account' && <AccountPage onSignedOut={() => { reloadSettings(); setPage('hosts') }}/>}
+                                    <Suspense fallback={<span role="status">Lädt …</span>}>
+                                        {page === 'sync' && <SyncPage/>}
+                                        {page === 'history' && <HistoryPage/>}
+                                        {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
+                                        {page === 'admin' && <AdminPage/>}
+                                        {page === 'account' && <AccountPage onSignedOut={() => { reloadSettings(); setPage('hosts') }}/>}
+                                    </Suspense>
                                 </ErrorBoundary>
                             </div>
                         )}

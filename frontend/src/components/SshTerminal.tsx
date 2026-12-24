@@ -94,14 +94,12 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             }
             setPhase({k: 'connected'})
             p.onState('connected')
-            t.focus()
             return
         }
         const r = await App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows, !!opts.remember)
         if (r.ok) {
             setPhase({k: 'connected'})
             p.onState('connected')
-            t.focus()
             return
         }
         p.onState('waiting')

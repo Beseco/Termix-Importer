@@ -1,4 +1,4 @@
-import {MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {lazy, Suspense, MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
     Badge,
     Body1,
@@ -75,22 +75,27 @@ import {
 import {localshell} from '../../wailsjs/go/models'
 import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
-import HostEditor, {newHost} from '../components/HostEditor'
-import SshTerminal from '../components/SshTerminal'
-import RdpView from '../components/RdpView'
-import WebView from '../components/WebView'
-import FileBrowser from '../components/FileBrowser'
-import QuickOpen from '../components/QuickOpen'
+import {newHost} from '../lib/newHost'
+import {views, preloadWhenIdle} from '../lib/preload'
+import ErrorBoundary from '../components/ErrorBoundary'
 import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 import {CentralLoginBar} from '../components/CentralLoginBar'
-import OldFoldersDialog from '../components/OldFoldersDialog'
-import ShareDialog from '../components/ShareDialog'
-import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
+import type {GrantTarget} from '../components/CentralGrantsDialog'
 import {CENTRAL_CHANGED, CENTRAL_LOADED, CMe, call, useCentralAdmin} from '../lib/central'
 import {CAUSE_TEXT, ConnectionStatus} from '../components/ConnectionStatus'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
+
+const SshTerminal = lazy(views.terminal)
+const FileBrowser = lazy(views.files)
+const WebView = lazy(views.web)
+const RdpView = lazy(views.rdp)
+const HostEditor = lazy(() => import('../components/HostEditor'))
+const QuickOpen = lazy(() => import('../components/QuickOpen'))
+const OldFoldersDialog = lazy(() => import('../components/OldFoldersDialog'))
+const ShareDialog = lazy(() => import('../components/ShareDialog'))
+const CentralGrantsDialog = lazy(() => import('../components/CentralGrantsDialog'))
 
 /** The tree shows folders of both notations ("A\B", "A / B") under one path. */
 const inFolder = (folder: string, path: string) => {
@@ -197,6 +202,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const manageOff = (ids: number[]) => readOnly || ids.some(id => access[id] && !access[id].manage)
     const NO_MANAGE = 'Dafür fehlt dir die Berechtigung „Verwalten“'
     const [loading, setLoading] = useState(true)
+    useEffect(() => {
+        if (p.active && !loading) return preloadWhenIdle()
+    }, [p.active, loading])
     const [error, setError] = useState('')
 
     const [navWidth, setNavWidth] = useState(() => {
@@ -1049,18 +1057,22 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 {/* Sessions stay mounted while hidden so connections survive tab and page switches. */}
                 {sessions.map(x => (
                     <div key={x.sid} className={mergeClasses(s.pane, activeTab !== x.sid && s.hidden)}>
-                        {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
-                            : x.kind === 'files'
-                            ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
-                                           onClose={() => closeSession(x.sid)}
-                                           onState={st => setSessionState(x.sid, st)}/>
-                            : x.kind === 'ssh' || x.kind === 'local'
-                            ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid}
-                                           onClose={() => closeSession(x.sid)}
-                                           onState={st => setSessionState(x.sid, st)}/>
-                            : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
-                                       visible={p.active && activeTab === x.sid && !overlayOpen}
-                                       onState={st => setSessionState(x.sid, st)}/>}
+                        <ErrorBoundary>
+                            <Suspense fallback={<Spinner label="Lädt …"/>}>
+                                {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
+                                    : x.kind === 'files'
+                                    ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                                   onClose={() => closeSession(x.sid)}
+                                                   onState={st => setSessionState(x.sid, st)}/>
+                                    : x.kind === 'ssh' || x.kind === 'local'
+                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid}
+                                                   onClose={() => closeSession(x.sid)}
+                                                   onState={st => setSessionState(x.sid, st)}/>
+                                    : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
+                                               visible={p.active && activeTab === x.sid && !overlayOpen}
+                                               onState={st => setSessionState(x.sid, st)}/>}
+                            </Suspense>
+                        </ErrorBoundary>
                     </div>
                 ))}
             </section>
@@ -1130,11 +1142,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             </Menu>
 
             {quick && (
-                <QuickOpen hosts={hosts} status={status} localShells={localShells} onOpenLocal={openLocal} onClose={() => setQuick(false)}
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <QuickOpen hosts={hosts} status={status} localShells={localShells} onOpenLocal={openLocal} onClose={() => setQuick(false)}
                            onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
+                </Suspense>
             )}
 
-            <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+            {editing && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+                </Suspense>
+            )}
 
             <PromptDialog open={newFolder !== null} title="Neuer Ordner" label="Name des Ordners"
                           hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird angelegt und bleibt auch leer erhalten."
@@ -1151,12 +1169,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           initial={tier} folders={tiers} placeholder="Kein Tier" confirmLabel="Zuweisen"
                           onConfirm={v => setHostsTier(tiering ?? [], v)} onClose={() => setTiering(null)}/>
 
-            <ShareDialog ids={sharing} onClose={() => setSharing(null)}
-                         onDone={(done, failed, firstError) => failed
-                             ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
-                             : notify('success', `${done} Host(s) freigegeben`)}/>
+            {sharing && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <ShareDialog ids={sharing} onClose={() => setSharing(null)}
+                                 onDone={(done, failed, firstError) => failed
+                                     ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
+                                     : notify('success', `${done} Host(s) freigegeben`)}/>
+                </Suspense>
+            )}
 
-            <CentralGrantsDialog target={granting} onClose={() => setGranting(null)}/>
+            {granting && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <CentralGrantsDialog target={granting} onClose={() => setGranting(null)}/>
+                </Suspense>
+            )}
 
             <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>
@@ -1180,7 +1206,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           }}
                           onClose={() => setRenaming(null)}/>
 
-            <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+            {oldFolders.length > 0 && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+                </Suspense>
+            )}
 
             <ConfirmDialog open={!!deleteFolder} title="Ordner löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={async () => {
