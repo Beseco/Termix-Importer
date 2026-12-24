@@ -1,12 +1,14 @@
 package rdphost
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestArgs(t *testing.T) {
@@ -43,5 +45,24 @@ func TestHelperSelfTest(t *testing.T) {
 	}
 	if st, _ := os.Stat(path); st == nil {
 		t.Fatal("helper not extracted")
+	}
+}
+
+// The Windows Hello part starts and answers (which answer depends on the PC).
+// No dialog appears: "check" only asks for the availability.
+func TestHelperHelloCheck(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows only")
+	}
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "verify=check").Output()
+	t.Logf("verify=check: %q, %v", out, err)
+	if ctx.Err() != nil || strings.TrimSpace(string(out)) == "" {
+		t.Fatalf("no answer: %v", err)
 	}
 }

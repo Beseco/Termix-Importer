@@ -8,6 +8,7 @@
 - [ ] **Testliste abgenommen.** Die Prüfschritte aus `docs/test/raxoon-3.0-testprogramm-9.md` und `docs/test/raxoon-3.1-testprogramm-1.md` sind am Windows-PC mit echtem Termix und einer echten Zentrale bestanden. Offene Punkte stehen in den Versionshinweisen.
 - [ ] **Sicherheitsprüfung abgeschlossen.** Der Sicherheitsprüfer hat den Stand freigegeben, Funde mittlerer Schwere oder höher sind erledigt.
 - [ ] **Vorab-Prüfung grün.** Die Klaus-VM führt `tools/vorabpruefung.sh` aus. Das Logbuch zeigt „ALLES GRÜN“ mit der Versionsnummer.
+- [ ] **Prüfung unter echtem Windows grün.** Auf GitHub unter „Actions“ → „Raxoon – Prüfung unter Windows (ohne Veröffentlichung)“ → „Run workflow“. Sie übersetzt auch das Hilfsprogramm für Windows Hello und Remote Desktop neu und veröffentlicht nichts. (Der Knopf erscheint, sobald die Aktion auf `main` liegt.)
 - [ ] **Versionsnummer festgelegt und eingetragen.** `app.go` und `wails.json` haben dieselbe Nummer (aktuell 3.1.1).
 - [ ] **Versionshinweise gelesen.** `docs/release-notes/v3-entwurf.md` stimmt; die offenen Punkte am Ende sind erledigt oder bewusst verschoben.
 - [ ] **Zentrale gesichert.** Auf dem Server der Zentrale eine Sicherung ziehen (Zentrale verwalten → Sicherung → „Sicherung speichern…“) **und** das Datenvolume kopieren (siehe Technische Details). Beides außerhalb des Servers ablegen.

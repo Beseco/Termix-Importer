@@ -43,6 +43,16 @@ jobs:
       - name: Hilfsprogramm (Windows Hello, Remote Desktop) neu übersetzen
         run: go generate ./internal/rdphost
 
+      # The tests above ran with the checked-in helper; the new one goes into the release.
+      - name: Neues Hilfsprogramm und Fensterbibliothek prüfen
+        shell: pwsh
+        run: |
+          go test -count=1 -v ./internal/rdphost
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Location third_party/go-webview2
+          go test -count=1 ./pkg/edge
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Build
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -22,6 +23,15 @@ var errLocked = errors.New("Raxoon ist gesperrt")
 type autoVerifier struct {
 	once  sync.Once
 	inner applock.Verifier
+	pw    applock.Verifier // sign-in dialog (tests replace it)
+}
+
+// password is the Windows sign-in dialog, the way in when Hello fails.
+func (v *autoVerifier) password() applock.Verifier {
+	if v.pw != nil {
+		return v.pw
+	}
+	return applock.PasswordVerifier{}
 }
 
 func (v *autoVerifier) pick() applock.Verifier {
@@ -43,11 +53,15 @@ func (v *autoVerifier) Method() string {
 
 func (v *autoVerifier) Verify(parent uintptr, msg string) error {
 	if applock.RemoteSession() {
-		return applock.PasswordVerifier{}.Verify(parent, msg)
+		return v.password().Verify(parent, msg)
 	}
 	err := v.pick().Verify(parent, msg)
 	if errors.Is(err, applock.ErrUnavailable) {
-		return applock.PasswordVerifier{}.Verify(parent, msg)
+		log.Printf("Entsperren: weiter mit Windows-Kennwort, weil: %v", err)
+		if errors.Is(err, applock.ErrHelper) {
+			msg = "Windows Hello hat nicht funktioniert. Bitte mit dem Windows-Kennwort entsperren."
+		}
+		return v.password().Verify(parent, msg)
 	}
 	return err
 }
@@ -116,21 +130,17 @@ func (a *App) LockState() applock.State { return a.lock.State() }
 
 // Unlock shows Windows Hello or the Windows sign-in dialog.
 func (a *App) Unlock() error {
+	log.Printf("Entsperren: Anfrage (%s)", a.lock.Verifier.Method())
 	err := a.lock.Unlock("Bestätigen Sie Ihre Identität, um Raxoon zu entsperren.")
-	if errors.Is(err, applock.ErrCancelled) {
-		return nil
-	}
-	return err
+	return unlockResult(err)
 }
 
 // UnlockWithPassword uses the Windows sign-in dialog even when Windows Hello
 // is set up (e.g. no fingerprint reader at hand).
 func (a *App) UnlockWithPassword() error {
+	log.Print("Entsperren: Anfrage (Windows-Kennwort gewählt)")
 	err := a.lock.UnlockWith(applock.PasswordVerifier{}, "Bestätigen Sie Ihre Identität, um Raxoon zu entsperren.")
-	if errors.Is(err, applock.ErrCancelled) {
-		return nil
-	}
-	return err
+	return unlockResult(err)
 }
 
 // LockNow locks immediately (button in the navigation).
@@ -138,4 +148,18 @@ func (a *App) LockNow() {
 	if s, err := a.store.Settings(); err == nil && s.AppLock && !lockDisabledForTests() {
 		a.lock.Engage(applock.ReasonManual)
 	}
+}
+
+// unlockResult writes the outcome to the log; a closed dialog is not an error.
+func unlockResult(err error) error {
+	switch {
+	case err == nil:
+		log.Print("Entsperren: erfolgreich")
+	case errors.Is(err, applock.ErrCancelled):
+		log.Print("Entsperren: abgebrochen")
+		return nil
+	default:
+		log.Printf("Entsperren: fehlgeschlagen: %v", err)
+	}
+	return err
 }

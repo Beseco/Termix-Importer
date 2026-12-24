@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -68,6 +69,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	log.Print("Raxoon wird normal beendet")
 	a.mu.Lock()
 	if a.lockStop != nil {
 		close(a.lockStop)

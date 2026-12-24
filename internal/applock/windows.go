@@ -199,18 +199,7 @@ func (h HelloVerifier) Verify(parent uintptr, message string) error {
 		args = append(args, "hwnd="+strconv.FormatUint(uint64(parent), 10))
 	}
 	out, err := exec.Command(h.Helper, args...).Output()
-	res := strings.TrimSpace(string(out))
-	switch {
-	case res == "Verified":
-		return nil
-	case res == "Canceled":
-		return ErrCancelled
-	case err != nil && res == "":
-		return fmt.Errorf("Windows Hello: %v", err)
-	case res == "DeviceNotPresent", res == "NotConfiguredForUser", res == "DisabledByPolicy", res == "DeviceBusy":
-		return fmt.Errorf("Windows Hello: %s: %w", res, ErrUnavailable)
-	}
-	return fmt.Errorf("Windows Hello: %s", res)
+	return helloResult(string(out), err)
 }
 
 // HelloAvailable asks the helper whether Windows Hello is set up.

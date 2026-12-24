@@ -1,6 +1,8 @@
 FROM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# go.mod verweist auf die angepasste Fassung im Projekt (replace)
+COPY third_party ./third_party
 RUN go mod download modernc.org/sqlite github.com/go-ldap/ldap/v3 golang.org/x/crypto
 COPY internal ./internal
 COPY cmd/raxoon-zentrale ./cmd/raxoon-zentrale

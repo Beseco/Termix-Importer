@@ -26,6 +26,11 @@
 - Wird am Host ein Profil gewählt, schickt `UpdatePayloadWithAuth` `authType: none` und `password: ""`, damit kein Host-Passwort in Termix bleibt. Sonst gilt weiter: Geheimnisse nur mitschicken, wenn neu eingegeben (`secretKeys`).
 - Wiki-Vorlage: `docs/wiki/Anmeldeprofile.md` (auch Bitwarden-SSH-Agent).
 
+### Fensterbibliothek und Protokoll
+- `third_party/go-webview2` ist eine angepasste Kopie (per `replace`): Das Original beendet Raxoon bei jedem Fokusfehler. Bei Wails-Updates `RAXOON.md` dort lesen.
+- Protokoll: `%APPDATA%\Raxoon\raxoon.log` (Entsperren, WebView2-Fehler, Abstürze). Nie Geheimnisse hineinschreiben. Fehlt am Ende „normal beendet“, wurde Raxoon durch einen Fehler beendet.
+- `internal/rdphost/host.cs` übersetzt nur Windows (Release-Aktion und `pruefung-windows.yml`); die eingecheckte EXE ist älter.
+
 ### Windows-Bau vorab prüfen
 Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo übersetzen (Wails nutzt WebView2). Vor jeder Veröffentlichung wiederholen; zuerst Frontend bauen (`cd frontend && npm ci --include=dev && npm run build`), damit `frontend/dist` echt eingebettet wird:
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`

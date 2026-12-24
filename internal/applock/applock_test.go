@@ -3,6 +3,7 @@ package applock
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,4 +86,48 @@ func TestWatch(t *testing.T) {
 	}
 	close(stop)
 	<-done
+}
+
+// Only a clean "Verified" unlocks; a crashed helper leads to the sign-in dialog.
+func TestHelloResult(t *testing.T) {
+	crash := errors.New("exit status 0xc0000005")
+	for _, c := range []struct {
+		out  string
+		run  error
+		want error
+	}{
+		{"Verified\r\n", nil, nil},
+		{"Canceled", nil, ErrCancelled},
+		{"DeviceBusy", nil, ErrUnavailable},
+		{"", crash, ErrHelper},
+		{"", nil, ErrHelper},
+		{"Verified", crash, ErrHelper},
+		{"Error 0x80070057 falscher Parameter", crash, ErrHelper},
+		{"NotVerified", nil, ErrHelper},
+	} {
+		if got := helloResult(c.out, c.run); !errors.Is(got, c.want) || (c.want == nil) != (got == nil) {
+			t.Errorf("%q/%v: %v, want %v", c.out, c.run, got, c.want)
+		}
+	}
+	if err := helloResult("RetriesExhausted", nil); err == nil || errors.Is(err, ErrUnavailable) {
+		t.Errorf("RetriesExhausted must count as a failed attempt: %v", err)
+	}
+	if !errors.Is(ErrHelper, ErrUnavailable) {
+		t.Error("ErrHelper must lead to the sign-in dialog")
+	}
+}
+
+type panicVerifier struct{}
+
+func (panicVerifier) Method() string               { return "hello" }
+func (panicVerifier) Verify(uintptr, string) error { panic("kaputt") }
+
+func TestPanicKeepsLocked(t *testing.T) {
+	l := &Lock{Verifier: panicVerifier{}}
+	l.Engage(ReasonStart)
+	for i := 0; i < 2; i++ { // the second try must not say "läuft bereits"
+		if err := l.Unlock("x"); err == nil || !strings.Contains(err.Error(), "kaputt") || !l.Locked() {
+			t.Fatalf("%v, locked %v", err, l.Locked())
+		}
+	}
 }

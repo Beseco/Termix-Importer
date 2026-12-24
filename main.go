@@ -31,6 +31,7 @@ func main() {
 		os.Exit(runCLI(st, os.Args[1:]))
 	}
 
+	defer openLog(st.Dir)()
 	app := NewApp(st)
 	// Test mode (own data directory): own browser storage too, so favourites
 	// and recents of tests never mix with the real profile.
