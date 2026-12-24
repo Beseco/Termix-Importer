@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 6: neuer Name, Logo und Übernahme der alten Einstellungen
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Das Programm heißt jetzt überall Raxoon. Dieses Testprogramm prüft vor allem, ob nichts vom bisherigen Termix Explorer verloren geht. Am besten auf einem PC, auf dem der Termix Explorer schon benutzt wurde.
 
 1. **Logo und Name:** `Raxoon-3.0-<Stand>.exe` starten. Fenstertitel, Taskleistensymbol und Logo oben links zeigen Raxoon mit dem „R“ mit Maskenstreifen (Logo B). In der Taskleiste und im Tab ist das R auch klein gut erkennbar.

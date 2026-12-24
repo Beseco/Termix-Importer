@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 7: Zentrale direkt in Raxoon verwalten
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Benutzer, Gruppen, AD-Gruppen und Freigaben pflegst du jetzt in Raxoon selbst, ohne Befehle am Server. Am Server brauchst du nur noch einen einzigen Befehl: den ersten Verwalter anlegen.
 
 **Zentrale aktualisieren:** Das neue Paket entpacken (wie bisher), im Ordner `raxoon-zentrale` mit `docker compose up --build -d` neu starten. Die Daten im Volume bleiben erhalten.

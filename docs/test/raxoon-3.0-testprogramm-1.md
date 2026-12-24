@@ -1,5 +1,7 @@
 # Raxoon 3.0 – erstes Testprogramm mit Zentrale
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Mit diesem Testprogramm lässt sich das Abnahmebeispiel **„Nachname“ / „T0-Nachname“** durchspielen. Es besteht aus drei Dateien (alle in Klaus unter „Downloads für deine Tests“):
 
 | Datei | Wofür |

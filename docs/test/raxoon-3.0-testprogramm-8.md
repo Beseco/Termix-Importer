@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 8: Waschbär-Symbol, Einstellungen in Registern, Hello-Korrektur
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Testprogramm 8 enthält alles aus Testprogramm 7 und dazu die Änderungen, die danach kamen:
 
 - **Neues Symbol:** Waschbär mit Server-Visier statt des „R“ (Prüfschritt 13 unten, in der Hauptliste Schritt B1).

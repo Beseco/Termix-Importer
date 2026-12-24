@@ -17,6 +17,8 @@ Planen Sie für die offenen Teile C und D etwa 30–45 Minuten ein. Es genügt, 
 
 ### 0.1 Testprogramm besorgen
 
+> **Hinweis:** Die Dateien der Version 2.13 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Für alle Tests genügt eine der beiden Varianten. Wenn Sie Zugriff auf die fertigen Dateien haben, sparen Sie mit A die Installation der Bauwerkzeuge. Mit B können Sie das Programm selbst bauen.
 
 **A: fertige Test-EXE**
