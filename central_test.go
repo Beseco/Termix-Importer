@@ -23,6 +23,10 @@ func centralApp(t *testing.T, windowsUser string) (*App, *httptest.Server) {
 	return centralAppRole(t, windowsUser, false)
 }
 func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httptest.Server) {
+	return centralAppMode(t, windowsUser, admin, false)
+}
+
+func centralAppMode(t *testing.T, windowsUser string, admin, passwordMode bool) (*App, *httptest.Server) {
 	t.Helper()
 	db, err := zentrale.Open(t.TempDir() + "/z.db")
 	if err != nil {
@@ -32,6 +36,10 @@ func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httpte
 	cfg := zentrale.DefaultConfig()
 	cfg.DataDir = t.TempDir()
 	cfg.TrustTest, cfg.AdminToken = true, "betreiber-test-token-1234"
+	if passwordMode {
+		cfg.Auth = zentrale.AuthPassword
+		cfg.TrustTest = false
+	}
 	srv := httptest.NewTLSServer(zentrale.New(db, cfg))
 	t.Cleanup(srv.Close)
 	post := func(path, body string) int {
@@ -58,6 +66,11 @@ func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httpte
 	post("groups/"+strconv.Itoa(g)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
 	post("groups/"+strconv.Itoa(vw)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
 
+	if passwordMode {
+		if _, err := db.Exec("UPDATE users SET pwhash=?, must_change=1 WHERE id=?", zentrale.HashPassword("Startpasswort1"), u); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("USERDOMAIN", "FIRMA")
 	t.Setenv("USERNAME", windowsUser)
 	st := &store.Store{Dir: t.TempDir(), Secrets: secrets.NewMemory()}
@@ -274,4 +287,35 @@ func TestRichtlinieAusMeLesen(t *testing.T) {
 	if p, _ := parsePolicy([]byte(`{"policy":{"appLockRequired":true,"appLockMaxIdleMinutes":-5}}`)); p.AppLockMaxIdleMinutes != 0 {
 		t.Fatalf("negative Zeit: %+v", p)
 	}
+}
+
+func TestStartpasswort(t *testing.T) {
+	a, srv := centralAppMode(t, "Nachname", false, true)
+	r, err := a.LoadHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.TrustCentral(srv.URL, r.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	check := func(mode string, n int) {
+		t.Helper()
+		r, err := a.LoadHosts()
+		if err != nil || r.Mode != mode || len(r.Hosts) != n {
+			t.Fatalf("erwarte %s mit %d Hosts, bekam %s mit %d: %v", mode, n, r.Mode, len(r.Hosts), err)
+		}
+	}
+	check("central-login", 0)
+	if err = a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+		t.Fatal(err)
+	}
+	check("central-password", 0)
+	if err = hostsource.WriteCache(a.store.Dir, hostsource.Snapshot{Server: srv.URL, Hosts: []termix.Host{{ID: 99, Name: "Offline"}}}); err != nil {
+		t.Fatal(err)
+	}
+	check("central-password", 0)
+	if err = a.CentralChangePassword("Startpasswort1", "MeinPasswort2"); err != nil {
+		t.Fatal(err)
+	}
+	check("central", 4)
 }

@@ -9,12 +9,15 @@ import (
 	"time"
 )
 
+var ErrPasswordChange = errors.New("Bitte zuerst ein eigenes Passwort festlegen")
+
 // Where the current host list came from.
 const (
-	ModeLocal  = "local"
-	ModeTermix = "termix" // live from the Termix server
-	ModeCache  = "cache"  // offline copy of the last Termix list
-	ModeFile   = "file"   // host file, Termix is not used
+	ModePassword = "central-password"
+	ModeLocal    = "local"
+	ModeTermix   = "termix" // live from the Termix server
+	ModeCache    = "cache"  // offline copy of the last Termix list
+	ModeFile     = "file"   // host file, Termix is not used
 	// ModeCentral: live from the Zentrale (Raxoon). Its offline copy is ModeCache again.
 	ModeCentral = "central"
 )
@@ -87,6 +90,10 @@ func Load(c Config) (Result, error) {
 			mode = ModeCentral
 		}
 		return Result{Snapshot: s, Mode: mode}, nil
+	}
+	if errors.Is(err, ErrPasswordChange) {
+		// Eine gesperrte Sitzung darf auch keine Offline-Kopie anzeigen.
+		return Result{Mode: ModePassword, Snapshot: Snapshot{Server: c.CacheServer, Access: map[int]HostAccess{}}}, nil
 	}
 	cached, cerr := ReadCache(c.CacheDir)
 	if cerr == nil && c.CacheServer != "" && cached.Server != c.CacheServer {

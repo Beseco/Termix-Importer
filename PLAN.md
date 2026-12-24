@@ -117,8 +117,8 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 ## Meilenstein 3.2: Sicherer Start und robuster Alltag
 Wird auf dem eigenen Zweig `klaus/raxoon-3.2` gebaut, damit die Testversion 3.1.1 davon unberührt bleibt.
 
-- [ ] [läuft] Neue Benutzer müssen ihr Startpasswort sofort ändern
+- [x] [erledigt] Neue Benutzer müssen ihr Startpasswort sofort ändern
   - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
-  - [ ] [offen] Teil 2: Raxoon fragt beim ersten Anmelden nach einem eigenen Passwort (Todo #2490)
+  - [x] [erledigt] Teil 2: Raxoon fragt beim ersten Anmelden nach einem eigenen Passwort (Todo #2490)
 - [ ] [offen] Bei einem Ausfall der Zentrale bleibt die letzte Serverliste schnell sichtbar, mit ehrlicher Meldung (Todo #2491)
 - [ ] [offen] Raxoon startet spürbar schneller (Todo #2492)

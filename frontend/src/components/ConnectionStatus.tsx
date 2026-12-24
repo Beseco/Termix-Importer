@@ -40,6 +40,8 @@ export function describeConnection(src: ConnSource, server: string, me: CMe | nu
             const who = me?.account ? `angemeldet als ${me.account}` : 'angemeldet'
             return {tone: 'green', title: `Zentrale · ${host}`, detail: `${who}${me?.admin ? ' · Rolle Verwalter' : ''}`}
         }
+        case 'central-password':
+            return {tone: 'yellow', title: 'Passwort ändern erforderlich', detail: host}
         case 'central-login':
             return {tone: 'red', title: 'Zentrale · nicht angemeldet', detail: host}
         case 'central-trust':
@@ -92,7 +94,7 @@ export function ConnectionStatus(p: {
     }, [mode])
 
     const d = describeConnection(p.source, p.server, me)
-    const central = mode === 'central' || mode === 'central-login' || mode === 'cache' && !!p.server
+    const central = mode === 'central' || mode === 'central-login' || mode === 'central-password' || mode === 'cache' && !!p.server
     const signOut = async () => {
         await App.CentralLogout()
         p.onReload()

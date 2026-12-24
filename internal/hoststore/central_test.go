@@ -305,3 +305,32 @@ func TestCentralPasswordLogin(t *testing.T) {
 		t.Fatalf("Gerätemodus: %q %v", m, err)
 	}
 }
+
+// Ohne Kennzeichen bei der Anmeldung entscheidet die Antwort auf den ersten Abruf.
+func TestPasswordChangeForbiddenWithCache(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/password":
+			w.Write([]byte(`{"token":"test"}`))
+		case "/api/v1/hosts":
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"code":"password-change-required"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	c := &hoststore.Central{URL: srv.URL, Pin: hex.EncodeToString(sum[:])}
+	if err := c.PasswordLogin(context.Background(), "Konto", "Startpasswort"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := hostsource.WriteCache(dir, hostsource.Snapshot{Server: srv.URL, Hosts: []termix.Host{{ID: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := hostsource.Load(hostsource.Config{Source: hostsource.ModeCentral, CacheServer: srv.URL, CacheDir: dir, Remote: c})
+	if err != nil || r.Mode != "central-password" || len(r.Hosts) != 0 {
+		t.Fatalf("Passwortwechsel erwartet, bekam %s: %v", r.Mode, err)
+	}
+}

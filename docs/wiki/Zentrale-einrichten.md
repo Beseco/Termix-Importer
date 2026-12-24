@@ -66,7 +66,7 @@ Das Konto ohne Domäne eingeben, z. B. `Nachname`. Der Befehl legt die Gruppe �
 
 1. Raxoon starten, Adresse der Zentrale eingeben und den Fingerabdruck bestätigen.
 2. Mit dem Konto und dem Startpasswort anmelden. Im AD-Modus mit dem AD-Konto.
-3. Unter **„Mein Konto“** das Startpasswort ändern.
+3. Im Passwortmodus fordert Raxoon direkt zum Wechsel auf. Ein eigenes Passwort mit mindestens 10 Zeichen zweimal eingeben und **„Passwort speichern“** wählen. Danach erscheint die Serverliste.
 4. Unter **„Zentrale verwalten“** einrichten:
    - **Gruppen**, z. B. „Admins“, „Server-Team“, „Tier-0-Verwaltung“.
    - **Benutzer** und ihre Gruppen. Im AD-Modus Gruppen mit einer AD-Gruppe über den vollständigen Namen (DN) verknüpfen, z. B. `CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local`.

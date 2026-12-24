@@ -134,11 +134,12 @@ type Central struct {
 	Computer string
 	Key      ed25519.PrivateKey
 
-	mu     sync.Mutex
-	hc     *http.Client
-	token  string
-	expiry time.Time
-	access map[int]hostsource.HostAccess
+	mu         sync.Mutex
+	hc         *http.Client
+	mustChange bool
+	token      string
+	expiry     time.Time
+	access     map[int]hostsource.HostAccess
 }
 
 var _ Store = (*Central)(nil)
@@ -254,10 +255,12 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	}
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if resp.StatusCode >= 300 || downloading {
-		var e struct{ Error string }
+		var e struct{ Error, Code string }
 		_ = json.Unmarshal(data, &e)
 		msg := e.Error
 		switch {
+		case resp.StatusCode == 403 && e.Code == "password-change-required":
+			return hostsource.ErrPasswordChange
 		case resp.StatusCode == 403 && msg == "Forbidden":
 			msg = "Dafür fehlt die Berechtigung (Verwalten)"
 		case resp.StatusCode == 409:
@@ -295,17 +298,19 @@ func (c *Central) methods(ctx context.Context) ([]string, error) {
 	return m.Methods, err
 }
 
-func hasToken(c *Central) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
-}
-
 // NeedsLogin says which sign-in the user has to do by hand ("" = none, the device key does it
 // or a session is running). Errors mean the Zentrale is not reachable.
 func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
-	if c.Pin == "" || hasToken(c) {
+	c.mu.Lock()
+	valid := c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
+	pending := c.mustChange
+	c.mu.Unlock()
+	if c.Pin == "" || valid {
 		return "", nil
+	}
+	// Auch bei abgelaufener Sitzung und ausgefallener Zentrale keine Offline-Kopie freigeben.
+	if pending {
+		return "passwort", nil
 	}
 	m, err := c.methods(ctx)
 	if err != nil {
@@ -329,8 +334,9 @@ func (c *Central) PasswordLogin(ctx context.Context, account, password string) e
 		return errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
 	}
 	var lr struct {
-		Token   string
-		Expires string
+		MustChangePassword bool
+		Token              string
+		Expires            string
 	}
 	err := c.raw(ctx, "POST", "auth/password", "", map[string]string{"account": account, "password": password, "computer": c.Computer}, &lr)
 	if err != nil {
@@ -341,6 +347,7 @@ func (c *Central) PasswordLogin(ctx context.Context, account, password string) e
 		exp = time.Now().Add(time.Hour)
 	}
 	c.mu.Lock()
+	c.mustChange = lr.MustChangePassword
 	c.token, c.expiry = lr.Token, exp
 	c.mu.Unlock()
 	return nil
@@ -350,6 +357,7 @@ func (c *Central) PasswordLogin(ctx context.Context, account, password string) e
 func (c *Central) Logout() {
 	c.mu.Lock()
 	c.token = ""
+	c.mustChange = false
 	c.mu.Unlock()
 }
 
@@ -405,6 +413,10 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 	}
 	for try := 0; try < 2; try++ {
 		c.mu.Lock()
+		if c.mustChange && path != "me" && path != "me/password" && time.Now().Before(c.expiry.Add(-time.Minute)) {
+			c.mu.Unlock()
+			return hostsource.ErrPasswordChange
+		}
 		token := c.token
 		if time.Now().After(c.expiry.Add(-time.Minute)) {
 			token = ""
@@ -419,10 +431,18 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 			c.mu.Unlock()
 		}
 		err := c.raw(ctx, method, path, token, in, out)
+		if errors.Is(err, hostsource.ErrPasswordChange) || (err == nil && method == "POST" && path == "me/password") {
+			c.mu.Lock()
+			if token == c.token {
+				c.mustChange = err != nil
+			}
+			c.mu.Unlock()
+		}
 		var ae *apiError
 		if errors.As(err, &ae) && ae.Status == 401 && try == 0 {
 			c.mu.Lock()
 			c.token = ""
+			c.mustChange = false
 			c.mu.Unlock()
 			continue
 		}

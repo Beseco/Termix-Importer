@@ -322,7 +322,7 @@ function UserDialog(p: { user: CUser | 'new' | null; groups: CGroup[]; pwMode: b
                 <Input value={display} onChange={(_, x) => setDisplay(x.value)} placeholder="z. B. Max Mustermann"/>
             </Field>
             {isNew && p.pwMode && <PasswordField label="Startpasswort" value={password} onChange={setPassword}
-                                                 hint="Leer lassen, um es später zu setzen. Mindestens 10 Zeichen; persönlich weitergeben."/>}
+                                                 hint="Leer lassen, um es später zu setzen. Mindestens 10 Zeichen. Persönlich weitergeben. Bei der ersten Anmeldung verlangt Raxoon ein eigenes Passwort."/>}
             <Field label="Gruppen"><GroupChecks groups={p.groups} value={member} onChange={setMember}/></Field>
         </FormDialog>
     )

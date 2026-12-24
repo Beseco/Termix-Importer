@@ -843,8 +843,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </MessageBarActions>
                         </MessageBar>
                     )}
-                    {source.mode === 'central-login' && (
-                        <CentralLoginBar className={s.error} method={source.loginMethod ?? ''} account={source.account ?? ''} onDone={load}/>
+                    {(source.mode === 'central-login' || source.mode === 'central-password') && (
+                        <CentralLoginBar changeRequired={source.mode === 'central-password'} className={s.error} method={source.loginMethod ?? ''} account={source.account ?? ''} onDone={load}/>
                     )}
                     {source.mode === 'cache' && (
                         <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>

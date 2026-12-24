@@ -211,7 +211,7 @@ type HostsResult struct {
 	Hosts          []termix.Host `json:"hosts"`
 	Folders        []string      `json:"folders"`
 	Server         string        `json:"server"`
-	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
+	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | central-password | cache | file
 	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
 	LoginMethod string `json:"loginMethod"`
 	Account     string `json:"account"`
@@ -286,7 +286,7 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.syncSt = r.SyncStatus
 	a.access = r.Access
 	a.savedAt = time.Time{}
-	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral {
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && r.Mode != hostsource.ModePassword {
 		a.savedAt = r.SavedAt
 	}
 	a.mu.Unlock()
