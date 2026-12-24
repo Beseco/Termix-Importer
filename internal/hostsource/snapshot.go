@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"termix-explorer/internal/termix"
@@ -30,10 +32,13 @@ type Snapshot struct {
 	Version        int       `json:"version"`
 	SavedAt        time.Time `json:"savedAt"`
 	// ExpiresAt: only in a signed export file – after this date the Explorer warns (but still shows the list).
-	ExpiresAt time.Time     `json:"expiresAt,omitzero"`
-	Server    string        `json:"server"` // Termix URL it came from, "" for a hand-written file
-	Hosts     []termix.Host `json:"hosts"`
-	Folders   []string      `json:"folders"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+	Server    string    `json:"server"` // Termix URL it came from, "" for a hand-written file
+	// Account: who was signed in at the Zentrale when the offline copy was written
+	// ("" for Termix, files and older copies).
+	Account string        `json:"account,omitempty"`
+	Hosts   []termix.Host `json:"hosts"`
+	Folders []string      `json:"folders"`
 	// SyncStatus is the notes text of the Server-Sync status host (see
 	// serversync.StatusTag). The host itself is removed from Hosts.
 	SyncStatus string `json:"syncStatus,omitempty"`
@@ -96,6 +101,7 @@ func StripSecrets(s Snapshot) Snapshot {
 	}
 	s.Hosts = hosts
 	s.Access = nil
+	s.Account = ""
 	return s
 }
 
@@ -114,6 +120,24 @@ func ReadCache(dir string) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("%w (%v)", ErrNoCache, err)
 	}
 	return s, nil
+}
+
+// RemoveCache deletes the offline copy if it came from server ("" = any).
+func RemoveCache(dir, server string) {
+	if s, err := ReadCache(dir); err == nil && (server == "" || s.Server == server) {
+		if err := os.Remove(filepath.Join(dir, CacheFile)); err != nil {
+			log.Printf("offline copy not removed: %v", err)
+		}
+	}
+}
+
+// RemoveCacheOfOthers deletes the offline copy of server unless it was written for
+// account: after another user signed in, an outage must not show the predecessor's list.
+// Copies without account (older versions) are removed too — the next list rewrites them.
+func RemoveCacheOfOthers(dir, server, account string) {
+	if s, err := ReadCache(dir); err == nil && !strings.EqualFold(s.Account, account) {
+		RemoveCache(dir, server)
+	}
 }
 
 // WriteCache stores the offline copy in dir, readable only by this Windows user.

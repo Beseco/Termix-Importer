@@ -84,36 +84,67 @@ func (a *App) centralBackend(s store.Settings) (hoststore.Store, error) {
 }
 
 // centralPending: the Zentrale's certificate has not been confirmed yet. Then nothing is
-// loaded; the page shows the fingerprint to confirm.
-func (a *App) centralPending(s store.Settings) (HostsResult, bool) {
+// loaded; the page shows the fingerprint to confirm. down: the Zentrale did not answer.
+func (a *App) centralPending(s store.Settings) (res HostsResult, pending bool, down error) {
 	if s.CentralURL == "" || s.CentralPin != "" {
-		return HostsResult{}, false
+		return HostsResult{}, false, nil
 	}
 	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
 	defer cancel()
 	fp, err := hoststore.ProbeFingerprint(ctx, s.CentralURL)
 	if err != nil {
-		return HostsResult{}, false // Load reports the error (offline copy)
+		return HostsResult{}, false, err // Load reports the error (offline copy)
 	}
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
-		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true
+		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true, nil
 }
 
 // centralLogin: the Zentrale wants account and password (password or AD mode) and there is no
-// session yet. Then nothing is loaded; the page asks for the login.
-func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (HostsResult, bool) {
+// session yet. Then nothing is loaded; the page asks for the login. down: the Zentrale did not
+// answer as it should; Load then decides about the offline copy.
+func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (res HostsResult, needed bool, down error) {
 	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
 	defer cancel()
 	m, err := c.NeedsLogin(ctx)
 	if err != nil || m == "" {
-		return HostsResult{}, false // not reachable: Load shows the offline copy
+		return HostsResult{}, false, err
 	}
+	return loginResult(s, m), true, nil
+}
+
+// loginResult is the page that asks for account and password.
+func loginResult(s store.Settings, method string) HostsResult {
 	acc := windowsAccount()
 	if i := strings.LastIndexAny(acc, `\/`); i >= 0 {
 		acc = acc[i+1:]
 	}
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
-		Mode: "central-login", LoginMethod: m, Account: acc, Access: map[int]hostsource.HostAccess{}}, true
+		Mode: "central-login", LoginMethod: method, Account: acc, Access: map[int]hostsource.HostAccess{}}
+}
+
+// failedRemote stands in for a Zentrale whose first request already failed.
+type failedRemote struct{ err error }
+
+func (f failedRemote) List(context.Context) (hostsource.Snapshot, error) {
+	return hostsource.Snapshot{}, f.err
+}
+
+// centralRefused turns the errors after which no list may be shown into a page state:
+// the session ran out (sign in again) or the Zentrale refuses access.
+func (a *App) centralRefused(s store.Settings, err error) (HostsResult, bool) {
+	var login *hoststore.LoginNeededError
+	if errors.As(err, &login) {
+		return loginResult(s, login.Method), true
+	}
+	if !errors.Is(err, hostsource.ErrDenied) {
+		return HostsResult{}, false
+	}
+	// Forget the list in memory too: nothing of it may be connected or exported any more.
+	a.mu.Lock()
+	a.hosts, a.access, a.mode, a.syncSt, a.savedAt = map[int]termix.Host{}, nil, "central-denied", "", time.Time{}
+	a.mu.Unlock()
+	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
+		Mode: "central-denied", Notice: err.Error(), Access: map[int]hostsource.HostAccess{}}, true
 }
 
 // CentralLogin signs in at the Zentrale with account and password (own password or AD).
@@ -139,7 +170,11 @@ func (a *App) CentralLogin(account, password string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.bg(), 20*time.Second)
 	defer cancel()
-	return c.PasswordLogin(ctx, account, password)
+	if err := c.PasswordLogin(ctx, account, password); err != nil {
+		return err
+	}
+	hostsource.RemoveCacheOfOthers(a.store.Dir, strings.TrimRight(s.CentralURL, "/"), account)
+	return nil
 }
 
 // CentralLogout ends the session at the Zentrale on this PC (the next load asks again).

@@ -153,6 +153,9 @@ func TestCentralModeEndToEnd(t *testing.T) {
 	// 4. Zentrale down: last list from the offline copy, greyed out as before, no writing.
 	srv.Close()
 	r, err = a.LoadHosts()
+	if lg := a.login(hostB); lg.User != "T2-Nachname" || a.connectBlocked(byName["D"]) == "" {
+		t.Errorf("offline: Tier-Konto/Sperre: %+v", lg)
+	}
 	if err != nil || r.Mode != hostsource.ModeCache || len(r.Hosts) != 4 || r.Access[byName["D"]].Connect {
 		t.Fatalf("offline: %+v %v", r, err)
 	}
@@ -167,7 +170,7 @@ func TestCentralOtherWindowsUserSeesNothing(t *testing.T) {
 	if err := a.TrustCentral(srv.URL, fp); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := a.LoadHosts(); err == nil {
+	if r, err := a.LoadHosts(); err == nil && (r.Mode != "central-denied" || len(r.Hosts) != 0) {
 		t.Fatalf("unbekanntes Konto darf nichts laden: %+v", r)
 	}
 }

@@ -89,7 +89,7 @@ import OldFoldersDialog from '../components/OldFoldersDialog'
 import ShareDialog from '../components/ShareDialog'
 import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
 import {CENTRAL_CHANGED, CENTRAL_LOADED, CMe, call, useCentralAdmin} from '../lib/central'
-import {ConnectionStatus} from '../components/ConnectionStatus'
+import {CAUSE_TEXT, ConnectionStatus} from '../components/ConnectionStatus'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
 
 /** The tree shows folders of both notations ("A\B", "A / B") under one path. */
@@ -182,10 +182,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
-    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string; loginMethod?: string; account?: string; export?: hostsource.ExportInfo }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; cause?: string; fingerprint: string; loginMethod?: string; account?: string; export?: hostsource.ExportInfo }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
     // Termix-only functions need Termix; writing needs a live store (not the offline copy or a host file).
     const offline = source.mode !== 'termix'
-    const readOnly = source.mode === 'cache' || source.mode === 'file' || source.mode === 'export'
+    const readOnly = source.mode === 'cache' || source.mode === 'central-denied' || source.mode === 'file' || source.mode === 'export'
     // With the Zentrale: what it allows per host. Greyed out = visible but not connectable / not manageable.
     const [access, setAccess] = useState<Record<number, hostsource.HostAccess>>({})
     const blockedWhy = (h: Host | null | undefined) => {
@@ -261,25 +261,33 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hostMenu, setHostMenu] = useState<{ target: PositioningVirtualElement; ids: number[] } | null>(null)
     const [folderMenu, setFolderMenu] = useState<{ target: PositioningVirtualElement; path: string } | null>(null)
 
-    const load = useCallback(async () => {
-        setLoading(true)
-        setError('')
+    // Only the newest load may set the list (the background retry can overlap a click).
+    const loadSeq = useRef(0)
+    // quiet: the background retry of the offline copy leaves spinner and messages alone.
+    const load = useCallback(async (quiet?: unknown) => {
+        const seq = ++loadSeq.current
+        if (quiet !== true) {
+            setLoading(true)
+            setError('')
+        }
         try {
             const r = await App.LoadHosts()
+            if (seq !== loadSeq.current) return
             setHosts(r.hosts ?? [])
             setManagedFolders(r.managedFolders ?? [])
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
-            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account, export: r.export})
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, cause: r.cause, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account, export: r.export})
             setAccess(r.access ?? {})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
-            setError(errMsg(e))
+            if (seq === loadSeq.current) setError(errMsg(e))
         } finally {
-            setLoading(false)
+            if (seq === loadSeq.current) setLoading(false)
         }
     }, [])
+    const retry = useCallback(() => load(true), [load])
 
     useEffect(() => {
         load()
@@ -773,7 +781,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <Caption1 className={s.navFoot}>
                     {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{source.mode === 'local' ? ' · Einzelplatz' : server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
-                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onSettings={() => p.onOpenSettings?.()} onAccount={() => p.onOpenAccount?.()}/>
+                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onRetry={retry} onSettings={() => p.onOpenSettings?.()} onAccount={() => p.onOpenAccount?.()}/>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
 
@@ -849,8 +857,19 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     {source.mode === 'cache' && (
                         <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>
                             <MessageBarBody>
-                                <MessageBarTitle>Offline{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
+                                <MessageBarTitle>{source.cause === 'certificate' ? CAUSE_TEXT.certificate : 'Offline'}{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
                                 {source.notice} Kennwörter werden beim Verbinden abgefragt; Bearbeiten ist erst wieder mit Verbindung zum Server möglich.
+                            </MessageBarBody>
+                            <MessageBarActions>
+                                <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
+                            </MessageBarActions>
+                        </MessageBar>
+                    )}
+                    {source.mode === 'central-denied' && (
+                        <MessageBar intent="error" className={s.error} icon={<PlugDisconnected20Regular/>}>
+                            <MessageBarBody>
+                                <MessageBarTitle>Zugriff abgelehnt</MessageBarTitle>
+                                {source.notice}. Bitte an den Verwalter der Zentrale wenden.
                             </MessageBarBody>
                             <MessageBarActions>
                                 <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>

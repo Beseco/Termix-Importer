@@ -41,7 +41,28 @@ func (e *FingerprintError) Error() string {
 }
 
 // ErrFingerprintChanged: the Zentrale presents another certificate than the confirmed one.
-var ErrFingerprintChanged = errors.New("Das Zertifikat der Zentrale hat sich geändert – aus Sicherheitsgründen wird nicht verbunden. Falls das Absicht ist: in den Einstellungen den Fingerabdruck neu bestätigen")
+var ErrFingerprintChanged = hostsource.ErrCertificate
+
+// Short limits to find out whether the Zentrale is there at all. Requests that
+// follow keep their long limits (slow servers, large backups).
+const (
+	connectTimeout = 4 * time.Second // TCP, TLS
+	probeTimeout   = 4 * time.Second // auth/methods, a trivial request
+)
+
+// unreachableError: no usable answer (network) or a server fault.
+type unreachableError struct{ msg string }
+
+func (e *unreachableError) Error() string        { return e.msg }
+func (e *unreachableError) Is(target error) bool { return target == hostsource.ErrUnreachable }
+
+func unreachable(err error) error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
+		return &unreachableError{"Zentrale nicht erreichbar: keine Antwort"}
+	}
+	return &unreachableError{fmt.Sprintf("Zentrale nicht erreichbar: %v", err)}
+}
 
 // FormatFingerprint writes a hex fingerprint as AA:BB:CC.
 func FormatFingerprint(hexFP string) string {
@@ -85,10 +106,10 @@ func ProbeFingerprint(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: connectTimeout}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return "", fmt.Errorf("Zentrale nicht erreichbar: %v", err)
+		return "", unreachable(err)
 	}
 	defer conn.Close()
 	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
@@ -137,6 +158,7 @@ type Central struct {
 	mu         sync.Mutex
 	hc         *http.Client
 	mustChange bool
+	signedIn   string // account of the running session
 	token      string
 	expiry     time.Time
 	access     map[int]hostsource.HostAccess
@@ -168,6 +190,8 @@ func (c *Central) client() (*http.Client, error) {
 	c.hc = &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout: connectTimeout,
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS12,
 				// The certificate is checked against the confirmed fingerprint only.
@@ -196,6 +220,16 @@ type apiError struct {
 }
 
 func (e *apiError) Error() string { return e.Msg }
+
+func (e *apiError) Is(target error) bool {
+	switch target {
+	case hostsource.ErrDenied:
+		return e.Status == 401 || e.Status == 403
+	case hostsource.ErrUnreachable, hostsource.ErrServerFault:
+		return e.Status >= 500
+	}
+	return false
+}
 
 func (c *Central) raw(ctx context.Context, method, path, token string, in, out any) error {
 	hc, err := c.client()
@@ -233,7 +267,7 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		if errors.Is(err, ErrFingerprintChanged) {
 			return ErrFingerprintChanged
 		}
-		return fmt.Errorf("Zentrale nicht erreichbar: %v", err)
+		return unreachable(err)
 	}
 	defer resp.Body.Close()
 	if downloading && resp.StatusCode == 200 {
@@ -253,7 +287,10 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		}
 		return nil
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if readErr != nil && resp.StatusCode < 300 {
+		return unreachable(readErr)
+	}
 	if resp.StatusCode >= 300 || downloading {
 		var e struct{ Error, Code string }
 		_ = json.Unmarshal(data, &e)
@@ -280,6 +317,8 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 // the device key is not accepted there.
 type LoginNeededError struct{ Method string }
 
+func (e *LoginNeededError) Is(target error) bool { return target == hostsource.ErrLoginNeeded }
+
 func (e *LoginNeededError) Error() string {
 	if e.Method == "ldap" {
 		return "Bitte an der Zentrale mit dem Windows-Konto (AD) und Passwort anmelden"
@@ -290,6 +329,8 @@ func (e *LoginNeededError) Error() string {
 // methods asks how to sign in. Zentralen of the first test program know only the device key.
 func (c *Central) methods(ctx context.Context) ([]string, error) {
 	var m struct{ Methods []string }
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	err := c.raw(ctx, "GET", "auth/methods", "", nil, &m)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 404 {
@@ -299,14 +340,20 @@ func (c *Central) methods(ctx context.Context) ([]string, error) {
 }
 
 // NeedsLogin says which sign-in the user has to do by hand ("" = none, the device key does it
-// or a session is running). Errors mean the Zentrale is not reachable.
+// or a session is running). It asks the Zentrale with a short time limit, so errors show
+// within seconds that it is not reachable.
 func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	valid := c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
 	pending := c.mustChange
 	c.mu.Unlock()
-	if c.Pin == "" || valid {
+	if c.Pin == "" || valid && pending {
+		// A locked session: List refuses it without asking the server, never the offline copy.
 		return "", nil
+	}
+	if valid {
+		_, err := c.methods(ctx)
+		return "", err
 	}
 	// Auch bei abgelaufener Sitzung und ausgefallener Zentrale keine Offline-Kopie freigeben.
 	if pending {
@@ -348,6 +395,7 @@ func (c *Central) PasswordLogin(ctx context.Context, account, password string) e
 	}
 	c.mu.Lock()
 	c.mustChange = lr.MustChangePassword
+	c.signedIn = account
 	c.token, c.expiry = lr.Token, exp
 	c.mu.Unlock()
 	return nil
@@ -388,7 +436,7 @@ func (c *Central) login(ctx context.Context) error {
 	if err := c.raw(ctx, "POST", "auth/login", "", map[string]string{"challengeId": ch.ChallengeID, "signature": base64.StdEncoding.EncodeToString(sig)}, &lr); err != nil {
 		var ae *apiError
 		if errors.As(err, &ae) && ae.Status == 401 {
-			return errors.New("Anmeldung an der Zentrale abgelehnt")
+			return &apiError{401, "Anmeldung an der Zentrale abgelehnt"}
 		}
 		return err
 	}
@@ -397,6 +445,7 @@ func (c *Central) login(ctx context.Context) error {
 		exp = time.Now().Add(time.Hour)
 	}
 	c.mu.Lock()
+	c.signedIn = c.Account
 	c.token, c.expiry = lr.Token, exp
 	c.mu.Unlock()
 	return nil
@@ -532,6 +581,7 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 	}
 	c.mu.Lock()
 	c.access = snap.Access
+	snap.Account = c.signedIn
 	c.mu.Unlock()
 	return snap, nil
 }

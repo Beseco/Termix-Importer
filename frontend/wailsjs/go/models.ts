@@ -387,6 +387,7 @@ export namespace main {
 	    export?: hostsource.ExportInfo;
 	    savedAt: string;
 	    notice: string;
+	    cause: string;
 	    oldFolders: termix.FolderRename[];
 	
 	    static createFrom(source: any = {}) {
@@ -407,6 +408,7 @@ export namespace main {
 	        this.export = this.convertValues(source["export"], hostsource.ExportInfo);
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
+	        this.cause = source["cause"];
 	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
 	    }
 	

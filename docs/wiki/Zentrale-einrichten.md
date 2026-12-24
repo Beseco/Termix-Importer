@@ -78,6 +78,19 @@ Das Konto ohne Domäne eingeben, z. B. `Nachname`. Der Befehl legt die Gruppe �
 
 Die Zentrale speichert keine Passwörter der Server und keine Schlüssel. Die Anmeldung an den Servern läuft über Anmeldeprofile und die Anmeldung der Kollegen (siehe Seite „Anmeldeprofile“). Freitexte wie Notizen und Tags dürfen keine Geheimnisse enthalten.
 
+## Wenn die Zentrale ausfällt
+
+Raxoon zeigt nach wenigen Sekunden die zuletzt gesehene Serverliste („Offline-Kopie vom …“) und versucht es jede Minute neu. Verbinden geht weiter (Kennwörter werden abgefragt), Ändern erst wieder mit Verbindung.
+
+| Unten links steht | Bedeutung |
+| --- | --- |
+| Zentrale nicht erreichbar | Server, Netz oder VPN prüfen |
+| Zentrale meldet eine Störung | Der Server antwortet mit einem Fehler: Protokoll der Zentrale ansehen |
+| Zertifikat der Zentrale geändert | Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde |
+| Zentrale · Zugriff abgelehnt | Konto oder Freigabe prüfen. Es wird keine alte Liste gezeigt |
+
+Meldet sich auf demselben PC ein anderes Konto an, wird die gemerkte Liste des vorherigen Kontos gelöscht.
+
 ## Typische Fehler
 
 - **Compose bricht beim Start mit „Betreiber-Token setzen“ ab**: `RAXOON_ADMIN_TOKEN` ist nicht gesetzt oder kürzer als 16 Zeichen.

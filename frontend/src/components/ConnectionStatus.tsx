@@ -15,7 +15,7 @@ const useStyles = makeStyles({
     line: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
 })
 
-export type ConnSource = { mode: string; savedAt: string; account?: string; export?: { createdAt?: string; expired?: boolean } }
+export type ConnSource = { mode: string; savedAt: string; cause?: string; account?: string; export?: { createdAt?: string; expired?: boolean } }
 
 type Tone = 'green' | 'yellow' | 'blue' | 'grey' | 'red'
 const COLOR: Record<Tone, string> = {
@@ -29,6 +29,14 @@ const COLOR: Record<Tone, string> = {
 const fmtTime = (d: string) => {
     const t = new Date(d)
     return isNaN(t.getTime()) ? '' : t.toLocaleString('de-DE', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})
+}
+
+/** Why the offline copy of the Zentrale is shown (empty for Termix). */
+export const CAUSE_TEXT: Record<string, string> = {
+    unreachable: 'Zentrale nicht erreichbar',
+    server: 'Zentrale meldet eine Störung',
+    certificate: 'Zertifikat der Zentrale geändert',
+    error: 'Zentrale meldet einen Fehler',
 }
 
 /** Pure: what the status line says for a mode (tested). */
@@ -47,7 +55,9 @@ export function describeConnection(src: ConnSource, server: string, me: CMe | nu
         case 'central-trust':
             return {tone: 'red', title: 'Zentrale · noch nicht bestätigt', detail: host}
         case 'cache':
-            return {tone: 'yellow', title: `Offline-Kopie${stand ? ` vom ${stand}` : ''}`, detail: 'Server nicht erreichbar'}
+            return {tone: 'yellow', title: `Offline-Kopie${stand ? ` vom ${stand}` : ''}`, detail: CAUSE_TEXT[src.cause ?? ''] ?? 'Server nicht erreichbar'}
+        case 'central-denied':
+            return {tone: 'red', title: 'Zentrale · Zugriff abgelehnt', detail: host}
         case 'local':
             return {tone: 'grey', title: 'Einzelplatz', detail: 'nur dieser PC'}
         case 'export':
@@ -62,7 +72,7 @@ export function describeConnection(src: ConnSource, server: string, me: CMe | nu
 /** Always-visible connection status with a small menu (sign out, other account, reconnect, storage location). */
 export function ConnectionStatus(p: {
     source: ConnSource; server: string; loading: boolean
-    onReload: () => void; onSettings: () => void; onAccount?: () => void
+    onReload: () => void; onRetry: () => void; onSettings: () => void; onAccount?: () => void
 }) {
     const s = useStyles()
     const [me, setMe] = useState<CMe | null>(null)
@@ -88,13 +98,13 @@ export function ConnectionStatus(p: {
     // The offline copy tries again by itself once a minute; the display changes when the Zentrale is back.
     useEffect(() => {
         if (mode !== 'cache') return
-        const t = setInterval(() => p.onReload(), 60_000)
+        const t = setInterval(() => p.onRetry(), 60_000)
         return () => clearInterval(t)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode])
 
     const d = describeConnection(p.source, p.server, me)
-    const central = mode === 'central' || mode === 'central-login' || mode === 'central-password' || mode === 'cache' && !!p.server
+    const central = mode === 'central' || mode === 'central-login' || mode === 'central-password' || mode === 'central-denied' || mode === 'cache' && !!p.server
     const signOut = async () => {
         await App.CentralLogout()
         p.onReload()

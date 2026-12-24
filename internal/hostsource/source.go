@@ -11,6 +11,40 @@ import (
 
 var ErrPasswordChange = errors.New("Bitte zuerst ein eigenes Passwort festlegen")
 
+// Errors of the Zentrale that decide whether the offline copy may be shown.
+var (
+	// ErrUnreachable: no connection, no answer in time, or the server is broken (5xx).
+	ErrUnreachable = errors.New("Zentrale nicht erreichbar")
+	// ErrCertificate: the Zentrale presents another certificate than the confirmed one.
+	ErrCertificate = errors.New("Das Zertifikat der Zentrale hat sich geändert – aus Sicherheitsgründen wird nicht verbunden. Falls das Absicht ist: in den Einstellungen den Fingerabdruck neu bestätigen")
+	// ErrDenied: the Zentrale refuses access (401/403). No offline copy then.
+	ErrDenied = errors.New("Die Zentrale lehnt den Zugriff ab")
+	// ErrLoginNeeded: the Zentrale is there and asks for account and password.
+	ErrLoginNeeded = errors.New("Anmeldung an der Zentrale erforderlich")
+	// ErrServerFault: the Zentrale answered with a server error (also an ErrUnreachable).
+	ErrServerFault = errors.New("Die Zentrale ist gestört")
+)
+
+// Why the offline copy of the Zentrale is shown (Result.Cause).
+const (
+	CauseUnreachable = "unreachable"
+	CauseServer      = "server"
+	CauseCertificate = "certificate"
+	CauseError       = "error"
+)
+
+func cause(err error) string {
+	switch {
+	case errors.Is(err, ErrCertificate):
+		return CauseCertificate
+	case errors.Is(err, ErrServerFault):
+		return CauseServer
+	case errors.Is(err, ErrUnreachable):
+		return CauseUnreachable
+	}
+	return CauseError
+}
+
 // Where the current host list came from.
 const (
 	ModePassword = "central-password"
@@ -34,6 +68,7 @@ type Result struct {
 	Snapshot
 	Mode   string
 	Notice string      // why the offline copy is shown
+	Cause  string      // Zentrale only: kind of that reason (Cause…)
 	Export *ExportInfo // signed export file: what was checked
 }
 
@@ -95,6 +130,16 @@ func Load(c Config) (Result, error) {
 		// Eine gesperrte Sitzung darf auch keine Offline-Kopie anzeigen.
 		return Result{Mode: ModePassword, Snapshot: Snapshot{Server: c.CacheServer, Access: map[int]HostAccess{}}}, nil
 	}
+	if c.Source == ModeCentral {
+		if errors.Is(err, ErrLoginNeeded) {
+			return Result{}, err // reachable: sign in, no offline copy
+		}
+		if errors.Is(err, ErrDenied) {
+			// Access was refused: the copy must not show up at the next outage either.
+			RemoveCache(c.CacheDir, c.CacheServer)
+			return Result{}, err
+		}
+	}
 	cached, cerr := ReadCache(c.CacheDir)
 	if cerr == nil && c.CacheServer != "" && cached.Server != c.CacheServer {
 		cerr = ErrNoCache // the copy belongs to another server
@@ -105,7 +150,11 @@ func Load(c Config) (Result, error) {
 		}
 		return Result{}, fmt.Errorf("%v — %v", err, cerr)
 	}
-	return Result{Snapshot: cached, Mode: ModeCache, Notice: err.Error()}, nil
+	r := Result{Snapshot: cached, Mode: ModeCache, Notice: err.Error()}
+	if c.Source == ModeCentral {
+		r.Cause = cause(err)
+	}
+	return r, nil
 }
 
 func fromTermix(c Config) (Snapshot, error) {

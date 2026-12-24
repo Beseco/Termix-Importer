@@ -211,7 +211,7 @@ type HostsResult struct {
 	Hosts          []termix.Host `json:"hosts"`
 	Folders        []string      `json:"folders"`
 	Server         string        `json:"server"`
-	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | central-password | cache | file
+	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | central-password | central-denied | cache | file
 	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
 	LoginMethod string `json:"loginMethod"`
 	Account     string `json:"account"`
@@ -222,7 +222,9 @@ type HostsResult struct {
 	// Export: what was checked on a signed export file (Mode export).
 	Export  *hostsource.ExportInfo `json:"export"`
 	SavedAt string                 `json:"savedAt"` // RFC3339: when the offline copy / file was written
-	Notice  string                 `json:"notice"`  // why the offline copy is shown
+	Notice  string                 `json:"notice"`  // why the offline copy is shown / access was refused
+	// Cause of the offline copy of the Zentrale: unreachable | server | certificate | error.
+	Cause string `json:"cause"`
 	// Folders in the old "\" notation the user was not asked about yet.
 	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
@@ -244,7 +246,8 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		cfg.ExportKeys, cfg.ExportKeySource = keys, src
 	}
 	if s.HostSource == hostsource.ModeCentral {
-		if pending, ok := a.centralPending(s); ok {
+		pending, ok, down := a.centralPending(s)
+		if ok {
 			return pending, nil
 		}
 		cfg.CacheServer = strings.TrimRight(s.CentralURL, "/")
@@ -253,16 +256,29 @@ func (a *App) LoadHosts() (HostsResult, error) {
 			if err != nil {
 				return HostsResult{}, err
 			}
-			if login, ok := a.centralLogin(s, c); ok {
-				return login, nil
+			// If the first request already shows that the Zentrale is not there, do not try again.
+			if down == nil {
+				var login HostsResult
+				login, ok, down = a.centralLogin(s, c)
+				if ok {
+					return login, nil
+				}
 			}
 			cfg.Remote = c
+			if down != nil {
+				cfg.Remote = failedRemote{down}
+			}
 		}
 	} else if s.HostSource != hostsource.ModeLocal && s.TermixURL != "" && s.APIKey != "" {
 		cfg.Remote = hoststore.NewTermix(clientFor(s))
 	}
 	r, err := hostsource.Load(cfg)
 	if err != nil {
+		if s.HostSource == hostsource.ModeCentral {
+			if res, ok := a.centralRefused(s, err); ok {
+				return res, nil
+			}
+		}
 		return HostsResult{}, err
 	}
 	if r.Mode == hostsource.ModeCentral {
@@ -291,7 +307,7 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
+	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Cause: r.Cause, Access: r.Access}
 	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
