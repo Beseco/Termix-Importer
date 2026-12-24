@@ -56,15 +56,18 @@ func TestDetectPowerShell7FromProgramFiles(t *testing.T) {
 		"ProgramFiles": `C:\Program Files\`,
 	}, []string{`C:\Program Files\PowerShell\7\pwsh.exe`}, nil)
 	sh := Detect(env)
-	if len(sh) != 3 || sh[1].ID != PowerShell7 || sh[1].Path != `C:\Program Files\PowerShell\7\pwsh.exe` {
+	// PowerShell 5 und cmd nicht gefunden: nicht mit bloßem Namen anbieten
+	if len(sh) != 1 || sh[0].ID != PowerShell7 || sh[0].Path != `C:\Program Files\PowerShell\7\pwsh.exe` {
 		t.Fatalf("got %s", ids(sh))
 	}
-	// nothing found: still PowerShell and cmd, by name
-	if sh[0].Path != "powershell.exe" || sh[2].Path != "cmd.exe" {
-		t.Fatalf("fallbacks: %s", ids(sh))
-	}
-	if sh[1].Name != "PowerShell 7" || sh[2].Name != "Eingabeaufforderung" {
+	if sh[0].Name != "PowerShell 7" {
 		t.Fatalf("names: %+v", sh)
+	}
+}
+
+func TestDetectNothingFoundOffersNothing(t *testing.T) {
+	if sh := Detect(fakeEnv(map[string]string{}, nil, nil)); len(sh) != 0 {
+		t.Fatalf("bare names must not be offered: %s", ids(sh))
 	}
 }
 
@@ -73,7 +76,7 @@ func TestDetectPowerShell7OnPathWins(t *testing.T) {
 		[]string{`C:\Program Files\PowerShell\7\pwsh.exe`},
 		map[string]string{"pwsh.exe": `C:\Tools\pwsh\pwsh.exe`, "powershell.exe": `C:\X\powershell.exe`})
 	got := ids(Detect(env))
-	want := `powershell=C:\X\powershell.exe | pwsh=C:\Tools\pwsh\pwsh.exe | cmd=cmd.exe`
+	want := `powershell=C:\X\powershell.exe | pwsh=C:\Tools\pwsh\pwsh.exe`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

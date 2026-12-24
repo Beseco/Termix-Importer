@@ -97,10 +97,12 @@ func Detect(e Env) []Shell {
 	sys32 := winJoin(root, "System32")
 
 	ps := e.first([]string{winJoin(sys32, `WindowsPowerShell\v1.0\powershell.exe`)}, "powershell.exe")
-	if ps == "" {
-		ps = "powershell.exe"
+	// Ohne gefundenen vollständigen Pfad wird die Konsole nicht angeboten: ein bloßer
+	// Programmname würde von CreateProcess zuerst im Ordner der EXE gesucht.
+	var out []Shell
+	if ps != "" {
+		out = append(out, Shell{ID: PowerShell, Name: "PowerShell", Path: ps, Args: []string{"-NoLogo"}})
 	}
-	out := []Shell{{ID: PowerShell, Name: "PowerShell", Path: ps, Args: []string{"-NoLogo"}}}
 
 	var pwshDirs []string
 	for _, v := range []string{"ProgramFiles", "ProgramW6432"} {
@@ -123,10 +125,9 @@ func Detect(e Env) []Shell {
 	}
 
 	cmd := e.first([]string{e.Getenv("ComSpec"), winJoin(sys32, "cmd.exe")}, "cmd.exe")
-	if cmd == "" {
-		cmd = "cmd.exe"
+	if cmd != "" {
+		out = append(out, Shell{ID: Cmd, Name: "Eingabeaufforderung", Path: cmd})
 	}
-	out = append(out, Shell{ID: Cmd, Name: "Eingabeaufforderung", Path: cmd})
 	return out
 }
 
