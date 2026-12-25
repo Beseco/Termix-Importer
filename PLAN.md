@@ -115,7 +115,7 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [wartet] Wiki-Seiten aus `docs/wiki` auf git.lrafs.net übernehmen (Übernahme durch den User, wie bei Todo #1618)
 
 ## Meilenstein 3.2: Sicherer Start und robuster Alltag
-Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau gesetzt (aktueller Teststand 3.2.2, mit allen Punkten unten).
+Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau gesetzt (aktueller Teststand 3.2.3, mit allen Punkten unten).
 
 - [x] [erledigt] Neue Benutzer müssen ihr Startpasswort sofort ändern
   - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
@@ -135,4 +135,4 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau ge
 - [x] [erledigt] Wunsch des Users aus dem Test: Bei der Zentrale angemeldet bleiben. Mit eingeschalteter App-Sperre gibt es bei der Anmeldung das Häkchen „Angemeldet bleiben“; nach einem Neustart genügt dann die Windows-PIN. Das Passwort wird nie gespeichert, Admins legen die Höchstdauer fest (Standard 7 Tage) und können Anmeldungen jederzeit beenden. (Todo #2509)
 - [x] [erledigt] Fehler aus dem Test behoben: „Verbinden“, „Neuer Host“ und „Neuer Ordner“ bleiben auch im kleinen Fenster oben sichtbar; Filter, Reiter und Tags brechen um, statt abgeschnitten zu werden (Todo #2511)
 - [x] [erledigt] Testprogramm 3.2.2 mit passender Zentrale und gekürzter Anleitung steht bei den Downloads (Todo #2510)
-- [x] [erledigt] Fehler aus dem Test behoben: Mit Zentrale bleibt das am Server gewählte Anmeldeprofil jetzt gespeichert, und beim Verbinden gilt der Benutzer aus Profil oder Server; das eigene Konto wird nur eingesetzt, wenn dort nichts steht. Noch nicht im Testprogramm enthalten (Todo #2512)
+- [x] [erledigt] Fehler aus dem Test behoben: Mit Zentrale bleibt das am Server gewählte Anmeldeprofil jetzt gespeichert, und beim Verbinden gilt der Benutzer aus Profil oder Server; das eigene Konto wird nur eingesetzt, wenn dort nichts steht. Testprogramm 3.2.3 mit passender Zentrale steht bei den Downloads (Todo #2512)

@@ -1,4 +1,4 @@
-# Raxoon 3.2 – Testanleitung (Stand 3.2.2)
+# Raxoon 3.2 – Testanleitung (Stand 3.2.3)
 
 Ein vollständiger Durchlauf. Du brauchst den Server mit der Zentrale und einen Windows-PC. Haken dran, wenn es so aussieht wie beschrieben. Sonst kurz notieren, was stattdessen passiert ist.
 
@@ -12,7 +12,7 @@ Ein vollständiger Durchlauf. Du brauchst den Server mit der Zentrale und einen 
 Nur bei einer ganz neuen Zentrale: in `.env` zusätzlich `RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen>`, danach `docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>`.
 
 - [ ] Server und Benutzer sind noch da, oben links steht das Raxoon-Symbol.
-- [ ] `https://<Server>:18443/` im Browser zeigt „Raxoon-Zentrale läuft“ mit Version 3.2.2 (die Zertifikatswarnung ist erwartet).
+- [ ] `https://<Server>:18443/` im Browser zeigt „Raxoon-Zentrale läuft“ mit Version 3.2.3 (die Zertifikatswarnung ist erwartet).
 
 ## 1. Als Admin der Zentrale
 
@@ -21,6 +21,9 @@ Nur bei einer ganz neuen Zentrale: in `.env` zusätzlich `RAXOON_ADMIN_TOKEN=<mi
 - [ ] „Zentrale verwalten → Gruppen“: „Alle Kollegen“ enthält alle Benutzer und lässt sich nicht ändern oder löschen.
 - [ ] Testkonto mit Startpasswort anlegen. Einer Gruppe einen Ordner mit „Verbinden“ **und „Verwalten“** freigeben, einen zweiten Ordner nur mit „Verbinden“, das Testkonto in die Gruppe setzen.
 - [ ] Meldungen erscheinen unten rechts, verdecken keine Knöpfe und lassen sich wegklicken.
+- [ ] Am Server unter „Art der Anmeldung“ ein Anmeldeprofil wählen, speichern, Raxoon neu starten und den Server wieder öffnen: Das Profil steht noch da.
+- [ ] Diesen Server verbinden: Mit gespeichertem Passwort im Profil kommt keine Abfrage (beim ersten Mal nur die Frage, ob das Passwort an diese Adresse darf).
+- [ ] Bei einem Server ohne Profil oben bei „Benutzer“ einen Namen eintragen: Die Passwortabfrage schlägt diesen Namen vor, nicht dein Konto. Zurück auf „Keine“ entfernt ein Profil wirklich.
 
 ## 2. Als Testkonto
 
