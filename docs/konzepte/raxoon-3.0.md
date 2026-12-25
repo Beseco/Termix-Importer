@@ -116,6 +116,34 @@ Hosts, die man weder verbinden noch verwalten darf, werden gar nicht angezeigt. 
   - Beim ersten Start legt 3.0 die Verknüpfung „Raxoon“ an und benennt sich in `Raxoon.exe` um.
   - Ein Umbenennen der Repos entscheidet der User später, in Schritt 7. GitHub und Gitea leiten umbenannte Repos weiter, das wird vorher getestet.
 
+## 7. Team-Zugänge (3.3, Todo #2541)
+
+Umsetzung des Punkts „Passwörter“ aus Abschnitt 2. Teil 1 ist die Zentrale, Teil 2 (#2542) die Bedienung in Raxoon.
+
+**Regeln**
+- Verschlüsselt werden Passwort bzw. Schlüssel und Passphrase, jeweils mit eigener Nonce. Zugangsnummer und Feldname sind als Zusatzdaten gebunden. Name, Benutzername und Fingerabdruck stehen lesbar in der Datenbank.
+- Anlegen, ändern, löschen, Gruppen zuordnen: nur Admins der Zentrale. Keine Liste enthält ein Geheimnis.
+- Abruf nur für einen Server: „Verbinden“ samt Tier-Regel **und** berechtigte Gruppe **und** Zuordnung am Server. Auch Admins brauchen dafür die berechtigte Gruppe. Lässt sich der Abruf nicht protokollieren, gibt es kein Geheimnis.
+- Zuordnen: „Verwalten“ auf dem Server **und** berechtigte Gruppe. Admins der Zentrale dürfen immer zuordnen, denn sie könnten sich die Gruppe ohnehin geben. Lösen darf jeder, der den Server verwaltet.
+- Ändert ein Verwalter ohne Berechtigung für den Zugang das Ziel (Adresse, Ports, Verbindungsarten, Sprung-Hosts, „Zertifikat ignorieren“), wird die Zuordnung gelöst. Das gilt auch für Server, die über einen so geänderten Sprung-Host erreicht werden.
+- Der Hauptschlüssel wird an den gespeicherten Zugängen geprüft. Sind keine gespeichert, gilt jeder gültige Schlüssel.
+
+**Schnittstelle** (unter `/api/v1/`, eine Zentrale vor 3.3 antwortet auf `credentials` mit 404)
+
+| Aufruf | Wer | Inhalt |
+|---|---|---|
+| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint"}]}`. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur Zugänge ihrer Gruppen |
+| `POST credentials`, `PUT credentials/{id}` | Admins | `{"name","kind":"password"\|"key","username","secret","passphrase","groups":[…]}`. Beim Ändern: `secret` leer = bleibt, `groups` weggelassen = bleibt |
+| `DELETE credentials/{id}` | Admins | löst auch alle Zuordnungen; geht auch ohne passenden Hauptschlüssel |
+| `PUT hosts/{id}/credential` | Verwalter des Servers | `{"credentialId":3}`, `0` löst. Antwort: der Server |
+| `POST hosts/{id}/credential/secret` | berechtigte Gruppe mit „Verbinden“ | `{"credentialId","name","kind","username","secret","passphrase","host":{…}}` |
+
+- `GET hosts` nennt je Server `credential: {"id","name","kind","usable","reason"}`, wenn einer zugeordnet ist. `PUT hosts/{id}` meldet `credentialReleased: true`, wenn die Zuordnung dabei gelöst wurde.
+- `state`: `an`, `aus` (kein Hauptschlüssel), `schluesseldatei` (nicht lesbar) oder `falscher-schluessel`. Sonst abgelehnte Aufrufe liefern dann 503 mit `code: "team-credentials-<state>"` und einem anzeigbaren Text.
+- Protokoll: `zugang-anlegen`, `zugang-ändern`, `zugang-löschen`, `zugang-zuordnen`, `zugang-lösen`, `zugang-abruf`.
+
+**Pflichten für Teil 2:** Das Geheimnis erst beim Verbinden holen, nur im Speicher halten, nie speichern, protokollieren oder an die Oberfläche geben. Verbinden nur zu dem Server aus `host` der Antwort, nicht zur Adresse aus einer älteren Liste. Bei Verbindungen über einen Sprung-Host dessen Zugang getrennt abrufen.
+
 ## Reihenfolge der folgenden Todos
 
 1. #2219 Zwischenschicht `internal/hoststore`, Termix als erste Umsetzung, `hostsource` darauf umstellen (keine sichtbare Änderung)

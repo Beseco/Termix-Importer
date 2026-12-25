@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -115,6 +116,13 @@ func settings() (zentrale.Config, error) {
 	if cfg.AdminToken != "" && len(cfg.AdminToken) < 16 {
 		return cfg, errors.New("Das Betreiber-Token muss mindestens 16 Zeichen lang sein")
 	}
+	// Ein Problem mit dem Hauptschlüssel schaltet nur die Team-Zugänge ab, die übrige Zentrale läuft weiter.
+	if f := os.Getenv("RAXOON_MASTER_KEY_FILE"); f != "" {
+		var err error
+		if cfg.MasterKey, err = zentrale.ReadMasterKey(f); err != nil {
+			cfg.MasterKeyProblem = err.Error()
+		}
+	}
 	switch cfg.Auth = strings.ToLower(strings.TrimSpace(os.Getenv("RAXOON_AUTH"))); cfg.Auth {
 	case zentrale.AuthDevice:
 		// Die Geräteanmeldung (Kontoname nur behauptet) gilt nur, wenn sie ausdrücklich gewählt wird.
@@ -160,6 +168,16 @@ func main() {
 	log.Printf("Anmeldeweg: %s", cfg.Auth)
 	if cfg.Auth == zentrale.AuthLDAP {
 		log.Printf("LDAP: %s, Basis %s, verschachtelte Gruppen: %s", cfg.LDAP.URL, cfg.LDAP.BaseDN, cfg.LDAP.Nested)
+	}
+	switch st, err := zentrale.LoadCredentialStatus(context.Background(), db, cfg); {
+	case err != nil:
+		log.Printf("WARNUNG: Team-Zugänge nicht prüfbar: %v", err)
+	case st.State == zentrale.CredentialsOn:
+		log.Print("Team-Zugänge: eingeschaltet")
+	case st.State == zentrale.CredentialsOff:
+		log.Print("Team-Zugänge: aus (kein Hauptschlüssel, RAXOON_MASTER_KEY_FILE)")
+	default:
+		log.Printf("WARNUNG: %s %s", st.Message, cfg.MasterKeyProblem)
 	}
 	if cfg.TrustTest {
 		log.Print("WARNUNG: RAXOON_TRUST=test – TESTMODUS: neue Geräteschlüssel werden ohne Freigabe angenommen. Nur für Tests!")

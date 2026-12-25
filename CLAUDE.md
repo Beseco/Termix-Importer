@@ -60,6 +60,13 @@ Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo über
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`
 Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den echten Lauf auf Windows (Start, WebView2).
 
+### Team-Zugänge (Zentrale)
+- `internal/zentrale/teamkeys.go` (Verschlüsselung) und `teamzugaenge.go` (Regeln); Schnittstelle: Konzept, Abschnitt 7. Das Geheimnis verlässt die Zentrale nur über `revealCredential`, nie in Listen, Meldungen oder Protokollen.
+- Neue Wege, die Server ändern, müssen in derselben Transaktion vorher `guardCredentials` aufrufen; neue Verbindungsfelder gehören in `sameTarget`. Sonst lässt sich ein Team-Passwort an eine fremde Adresse umleiten.
+- Die Datenbank hat nur eine Verbindung: In einer Transaktion nie `s.db` oder `s.audit` benutzen (hängt), sondern `auditTo` und Funktionen mit `querier`.
+- `testdata/zentrale-3.2.sqlite` stammt aus einer echten Zentrale 3.2; nicht neu erzeugen.
+- Tests von `internal/zentrale` mit `--tmpfs /tmp:exec,mode=1777` starten: 15 statt 100 Sekunden (in vier Teilen gleichzeitig).
+
 ### Sync-Ziel
 - Der Sync am PC (Oberfläche und `sync`-Befehl) schreibt bei `HostSource == central` über `hoststore.SyncTarget` in die Zentrale, sonst nach Termix (`service.go`, `syncTarget`). Host-IDs gelten nur am jeweiligen Speicherort: Der Sync-Stand liegt je Ziel unter `store.StateKey`, und ein Plan wird nur am Ziel seiner Vorschau ausgeführt.
 - Der `sync`-Befehl nutzt die gemerkte Anmeldung an der Zentrale bewusst nicht (sie ist erst nach dem Entsperren erlaubt).

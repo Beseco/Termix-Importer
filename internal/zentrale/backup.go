@@ -21,13 +21,15 @@ import (
 //
 // Die Sicherung ist eine einzelne SQLite-Datei, im laufenden Betrieb konsistent erstellt (VACUUM INTO).
 // Sie enthält alles aus der Datenbank: Server, Ordner, Benutzer, Gruppen, Freigaben, Geräte (nur öffentliche
-// Geräteschlüssel), Passwort-Hashes (argon2id, keine Klartextpasswörter) und das Protokoll. Nicht enthalten
-// sind Dateien im Datenvolumen (Zertifikat server.pem, Schlüssel der Exportdatei export-key.pem) und
+// Geräteschlüssel), Passwort-Hashes (argon2id, keine Klartextpasswörter), Team-Zugänge (verschlüsselt) und das
+// Protokoll. Nicht enthalten sind der Hauptschlüssel der Team-Zugänge (RAXOON_MASTER_KEY_FILE), Dateien im
+// Datenvolumen (Zertifikat server.pem, Schlüssel der Exportdatei export-key.pem) und
 // die Umgebungsvariablen (Betreiber-Token, Anmeldeweg).
 
 // schemaVersion steht als PRAGMA user_version in der Datenbank. Eine Sicherung mit höherer Version stammt von
 // einer neueren Zentrale und wird nicht eingespielt. Version 0 sind Stände vor Einführung der Zahl.
-const schemaVersion = 1
+// Version 2: Team-Zugänge.
+const schemaVersion = 2
 
 const (
 	restoreMaxBody = 1 << 30 // 1 GB; Größe der hochgeladenen Sicherungsdatei
@@ -256,7 +258,7 @@ func (s *server) restoreUpload(w http.ResponseWriter, r *http.Request, p *princi
 		failMsg(w, 500, "Die Vorsicherung konnte nicht angelegt werden. Es wurde nichts verändert.")
 		return
 	}
-	pre := filepath.Join(dir, "vor-wiederherstellung-"+time.Now().Format("2006-01-02-150405")+".sqlite")
+	pre := filepath.Join(dir, "vor-wiederherstellung-"+time.Now().Format("2006-01-02-150405.000")+".sqlite")
 	if err := s.vacuumInto(ctx, pre); err != nil {
 		s.logf("Vorsicherung fehlgeschlagen: %v", err)
 		os.Remove(pre)
@@ -274,8 +276,13 @@ func (s *server) restoreUpload(w http.ResponseWriter, r *http.Request, p *princi
 		return
 	}
 	s.audit(ctx, p.name, "wiederherstellung", "aus hochgeladener Sicherung; Vorsicherung: "+backupSubdir+"/"+filepath.Base(pre))
+	hint := ""
+	if st, err := LoadCredentialStatus(ctx, s.db, s.cfg); err == nil && st.stored > 0 && !st.on() {
+		s.logf("WARNUNG: Team-Zugänge nach der Wiederherstellung nicht nutzbar: %s", st.Message)
+		hint = " Achtung: " + st.Message
+	}
 	writeJSON(w, 200, map[string]any{"ok": true, "vorsicherung": backupSubdir + "/" + filepath.Base(pre),
-		"hinweis": "Die Sicherung ist eingespielt. Ein Neustart der Zentrale ist nicht nötig. Anmeldungen bleiben nur bestehen, wenn es das Konto in der Sicherung gibt; „Angemeldet bleiben“ gilt erst nach der nächsten Anmeldung wieder."})
+		"hinweis": "Die Sicherung ist eingespielt. Ein Neustart der Zentrale ist nicht nötig. Anmeldungen bleiben nur bestehen, wenn es das Konto in der Sicherung gibt; „Angemeldet bleiben“ gilt erst nach der nächsten Anmeldung wieder." + hint})
 }
 
 // replaceDB überschreibt die laufende Datenbank atomar mit dem Inhalt der Datei (SQLite-Backup-Schnittstelle auf

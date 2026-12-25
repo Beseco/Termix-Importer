@@ -18,6 +18,8 @@ services:
       RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
       # RAXOON_TRUST: test   # nur Test: neue Geräteschlüssel ohne Freigabe annehmen
       # RAXOON_CONFIG_FILE: /config/tiers.json
+      # Team-Zugänge einschalten (Hauptschlüssel aus „openssl rand -hex 32“, als Docker-Secret, siehe unten):
+      # RAXOON_MASTER_KEY_FILE: /run/secrets/raxoon_master_key
     #   RAXOON_TLS_CERT_FILE: /tls/server.crt
     #   RAXOON_TLS_KEY_FILE: /tls/server.key
 # Für den Betrieb (Token als Docker-Secret): unter dem Dienst „secrets: [raxoon_admin_token]“ eintragen,
@@ -25,5 +27,7 @@ services:
 # secrets:
 #   raxoon_admin_token:
 #     file: ./admin-token.txt
+#   raxoon_master_key:
+#     file: ./hauptschluessel.txt   # für Benutzer 65532 lesbar
 volumes:
   daten:

@@ -20,7 +20,7 @@ func eigenePasswoerter(t *testing.T, db *sql.DB) {
 func gesperrt(e *env, token string) {
 	e.t.Helper()
 	for _, r := range [][2]string{
-		{"GET", "hosts"}, {"POST", "hosts"}, {"GET", "hosts/1"}, {"GET", "folders"}, {"GET", "users"},
+		{"GET", "hosts"}, {"POST", "hosts"}, {"GET", "credentials"}, {"POST", "credentials"}, {"PUT", "hosts/1/credential"}, {"POST", "hosts/1/credential/secret"}, {"GET", "hosts/1"}, {"GET", "folders"}, {"GET", "users"},
 		{"PUT", "users/1/password"}, {"GET", "groups"}, {"GET", "grants"}, {"GET", "devices"}, {"GET", "audit"},
 		{"GET", "export"}, {"GET", "export/key"}, {"GET", "admin/backup"}, {"POST", "admin/restore"},
 		{"GET", "admin/targets"}, {"POST", "admin/import/plan"},

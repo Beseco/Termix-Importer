@@ -39,6 +39,11 @@ type Config struct {
 	// ExportKey unterschreibt Exportdateien (Ed25519). Liegt nur im Datenvolumen, nie in der Datenbank.
 	ExportKey ed25519.PrivateKey `json:"-"`
 
+	// MasterKey verschlüsselt die Team-Zugänge (32 Byte, ReadMasterKey). Leer: Team-Zugänge sind aus.
+	MasterKey []byte `json:"-"`
+	// MasterKeyProblem: Es ist ein Hauptschlüssel eingerichtet, aber nicht lesbar. Alles andere läuft weiter.
+	MasterKeyProblem string `json:"-"`
+
 	// Auth ist der Anmeldeweg: AuthDevice (Stufe 1), AuthPassword (eigenes Passwort) oder AuthLDAP (AD).
 	Auth string     `json:"-"`
 	LDAP LDAPConfig `json:"-"`

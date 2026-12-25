@@ -24,6 +24,9 @@ services:
       # Eigenes Zertifikat (leer = die Zentrale erzeugt selbst eines):
       RAXOON_TLS_CERT_FILE: ${RAXOON_TLS_CERT_FILE:-}       # z. B. /config/server.crt
       RAXOON_TLS_KEY_FILE: ${RAXOON_TLS_KEY_FILE:-}         # z. B. /config/server.key
+      # Team-Zugänge (gemeinsame Passwörter und Schlüssel): Datei mit dem Hauptschlüssel, z. B. /config/hauptschluessel.txt.
+      # Leer = Team-Zugänge sind aus. Einrichten und sicher aufbewahren: README.md.
+      RAXOON_MASTER_KEY_FILE: ${RAXOON_MASTER_KEY_FILE:-}
       # Anmeldeweg: passwort (eigenes Passwort je Benutzer), ldap (Active Directory) oder geraet (Geräteschlüssel, Stufe 1)
       RAXOON_AUTH: ${RAXOON_AUTH:-passwort}
       # Testmodus (nur bewusst einschalten): RAXOON_TRUST=test nimmt neue Geräteschlüssel ohne Freigabe an

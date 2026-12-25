@@ -21,6 +21,23 @@ docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>
 In der `.env.example` steht `RAXOON_LISTEN=127.0.0.1:18443`: Die Zentrale ist dann nur auf diesem Rechner
 erreichbar. Für Kollegen im Netz `RAXOON_LISTEN=18443` eintragen. Ohne den Eintrag startet Compose nicht.
 
+## Team-Zugänge einschalten (freiwillig)
+
+Gemeinsame Passwörter und SSH-Schlüssel, z. B. für Switche, bewahrt die Zentrale verschlüsselt auf.
+Dafür braucht sie einen Hauptschlüssel, der nur als Datei auf diesem Server liegt. Einmalig:
+
+```bash
+(umask 077; openssl rand -hex 32 > sync/hauptschluessel.txt)
+sudo chown 65532 sync/hauptschluessel.txt     # der Benutzer, unter dem die Zentrale läuft
+echo 'RAXOON_MASTER_KEY_FILE=/config/hauptschluessel.txt' >> .env
+docker compose up --build -d
+docker compose logs raxoon-zentrale | grep Team-Zugänge   # „eingeschaltet“
+```
+
+**Den Hauptschlüssel zusätzlich an einem anderen sicheren Ort aufbewahren** (z. B. Passwort-Tresor), getrennt von den
+Sicherungen der Zentrale. Er ist in keiner Sicherung enthalten. Ohne ihn sind die gespeicherten Zugänge verloren.
+Nicht überschreiben, solange Zugänge gespeichert sind. Ohne Eintrag in der `.env` bleibt die Funktion aus.
+
 ## Läuft sie?
 
 Die Adresse mit Port im Browser öffnen (z. B. `https://<server>:18443/`): Die Statusseite zeigt

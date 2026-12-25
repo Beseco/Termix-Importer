@@ -48,6 +48,8 @@ type principal struct {
 	method string // Anmeldeweg der Sitzung
 	userID int
 	groups []string
+	// groupIDs: dieselben Gruppen als Nummern.
+	groupIDs map[int]bool
 	// mustChange: Anmeldung mit einem Startpasswort, bis zum Wechsel gibt es nichts.
 	mustChange bool
 

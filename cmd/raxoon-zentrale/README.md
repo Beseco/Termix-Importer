@@ -21,6 +21,8 @@ Beim ersten Start entsteht ein Zertifikat im Datenvolume. Den SHA-256-Fingerabdr
 
 **Rechte.** Freigaben: Gruppe → Server oder Ordner (gilt für Unterordner, `""` = alles), Recht `connect` oder `manage`. Server ohne eines der beiden Rechte sieht man nicht (404). `GET /hosts` liefert je Server `access` mit `connect`, `manage`, `account` (Verbindungskonto, z. B. `T2-Nachname`), `tier` und `reason` (warum ausgegraut). Ändern, Anlegen, Löschen und Verschieben verlangen `manage` (sonst 403), Ordner ebenso. Benutzer, Gruppen, Mitglieder, Freigaben, Geräte und Protokoll (`/users`, `/groups`, `/groups/{id}/members`, `/grants`, `/devices`, `/audit`) darf nur pflegen, wer in einer Gruppe mit `"admin": true` ist oder das Betreiber-Token benutzt. Das Betreiber-Token verwaltet alles, hat aber kein Verbindungskonto.
 
+**Team-Zugänge.** Gemeinsame Passwörter und SSH-Schlüssel, AES-256-GCM-verschlüsselt mit dem Hauptschlüssel aus `RAXOON_MASTER_KEY_FILE` (32 Byte, 64 Hex-Zeichen oder Base64; für Benutzer 65532 lesbar). Ohne ihn ist die Funktion aus, mit einem falschen meldet sie das und überschreibt nichts. Schnittstelle: `docs/konzepte/raxoon-3.0.md`, Abschnitt 7.
+
 **Tier-Regel.** Standard: `T0-{name}` sieht Tier 0, `T1-{name}` sieht Tier 1, `{name}` sieht Tier 3 und 2, Tier 2 wird nur als Verbindungskonto benutzt. Anpassbar mit einer JSON-Datei (`RAXOON_CONFIG_FILE`): `{"domain":"FIRMA","connectDomain":"FIRMA","defaultTier":3,"tiers":[{"tier":0,"pattern":"T0-{name}","sees":[0]}, …]}`. Hosts ohne Tier-Tag zählen als `defaultTier`.
 
 **Erste Einrichtung ohne curl.** Den ersten Verwalter im laufenden Container anlegen:
@@ -69,11 +71,12 @@ curl -ksS -H "$T" -OJ "$api/admin/backup"
 
 Das liefert eine Datei `raxoon-zentrale-JJJJ-MM-TT-HHMM.sqlite` (eine konsistente Kopie, die Zentrale muss dafür nicht angehalten werden). Im Protokoll steht ein Eintrag „sicherung“.
 
-**Was die Sicherung enthält:** alles aus der Datenbank – Server, Ordner, Benutzer, Gruppen, Freigaben, Geräte (nur öffentliche Geräteschlüssel), Passwort-Hashes (argon2id, keine Klartextpasswörter) und das Protokoll. Die Datei gehört deshalb wie ein Passwort-Tresor behandelt (nicht unverschlüsselt auf Freigaben oder in E-Mails; sie wird von der Zentrale nicht verschlüsselt).
+**Was die Sicherung enthält:** alles aus der Datenbank – Server, Ordner, Benutzer, Gruppen, Freigaben, Geräte (nur öffentliche Geräteschlüssel), Passwort-Hashes (argon2id, keine Klartextpasswörter), Team-Zugänge (verschlüsselt) und das Protokoll. Die Datei gehört deshalb wie ein Passwort-Tresor behandelt (nicht unverschlüsselt auf Freigaben oder in E-Mails; sie wird von der Zentrale nicht verschlüsselt).
 
 **Was sie nicht enthält** (liegt als Datei im Datenvolumen `/data` oder in der Umgebung und muss bei einem Serverumzug extra mitgenommen werden):
 - `/data/server.pem` – Zertifikat samt privatem Schlüssel der Zentrale. Fehlt es, erzeugt die Zentrale ein neues; dann stimmt der Fingerabdruck in den Raxoon-Programmen nicht mehr und muss neu bestätigt werden.
 - `/data/export-key.pem` – Schlüssel, mit dem Exportdateien unterschrieben werden. Fehlt er, entsteht ein neuer; Sprung-Hosts mit dem alten öffentlichen Schlüssel lehnen neue Exportdateien dann ab.
+- Hauptschlüssel der Team-Zugänge (`RAXOON_MASTER_KEY_FILE`). Getrennt von den Sicherungen aufbewahren; ohne ihn sind die gespeicherten Zugänge verloren.
 - Betreiber-Token, Anmeldeweg, LDAP-Einstellungen und Tier-Regeln (Umgebungsvariablen bzw. Konfigurationsdatei im Compose-Projekt).
 
 **Wiederherstellen:**

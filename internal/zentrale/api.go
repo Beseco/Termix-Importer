@@ -93,7 +93,15 @@ func initSchema(db *sql.DB) error {
  CREATE TABLE IF NOT EXISTS policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS remember(id INTEGER PRIMARY KEY AUTOINCREMENT,
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, token TEXT UNIQUE NOT NULL, method TEXT NOT NULL,
- pw_key TEXT NOT NULL, computer TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);`)
+ pw_key TEXT NOT NULL, computer TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT UNIQUE COLLATE NOCASE NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('password','key')),
+ username TEXT NOT NULL DEFAULT '', secret BLOB NOT NULL, passphrase BLOB,
+ key_type TEXT NOT NULL DEFAULT '', fingerprint TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS credential_groups(credential_id INTEGER NOT NULL REFERENCES credentials(id) ON DELETE CASCADE,
+ group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, PRIMARY KEY(credential_id,group_id));
+ CREATE TABLE IF NOT EXISTS host_credentials(host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+ credential_id INTEGER NOT NULL REFERENCES credentials(id) ON DELETE CASCADE);`)
 	if err == nil {
 		err = migrate(db)
 	}
@@ -179,6 +187,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("DELETE "+v+"folders/{id}", s.authed(s.deleteFolder))
 	s.adminRoutes(mux, v)
 	s.exportRoutes(mux, v)
+	s.credentialRoutes(mux, v)
 	return noStore(mux)
 }
 
@@ -288,11 +297,18 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request, p *principal) 
 
 type hostOut struct {
 	Host
-	Access Access `json:"access"`
+	Access     Access          `json:"access"`
+	Credential *hostCredential `json:"credential,omitempty"` // zugeordneter Team-Zugang (teamzugaenge.go)
+	// CredentialReleased: Beim Speichern wurde die Zuordnung gelöst, weil sich das Verbindungsziel geändert hat.
+	CredentialReleased bool `json:"credentialReleased,omitempty"`
 }
 
 func (s *server) hostRows(ctx context.Context, where string, args ...any) ([]Host, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, coalesce(folder,''), data FROM hosts "+where+" ORDER BY id", args...)
+	return hostRowsFrom(ctx, s.db, where, args...)
+}
+
+func hostRowsFrom(ctx context.Context, q querier, where string, args ...any) ([]Host, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id, coalesce(folder,''), data FROM hosts "+where+" ORDER BY id", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -329,11 +345,15 @@ func (s *server) listHosts(w http.ResponseWriter, r *http.Request, p *principal)
 	out := []hostOut{}
 	for _, h := range hosts {
 		if a := p.hostAccess(s.cfg, h); a.Visible() {
-			out = append(out, hostOut{h, a})
+			out = append(out, hostOut{Host: h, Access: a})
 		} else if isSyncStatus(h) {
 			// Der Statuseintrag des Server-Sync ist für alle Angemeldeten lesbar (kein Server, nur Lauf-Ergebnis).
-			out = append(out, hostOut{h, Access{Tier: s.cfg.hostTier(h.Tags), Reason: "Statuseintrag des Server-Sync"}})
+			out = append(out, hostOut{Host: h, Access: Access{Tier: s.cfg.hostTier(h.Tags), Reason: "Statuseintrag des Server-Sync"}})
 		}
+	}
+	if s.addCredentials(r.Context(), p, out) != nil {
+		fail(w, 500)
+		return
 	}
 	writeJSON(w, 200, out)
 }
@@ -363,12 +383,12 @@ func (s *server) oneHost(w http.ResponseWriter, r *http.Request, p *principal) (
 		fail(w, 404)
 		return hostOut{}, false
 	}
-	return hostOut{hosts[0], a}, true
+	return hostOut{Host: hosts[0], Access: a}, true
 }
 
 func (s *server) getHost(w http.ResponseWriter, r *http.Request, p *principal) {
 	if h, ok := s.oneHost(w, r, p); ok {
-		writeJSON(w, 200, h)
+		s.writeHost(w, r, p, 200, h.ID, false)
 	}
 }
 
@@ -422,25 +442,32 @@ func (s *server) saveHost(w http.ResponseWriter, r *http.Request, p *principal) 
 	folder := h.Folder
 	h.Folder = ""
 	data, _ := json.Marshal(h)
-	var err error
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	defer tx.Rollback()
+	released := false
 	status := 200
 	if id == 0 {
 		status = 201
-		err = s.db.QueryRowContext(r.Context(), `INSERT INTO hosts(folder,data) VALUES (nullif(?,''),?) RETURNING id`, folder, string(data)).Scan(&id)
+		err = tx.QueryRowContext(r.Context(), `INSERT INTO hosts(folder,data) VALUES (nullif(?,''),?) RETURNING id`, folder, string(data)).Scan(&id)
 	} else {
-		_, err = s.db.ExecContext(r.Context(), `UPDATE hosts SET folder=nullif(?,''),data=? WHERE id=?`, folder, string(data), id)
+		h.ID = id
+		if released, err = s.guardCredentials(r.Context(), tx, p, h); err == nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE hosts SET folder=nullif(?,''),data=? WHERE id=?`, folder, string(data), id)
+		}
+	}
+	if err == nil {
+		err = tx.Commit()
 	}
 	if err != nil {
 		dbFail(w, err)
 		return
 	}
 	s.audit(r.Context(), p.name, map[int]string{200: "host-ändern", 201: "host-anlegen"}[status], strconv.Itoa(id)+" "+h.Name)
-	hosts, err := s.hostRows(r.Context(), "WHERE id=?", id)
-	if err != nil || len(hosts) == 0 {
-		fail(w, 500)
-		return
-	}
-	writeJSON(w, status, hostOut{hosts[0], p.hostAccess(s.cfg, hosts[0])})
+	s.writeHost(w, r, p, status, id, released)
 }
 
 func (s *server) deleteHost(w http.ResponseWriter, r *http.Request, p *principal) {

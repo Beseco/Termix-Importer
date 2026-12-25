@@ -282,6 +282,7 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 		return nil, err
 	}
 	in := map[int]bool{}
+	p.groupIDs = in
 	for rows.Next() {
 		var id, admin, everyone, member int
 		var name, link string
@@ -321,5 +322,11 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 }
 
 func (s *server) audit(ctx context.Context, actor, action, detail string) {
-	s.db.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,detail) VALUES (?,?,?,?)`, stamp(), actor, action, detail)
+	auditTo(ctx, s.db, actor, action, detail)
+}
+
+// auditTo schreibt in eine laufende Transaktion und meldet Fehler, wo ohne Eintrag nichts geschehen darf.
+func auditTo(ctx context.Context, q querier, actor, action, detail string) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,detail) VALUES (?,?,?,?)`, stamp(), actor, action, detail)
+	return err
 }

@@ -108,9 +108,28 @@ Ein **Admin der Zentrale** (Gruppe mit dem Merkmal „Admin-Gruppe“, z. B. „
 5. Optional: **„Aus Termix übernehmen“** holt vorhandene Server aus Termix (siehe Seite „Termix übernehmen“).
 6. Eine **Sicherung** anlegen, bevor der Betrieb beginnt (siehe Seite „Sicherung und Wiederherstellung“).
 
+## Team-Zugänge einschalten (ab 3.3, freiwillig)
+
+Gemeinsame Passwörter und SSH-Schlüssel, z. B. für Switche, kann die Zentrale verschlüsselt aufbewahren. Nur berechtigte Gruppen bekommen sie, nur zum Verbinden mit einem zugeordneten Server, und jeder Abruf steht im Protokoll. Dafür braucht die Zentrale einen **Hauptschlüssel**, der nur als Datei auf dem Server liegt. Einmalig im Ordner `raxoon-zentrale`:
+
+```bash
+(umask 077; openssl rand -hex 32 > sync/hauptschluessel.txt)
+sudo chown 65532 sync/hauptschluessel.txt     # der Benutzer, unter dem die Zentrale läuft
+echo 'RAXOON_MASTER_KEY_FILE=/config/hauptschluessel.txt' >> .env
+docker compose up --build -d
+docker compose logs raxoon-zentrale | grep Team-Zugänge   # „eingeschaltet“
+```
+
+> **Den Hauptschlüssel zusätzlich an einem anderen sicheren Ort aufbewahren**, z. B. im Passwort-Tresor und getrennt von den Sicherungen. Er ist in keiner Sicherung enthalten. Ohne ihn sind die gespeicherten Zugänge verloren.
+
+- **Ohne Hauptschlüssel** bleibt die Funktion aus. Alles andere läuft wie bisher, eine vorhandene `.env` braucht keine Änderung.
+- **Passt der Hauptschlüssel nicht** zu den gespeicherten Zugängen, meldet die Zentrale das, gibt nichts heraus und überschreibt nichts. Die übrige Zentrale läuft weiter. Abhilfe: den ursprünglichen Schlüssel wieder einsetzen. Ist er endgültig verloren, die alten Zugänge löschen und mit einem neuen Schlüssel neu anlegen.
+- **Wer darf was:** Zugänge anlegen, ändern, löschen und Gruppen zuordnen dürfen nur Admins der Zentrale. Einem Server zuordnen darf sie, wer den Server verwaltet **und** in einer berechtigten Gruppe ist. Ändert jemand ohne diese Berechtigung Adresse, Ports, Verbindungsart oder Sprung-Hosts, löst die Zentrale die Zuordnung. So kann niemand das Passwort an eine fremde Adresse umleiten.
+- **Grenze des Schutzes:** Wer sich mit einem Team-Zugang verbinden darf, bekommt das Passwort auf seinen PC. Scheidet jemand aus der Gruppe aus, das Passwort am Gerät ändern.
+
 ## Was in der Zentrale nicht steht
 
-Die Zentrale speichert keine Passwörter der Server und keine Schlüssel. Die Anmeldung an den Servern läuft über Anmeldeprofile und die Anmeldung der Kollegen (siehe Seite „Anmeldeprofile“). Freitexte wie Notizen und Tags dürfen keine Geheimnisse enthalten.
+Die Zentrale speichert keine persönlichen Passwörter für Server und keine persönlichen Schlüssel. Die einzige Ausnahme sind die gemeinsamen Team-Zugänge (siehe oben), verschlüsselt und nur, wenn sie eingeschaltet sind. Die Anmeldung an den Servern läuft über Anmeldeprofile und die Anmeldung der Kollegen (siehe Seite „Anmeldeprofile“). Freitexte wie Notizen und Tags dürfen keine Geheimnisse enthalten.
 
 ## Wenn die Zentrale ausfällt
 
@@ -142,5 +161,5 @@ Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale 
 ## Technische Details
 
 - Das Paket baut `tools/zentrale-release-paket.sh` aus den Vorlagen in `tools/zentrale-paket`. Die Daten liegen im Volume `daten` unter `/data`.
-- Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_LISTEN`, `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_CONFIG_FILE` (Tier-Regeln).
+- Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_LISTEN`, `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_MASTER_KEY_FILE` (Team-Zugänge), `RAXOON_CONFIG_FILE` (Tier-Regeln).
 - Die vollständige API-Beschreibung steht in `cmd/raxoon-zentrale/README.md`.
