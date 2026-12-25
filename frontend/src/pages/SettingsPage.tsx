@@ -60,6 +60,7 @@ function Pane(p: { id: TabId; tab: TabId; children: ReactNode }) {
 export default function SettingsPage(p: { onSaved: () => void }) {
     const f = useFormStyles()
     const notify = useNotify()
+    const [reporting, setReporting] = useState(false)
     const [s, setS] = useState<Settings | null>(null)
     const [policy, setPolicy] = useState<{ appLockRequired: boolean; appLockMaxIdleMinutes: number }>({appLockRequired: false, appLockMaxIdleMinutes: 0})
     const [saved, setSaved] = useState('')
@@ -412,6 +413,19 @@ export default function SettingsPage(p: { onSaved: () => void }) {
 
             </Pane>
             <Pane id="programm" tab={tab}>
+            <Section title="Fehlerbericht"
+                     description="Die ZIP-Datei enthält gekürzte und bereinigte Programm- und RDP-Protokolle, Versionen von Raxoon, Windows und WebView2, Speicherort-Art, Sperr- und Update-Einstellungen sowie den Stand der Zentrale. Servernamen, Adressen und Benutzernamen können im Protokoll stehen. Es wird nichts automatisch verschickt.">
+                <Button disabled={reporting} onClick={async () => {
+                    setReporting(true)
+                    try {
+                        if (await App.SaveErrorReport()) notify('success', 'Fehlerbericht gespeichert')
+                    } catch (e) {
+                        notify('error', 'Fehlerbericht nicht gespeichert', errMsg(e))
+                    } finally {
+                        setReporting(false)
+                    }
+                }}>{reporting ? 'Bericht wird erstellt …' : 'Fehlerbericht speichern'}</Button>
+            </Section>
             <Section title="Updates und Installation"
                      description="Neue Versionen kommen von git.lrafs.net (sonst GitHub). Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
                 <Switch label="Beim Start nach neuen Versionen suchen" checked={s.updateCheck}

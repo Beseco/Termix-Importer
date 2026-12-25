@@ -172,6 +172,8 @@ export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
 
+export function SaveErrorReport():Promise<boolean>;
+
 export function SaveSettings(arg1:store.Settings):Promise<void>;
 
 export function SaveWebEndpoints(arg1:number,arg2:Array<termix.WebEndpoint>):Promise<void>;
