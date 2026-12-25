@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +74,49 @@ func (a *App) CentralAdmin(method, path, body string) (string, error) {
 	defer cancel()
 	out, err := c.Call(ctx, method, path, []byte(body))
 	return string(out), err
+}
+
+// CentralVersionInfo is what the pages show about the version of the Zentrale.
+type CentralVersionInfo struct {
+	Version  string `json:"version"`  // "" = the Zentrale does not tell it (older than the info page)
+	Outdated bool   `json:"outdated"` // older than this Raxoon
+}
+
+// CentralVersion asks the configured Zentrale for its version; no sign-in needed.
+func (a *App) CentralVersion() (CentralVersionInfo, error) {
+	c, err := a.centralAdminClient()
+	if err != nil {
+		return CentralVersionInfo{}, err
+	}
+	v, err := c.Version(a.bg())
+	if err != nil {
+		return CentralVersionInfo{}, err
+	}
+	return CentralVersionInfo{Version: v, Outdated: v == "" || olderVersion(v, Version)}, nil
+}
+
+// olderVersion compares the numbers of two versions ("3.2.0-beta.1" counts as 3.2.0).
+// Something that is not a version is never called older.
+func olderVersion(v, than string) bool {
+	parse := func(s string) (n [3]int, ok bool) {
+		s, _, _ = strings.Cut(s, "-")
+		s, _, _ = strings.Cut(s, "+")
+		parts := strings.Split(s, ".")
+		if len(parts) > 3 {
+			return n, false
+		}
+		for i, p := range parts {
+			x, err := strconv.Atoi(p)
+			if err != nil {
+				return n, false
+			}
+			n[i] = x
+		}
+		return n, true
+	}
+	a, okA := parse(v)
+	b, okB := parse(than)
+	return okA && okB && slices.Compare(a[:], b[:]) < 0
 }
 
 // CentralExport fetches a signed export file for tier (0–3, or -1) or a group and saves it

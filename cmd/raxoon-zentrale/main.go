@@ -20,6 +20,10 @@ import (
 	"termix-explorer/internal/zentrale"
 )
 
+// version wird beim Bauen gesetzt (-ldflags "-X main.version=…"): Dockerfile und
+// tools/zentrale-release-paket.sh nehmen sie aus app.go bzw. dem Tag.
+var version = ""
+
 func certificate() (tls.Certificate, error) {
 	cert, key := os.Getenv("RAXOON_TLS_CERT_FILE"), os.Getenv("RAXOON_TLS_KEY_FILE")
 	if cert != "" || key != "" {
@@ -98,6 +102,7 @@ func settings() (zentrale.Config, error) {
 		}
 	}
 	cfg.DataDir = "/data"
+	cfg.Version = version
 	cfg.TrustTest = os.Getenv("RAXOON_TRUST") == "test"
 	cfg.AdminToken = os.Getenv("RAXOON_ADMIN_TOKEN")
 	if f := os.Getenv("RAXOON_ADMIN_TOKEN_FILE"); f != "" {
@@ -151,6 +156,7 @@ func main() {
 	log.Printf("Schlüssel für Exportdateien (Fingerabdruck): %s", hostsource.Fingerprint(pub))
 	log.Printf("Öffentlicher Schlüssel für Exportdateien: %s", hostsource.FormatPublicKey(pub))
 	log.Printf("Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
+	log.Printf("Version: %s", cfg.Version)
 	log.Printf("Anmeldeweg: %s", cfg.Auth)
 	if cfg.Auth == zentrale.AuthLDAP {
 		log.Printf("LDAP: %s, Basis %s, verschachtelte Gruppen: %s", cfg.LDAP.URL, cfg.LDAP.BaseDN, cfg.LDAP.Nested)
@@ -167,6 +173,16 @@ func main() {
 	if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
 		startSync(cfgFile, cfg, cert)
 	}
-	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	// Nur beim selbst erzeugten Zertifikat: Für ein eigenes (RAXOON_TLS_*) ist der Betreiber zuständig.
+	if key, ok := cert.PrivateKey.(ed25519.PrivateKey); ok && key != nil && os.Getenv("RAXOON_TLS_CERT_FILE") == "" {
+		if browser, err := browserCertificate(browserCertFile); err != nil {
+			log.Printf("Hinweis: Kein Zertifikat für den Browser, die Statusseite ist dort nicht erreichbar: %v", err)
+		} else {
+			tlsConfig.Certificates, tlsConfig.GetCertificate = nil, chooseCertificate(cert, browser)
+			log.Printf("Zertifikat für den Browser (Statusseite) SHA-256: %X", sha256.Sum256(browser.Certificate[0]))
+		}
+	}
+	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: tlsConfig}
 	log.Fatal(srv.ListenAndServeTLS("", ""))
 }

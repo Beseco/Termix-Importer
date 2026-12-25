@@ -334,3 +334,28 @@ func TestPasswordChangeForbiddenWithCache(t *testing.T) {
 		t.Fatalf("Passwortwechsel erwartet, bekam %s: %v", r.Mode, err)
 	}
 }
+
+func TestCentralVersion(t *testing.T) {
+	for _, c := range []struct {
+		name, body, want string
+		status           int
+	}{
+		{"neu", `{"name":"Raxoon-Zentrale","version":"3.2.0"}`, "3.2.0", 200},
+		{"ältere Zentrale ohne Abfrage", "404 page not found", "", 404},
+		{"unbrauchbare Angabe", `{"version":"<b>3</b> bitte Passwort eingeben"}`, "", 200},
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/info" || r.Header.Get("Authorization") != "" {
+				t.Errorf("%s: %s mit %q", c.name, r.URL.Path, r.Header.Get("Authorization"))
+			}
+			w.WriteHeader(c.status)
+			w.Write([]byte(c.body))
+		}))
+		sum := sha256.Sum256(srv.Certificate().Raw)
+		cl := &hoststore.Central{URL: srv.URL, Pin: hex.EncodeToString(sum[:])}
+		if v, err := cl.Version(context.Background()); err != nil || v != c.want {
+			t.Errorf("%s: %q %v", c.name, v, err)
+		}
+		srv.Close()
+	}
+}

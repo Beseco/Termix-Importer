@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -328,6 +329,28 @@ func (e *LoginNeededError) Error() string {
 		return "Bitte an der Zentrale mit dem Windows-Konto (AD) und Passwort anmelden"
 	}
 	return "Bitte an der Zentrale mit Konto und Passwort anmelden"
+}
+
+var versionPattern = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,32}$`)
+
+// Version asks the Zentrale for its version (no sign-in needed, pinned certificate).
+// "" without an error: an older Zentrale that does not tell it.
+func (c *Central) Version(ctx context.Context) (string, error) {
+	if c.Pin == "" {
+		return "", errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
+	}
+	var m struct{ Version string }
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	err := c.raw(ctx, "GET", "info", "", nil, &m)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == 404 {
+		return "", nil
+	}
+	if err != nil || !versionPattern.MatchString(m.Version) {
+		return "", err
+	}
+	return m.Version, nil
 }
 
 // methods asks how to sign in. Zentralen of the first test program know only the device key.

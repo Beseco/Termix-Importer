@@ -52,6 +52,10 @@ Für beide Listen gilt GET zum Lesen und POST zum Anlegen. Mit angehängter Kenn
 
 Passwort- und Schlüsselfelder ergeben HTTP 400. Auch in Freitexten wie Notizen und Tags dürfen keine Geheimnisse stehen. Diese Texte werden unverändert gespeichert.
 
+## Statusseite und Version
+
+Ohne Anmeldung erreichbar sind nur `GET /` (Statusseite, HTML) und `GET /api/v1/info` (`{"name":"Raxoon-Zentrale","version":"…"}`) – nur Name und Version. Die Version setzt der Bau (`-ldflags "-X main.version=…"`; Dockerfile aus `app.go`, Server-Paket aus dem Tag). Beim selbst erzeugten Zertifikat (Ed25519, `/data/server.pem`) legt die Zentrale zusätzlich `/data/browser.pem` (ECDSA) für Clients ohne Ed25519 an; Raxoon und der Sync bekommen weiter das Hauptzertifikat.
+
 ## Sichern und Wiederherstellen
 
 Beides geht nur für Verwalter (Betreiber-Token oder Mitglied einer Gruppe mit Merkmal „admin“), alle anderen bekommen 403.

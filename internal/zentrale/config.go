@@ -29,6 +29,9 @@ type Config struct {
 	TrustTest  bool   `json:"-"`
 	AdminToken string `json:"-"` // Betreiber-Zugang für die erste Einrichtung
 
+	// Version der Zentrale (beim Bauen gesetzt), ohne Anmeldung sichtbar.
+	Version string `json:"-"`
+
 	// DataDir ist das Datenverzeichnis (Volume). Dort legt die Zentrale automatische Sicherungen
 	// unter „sicherungen/“ ab. Leer: Sichern und Wiederherstellen sind abgeschaltet.
 	DataDir string `json:"-"`

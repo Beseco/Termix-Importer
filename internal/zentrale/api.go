@@ -150,6 +150,9 @@ func buildServer(db *sql.DB, cfg Config, logf func(string, ...any)) *server {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	const v = "/api/v1/"
+	// Ohne Anmeldung: nur Name und Version (info.go).
+	mux.HandleFunc("GET /{$}", s.statusHandler())
+	mux.HandleFunc("GET "+v+"info", s.handleInfo)
 	mux.HandleFunc("GET "+v+"auth/methods", s.handleMethods)
 	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
 	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)

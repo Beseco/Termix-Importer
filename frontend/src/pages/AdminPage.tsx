@@ -15,8 +15,7 @@ import ImportTermixTab from './ImportTermixTab'
 import {useNotify} from '../components/notify'
 import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
 import {
-    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL,
-} from '../lib/central'
+    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL, useCentralVersion} from '../lib/central'
 
 type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server'
 
@@ -66,7 +65,11 @@ export default function AdminPage() {
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
 
+    const [rev, setRev] = useState(0)
+    const version = useCentralVersion(true, rev)
+
     const load = useCallback(async () => {
+        setRev(r => r + 1)
         setLoading(true)
         setError('')
         try {
@@ -101,11 +104,12 @@ export default function AdminPage() {
     }, [load, notify])
 
     return (
-        <Page title="Zentrale verwalten"
+        <Page title={version ? `Zentrale verwalten · ${version.text}` : 'Zentrale verwalten'}
               subtitle="Gilt für alle Benutzer der Zentrale – nur für Verwalter: Benutzer, Gruppen, AD-Gruppen und Freigaben. Die Zentrale prüft jede Änderung selbst."
               scroll
               actions={<Button icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>} onClick={load}
                                disabled={loading}>Neu laden</Button>}>
+            {version?.hint && <MessageBar intent="warning"><MessageBarBody>{version.hint}</MessageBarBody></MessageBar>}
             <TabList selectedValue={tab} onTabSelect={(_, x) => setTab(x.value as Tab)}>
                 <Tab value="users">Benutzer ({d.users.length})</Tab>
                 <Tab value="groups">Gruppen ({d.groups.length})</Tab>
@@ -671,6 +675,7 @@ function SettingsTab(p: { d: Data }) {
 
 function ServerTab(p: { d: Data }) {
     const s = p.d.settings
+    const version = useCentralVersion(true)
     const [key, setKey] = useState<{ publicKey: string; fingerprint: string } | null>(null)
     const [conn, setConn] = useState<{ url: string; pin: string } | null>(null)
     useEffect(() => {
@@ -697,7 +702,7 @@ function ServerTab(p: { d: Data }) {
             </> : <Spinner size="tiny"/>}
             {conn && <Row label="Adresse der Zentrale">{conn.url}</Row>}
             {conn?.pin && <Row label="Fingerabdruck des Zertifikats"><code>{conn.pin}</code></Row>}
-            <Row label="Version der Zentrale">wird von der Zentrale noch nicht gemeldet</Row>
+            <Row label="Version der Zentrale">{version ? version.text : 'gerade nicht abrufbar'}</Row>
         </Section>
         <Section title="Exportschlüssel" description="Mit diesem Schlüssel prüfen PCs ohne Zugang zur Zentrale die Exportdateien (Einstellungen → Speicherort → „Exportdatei“).">
             {key ? <Caption1>

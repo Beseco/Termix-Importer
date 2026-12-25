@@ -1,6 +1,6 @@
 import {ReactNode, useEffect, useRef, useState} from 'react'
 import {
-    Badge,
+    Badge, Caption1,
     Button,
     Combobox,
     Dropdown,
@@ -24,6 +24,7 @@ import {App, errMsg, main, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 import {UpdateSettings} from '../components/UpdatePanel'
+import {useCentralVersion} from '../lib/central'
 
 const AUTOLOCK: Record<number, string> = {
     5: '5 Minuten Inaktivität',
@@ -69,6 +70,10 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const [roles, setRoles] = useState<termix.Role[]>([])
     const [keyInfo, setKeyInfo] = useState<main.ExportKeyStatus | null>(null)
     const [probe, setProbe] = useState<{ fp: string; error: string; busy: boolean } | null>(null)
+    // The backend asks the saved Zentrale: show it only while the fields still name that one.
+    const stored = saved ? JSON.parse(saved) as Settings : null
+    const version = useCentralVersion(!!stored && !!s && s.hostSource === 'central' && stored.hostSource === 'central'
+        && s.centralUrl === stored.centralUrl && !!stored.centralPin, `${stored?.centralUrl}|${stored?.centralPin}`)
 
     const [tab, setTab] = useState<TabId>(() => {
         const t = localStorage.getItem(TAB_KEY)
@@ -207,6 +212,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                                     }}>Fingerabdruck der Zentrale prüfen</Button>
                             {s.centralPin && !probe && <Badge appearance="tint" color="success">Zertifikat bestätigt</Badge>}
                         </div>
+                        {version && <Caption1 data-testid="central-version">Angebundene Zentrale: {version.text}</Caption1>}
+                        {version?.hint && <MessageBar intent="warning"><MessageBarBody>{version.hint}</MessageBarBody></MessageBar>}
                         {probe?.error && <MessageBar intent="error"><MessageBarBody>{probe.error}</MessageBarBody></MessageBar>}
                         {probe?.fp && (
                             <MessageBar intent="warning">

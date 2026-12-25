@@ -22,6 +22,10 @@ export function CentralExport(arg1, arg2, arg3) {
   return window['go']['main']['App']['CentralExport'](arg1, arg2, arg3);
 }
 
+export function CentralVersion() {
+  return window['go']['main']['App']['CentralVersion']();
+}
+
 export function CentralChangePassword(arg1, arg2) {
   return window['go']['main']['App']['CentralChangePassword'](arg1, arg2);
 }

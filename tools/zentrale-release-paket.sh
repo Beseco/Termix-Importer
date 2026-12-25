@@ -16,7 +16,7 @@ trap 'rm -rf "$tmp"' EXIT
 p=$tmp/raxoon-zentrale
 mkdir -p "$p/data" "$p/sync"
 touch "$p/data/.keep"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags '-s -w' -o "$p/raxoon-zentrale" ./cmd/raxoon-zentrale
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$v" -o "$p/raxoon-zentrale" ./cmd/raxoon-zentrale
 cp tools/zentrale-paket/Dockerfile tools/zentrale-paket/.env.example "$p/"
 cp tools/zentrale-paket/sync/* "$p/sync/"
 sed "s/@VERSION@/$v/g" tools/zentrale-paket/README.md > "$p/README.md"

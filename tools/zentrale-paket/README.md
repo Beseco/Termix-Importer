@@ -20,6 +20,11 @@ docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>
 
 Ohne Eintrag `RAXOON_LISTEN` in der `.env` ist die Zentrale nur auf diesem Rechner erreichbar.
 
+## Läuft sie?
+
+Die Adresse mit Port im Browser öffnen (z. B. `https://<server>:18443/`): Die Statusseite zeigt
+„läuft“ und die Version. Die Zertifikatswarnung ist beim selbst erzeugten Zertifikat normal.
+
 ## Aktualisieren
 
 Vorher in Raxoon eine Sicherung anlegen. Dann das neue Paket an derselben Stelle entpacken

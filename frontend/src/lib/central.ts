@@ -41,6 +41,32 @@ export function centralChanged() {
     window.dispatchEvent(new Event(CENTRAL_CHANGED))
 }
 
+export interface CentralVersion { text: string; short: string; hint: string }
+
+/** Pure: how the version of the Zentrale is written, the same in all places. */
+export function describeVersion(v: { version: string; outdated: boolean }): CentralVersion {
+    return {
+        text: v.version ? `Version ${v.version}` : 'Version unbekannt (ältere Zentrale)',
+        short: v.version ? `Version ${v.version}` : 'Version unbekannt',
+        hint: v.outdated ? 'Zentrale ist älter als Raxoon – bitte aktualisieren' : '',
+    }
+}
+
+/** Version of the configured Zentrale (null = not asked or not reachable). */
+export function useCentralVersion(enabled: boolean, rev?: unknown): CentralVersion | null {
+    const [v, setV] = useState<CentralVersion | null>(null)
+    useEffect(() => {
+        setV(null)
+        if (!enabled) return
+        let live = true
+        App.CentralVersion().then(x => live && setV(describeVersion(x))).catch(() => undefined)
+        return () => {
+            live = false
+        }
+    }, [enabled, rev])
+    return v
+}
+
 /** Whether the signed-in user may administer the Zentrale (null = unknown/not connected). */
 export function useCentralAdmin(enabled: boolean, rev: unknown): boolean {
     const [admin, setAdmin] = useState(false)

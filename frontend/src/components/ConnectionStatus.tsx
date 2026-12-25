@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
-import {Caption1, makeStyles, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, tokens} from '@fluentui/react-components'
+import {Caption1, makeStyles, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, mergeClasses, tokens} from '@fluentui/react-components'
 import {App} from '../api'
-import {call, CMe} from '../lib/central'
+import {call, CMe, useCentralVersion} from '../lib/central'
 
 const useStyles = makeStyles({
     btn: {
@@ -13,6 +13,8 @@ const useStyles = makeStyles({
     dot: {width: '10px', height: '10px', borderRadius: '5px', flexShrink: 0},
     text: {display: 'flex', flexDirection: 'column', minWidth: 0},
     line: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+    info: {display: 'flex', flexDirection: 'column', maxWidth: '320px', padding: '4px 8px', overflowWrap: 'anywhere'},
+    hint: {color: tokens.colorPaletteDarkOrangeForeground1},
 })
 
 export type ConnSource = { mode: string; savedAt: string; cause?: string; account?: string; export?: { createdAt?: string; expired?: boolean } }
@@ -105,6 +107,8 @@ export function ConnectionStatus(p: {
 
     const d = describeConnection(p.source, p.server, me)
     const central = mode === 'central' || mode === 'central-login' || mode === 'central-password' || mode === 'central-denied' || mode === 'cache' && !!p.server
+    // Asked again after every change of the connection (the Zentrale may have been updated).
+    const version = useCentralVersion(central && mode !== 'cache', `${p.server}|${mode}|${p.loading}`)
     const signOut = async () => {
         await App.CentralLogout()
         p.onReload()
@@ -117,10 +121,15 @@ export function ConnectionStatus(p: {
                     <span className={s.text}>
                         <Caption1 className={s.line} data-testid="conn-title"><b>{d.title}</b></Caption1>
                         {d.detail && <Caption1 className={s.line} style={{color: tokens.colorNeutralForeground3}} data-testid="conn-detail">{d.detail}</Caption1>}
+                        {version && <Caption1 className={mergeClasses(s.line, version.hint && s.hint)} style={version.hint ? undefined : {color: tokens.colorNeutralForeground3}} title={version.hint || undefined} data-testid="conn-version">{version.hint ? `${version.short} – veraltet` : version.text}</Caption1>}
                     </span>
                 </button>
             </MenuTrigger>
             <MenuPopover>
+                {version && <div className={s.info}>
+                    <Caption1>Zentrale {p.server.replace(/^https?:\/\//, '')} · {version.text}</Caption1>
+                    {version.hint && <Caption1 className={s.hint}>{version.hint}</Caption1>}
+                </div>}
                 <MenuList>
                     {p.onAccount && <MenuItem onClick={p.onAccount}>Mein Konto</MenuItem>}
                     {mode === 'central' && <MenuItem onClick={signOut}>Abmelden</MenuItem>}

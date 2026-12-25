@@ -100,7 +100,7 @@ tr -d ' \n\r\t' < "$res"/extrakt/winres.json | grep -q '"RT_GROUP_ICON":{"#3":' 
 echo "Symbol (auch für die Titelleiste), Manifest und Versionsinfo sind in der EXE eingebettet"
 
 schritt "6/6 Zentrale bauen (Linux)"
-drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
+drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
 # Dasselbe Skript baut in der Release-Aktion das Server-Paket für GitHub.
 drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG tools/zentrale-release-paket.sh "$v_app" build/testprogramm/release-paket || fehler "Das Server-Paket der Zentrale lässt sich nicht zusammenstellen."
 

@@ -43,6 +43,14 @@ docker compose logs raxoon-zentrale
 
 Diesen Fingerabdruck bestätigen die Kollegen beim ersten Verbinden in Raxoon. Danach merkt sich Raxoon ihn und lehnt jedes andere Zertifikat ab. Ein eigenes Zertifikat (z. B. von der internen Zertifizierungsstelle) wird über die Einstellungen `RAXOON_TLS_CERT_FILE` und `RAXOON_TLS_KEY_FILE` in der `.env` eingetragen (Dateien in den Ordner `sync` legen, im Container `/config`). Der Fingerabdruck ändert sich dann, und alle Kollegen bestätigen ihn einmal neu.
 
+## Läuft die Zentrale? Adresse im Browser öffnen
+
+Die Adresse der Zentrale mit Port in Edge, Chrome oder Firefox öffnen, z. B. `https://zentrale.firma.lan:18443/`. Es erscheint eine kurze Statusseite mit „Raxoon-Zentrale läuft“ und der Version. Sie braucht keine Anmeldung und bietet keine Bedienung.
+
+Der Browser warnt beim ersten Mal, weil das Zertifikat selbst erzeugt ist („Erweitert“ → „Weiter zur Seite“). Browser bekommen dabei ein eigenes, zweites Zertifikat, weil sie das Zertifikat für Raxoon nicht verarbeiten können. Sein Fingerabdruck steht im Protokoll unter „Zertifikat für den Browser“. **In Raxoon bestätigt wird immer der andere Fingerabdruck** (Schritt 2). Mit einem eigenen Zertifikat (`RAXOON_TLS_CERT_FILE`) gilt dieses für Raxoon und Browser.
+
+Raxoon zeigt dieselbe Version unten links in der Verbindungsanzeige, unter **Einstellungen → Speicherort** und in **„Zentrale verwalten“**. Ist die Zentrale älter als Raxoon, erscheint ein Hinweis, sie zu aktualisieren.
+
 ## Schritt 3: Anmeldeweg wählen
 
 In der `.env` unter `RAXOON_AUTH`:

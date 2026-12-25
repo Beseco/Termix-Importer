@@ -292,6 +292,21 @@ export namespace logins {
 
 export namespace main {
 	
+	export class CentralVersionInfo {
+	    version: string;
+	    outdated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralVersionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.outdated = source["outdated"];
+	    }
+	}
+	
 	export class BulkResult {
 	    done: number;
 	    failed: number;
