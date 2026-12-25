@@ -20,9 +20,11 @@ import {
 } from '@fluentui/react-components'
 import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, LockClosed20Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
-import {App, EventsOn, Host} from '../api'
+import {App, errMsg, EventsOn, Host, main} from '../api'
+import {useAttempt} from '../lib/attempt'
 import {BrowserOpenURL, ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
+import SessionCard from './SessionCard'
 
 const useStyles = makeStyles({
     wrap: {position: 'relative', flexGrow: 1, minHeight: 0, backgroundColor: '#0c0c0c', display: 'flex', flexDirection: 'column'},
@@ -32,10 +34,11 @@ const useStyles = makeStyles({
         backgroundColor: 'rgba(12,12,12,.82)', zIndex: 2,
     },
     card: {
-        width: '380px', padding: '20px 24px', borderRadius: tokens.borderRadiusXLarge,
+        width: '440px', padding: '20px 24px', borderRadius: tokens.borderRadiusXLarge,
         backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow28,
         display: 'flex', flexDirection: 'column', gap: '12px', color: tokens.colorNeutralForeground1,
     },
+    waiting: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', maxWidth: '420px', textAlign: 'center'},
     head: {display: 'flex', gap: '10px', alignItems: 'center'},
     mono: {fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-all', fontSize: tokens.fontSizeBase200},
     actions: {display: 'flex', gap: '8px', justifyContent: 'flex-end'},
@@ -65,7 +68,7 @@ function decode(b64: string): Uint8Array {
     return out
 }
 
-export default function SshTerminal(p: { sid: string; host: Host; local?: { shellId: string; name: string }; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
+export default function SshTerminal(p: { sid: string; host: Host; local?: { shellId: string; name: string }; active: boolean; panelOpen?: boolean; onClose?: () => void; onState: (s: string) => void }) {
     // Tab / Shift+Tab belong to the shell (completion), not to Fluent's focus navigation.
     const keepTab = useTabsterAttributes({focusable: {ignoreKeydown: {Tab: true}}})
     const s = useStyles()
@@ -76,6 +79,9 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
     const login = useLoginPrompt(p.host.id)
+    const attempt = useAttempt(p.sid)
+    // The typed password, only until the question about the server's fingerprint is answered.
+    const typed = useRef('')
 
     const connect = useCallback(async (opts: { user?: string; password?: string; trust?: string; remember?: boolean } = {}) => {
         const t = term.current
@@ -86,9 +92,10 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
         if (p.local) {
             // Local console: no login, no host key; the same terminal events as SSH.
             try {
-                await App.LocalShellOpen(p.sid, p.local.shellId, t.cols, t.rows)
+                const shell = p.local.shellId
+                await attempt.run(() => App.LocalShellOpen(p.sid, shell, t.cols, t.rows))
             } catch (e) {
-                setPhase({k: 'error', message: String(e instanceof Error ? e.message : e)})
+                setPhase({k: 'error', message: errMsg(e)})
                 p.onState('error')
                 return
             }
@@ -96,7 +103,17 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             p.onState('connected')
             return
         }
-        const r = await App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows, !!opts.remember)
+        let r: main.SSHResult
+        try {
+            r = await attempt.run(() => App.SSHOpen(p.sid, p.host.id, opts.user ?? '', opts.password ?? '', opts.trust ?? '', t.cols, t.rows, !!opts.remember))
+        } catch (e) {
+            App.SSHClose(p.sid)
+            typed.current = ''
+            setPhase({k: 'error', message: errMsg(e)})
+            p.onState('error')
+            return
+        }
+        if (r.code !== 'hostkey-unknown') typed.current = ''
         if (r.ok) {
             setPhase({k: 'connected'})
             p.onState('connected')
@@ -215,6 +232,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
     }, [p.active, phase.k])
 
     const submitAuth = () => {
+        typed.current = password
         connect({user, password, trust: trusted.current, remember: login.remember})
         // Profiles without saved passwords: the password is not kept in the tab.
         if (login.forget) setPassword('')
@@ -233,10 +251,13 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                 </div>
             )}
             {phase.k === 'connecting' && (
-                <div className={s.overlay}><Spinner label={p.local ? `Starte ${p.local.name} …` : `Verbinde mit ${p.host.ip} …`} labelPosition="below"/></div>
+                <div className={s.overlay}><div className={s.waiting}>
+                    <Spinner appearance="inverted" label={p.local ? `Starte ${p.local.name} …` : attempt.text || `Verbinde mit ${p.host.ip} …`} labelPosition="below"/>
+                    {!p.local && <Button size="small" onClick={() => App.SSHClose(p.sid)}>Abbrechen</Button>}
+                </div></div>
             )}
             {phase.k === 'auth' && (
-                <div className={s.overlay}>
+                <SessionCard key="auth" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <form className={s.card} onSubmit={e => {
                         e.preventDefault()
                         submitAuth()
@@ -253,26 +274,29 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                             <Caption1>Tipp: Mit einem Anmeldeprofil oder einem SSH-Schlüssel entfällt diese Abfrage.</Caption1>}
                         <div className={s.actions}><Button appearance="primary" type="submit">Verbinden</Button></div>
                     </form>
-                </div>
+                </SessionCard>
             )}
             {phase.k === 'hostkey' && (
-                <div className={s.overlay}>
+                <SessionCard key="hostkey" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <div className={s.card}>
                         <div className={s.head}><ShieldKeyhole20Regular/><Subtitle2>Unbekannter Server</Subtitle2></div>
                         <Body1>Mit {phase.message.startsWith('Sprunghost') ? `dem ${phase.message.split(':')[0]}` : p.host.ip}{' '}wurde noch nie verbunden. Stimmt der Fingerabdruck des Servers?</Body1>
                         <div className={s.mono}>{phase.fingerprint}</div>
                         <div className={s.actions}>
-                            <Button onClick={() => setPhase({k: 'error', message: 'Verbindung abgebrochen'})}>Abbrechen</Button>
+                            <Button onClick={() => {
+                                typed.current = ''
+                                setPhase({k: 'error', message: 'Verbindung abgebrochen'})
+                            }}>Abbrechen</Button>
                             <Button appearance="primary" onClick={() => {
                                 trusted.current = phase.fingerprint
-                                connect({user, password, trust: phase.fingerprint})
+                                connect({user, password: typed.current || password, trust: phase.fingerprint, remember: login.remember})
                             }}>Vertrauen und verbinden</Button>
                         </div>
                     </div>
-                </div>
+                </SessionCard>
             )}
             {phase.k === 'error' && (
-                <div className={s.overlay}>
+                <SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent="error" layout="multiline">
                             <MessageBarBody><MessageBarTitle>{agentTitle(phase.agent) ?? (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
@@ -280,10 +304,15 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}
                                     onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                            {phase.agent && <Button onClick={() => {
+                                login.refresh()
+                                setPhase({k: 'auth', message: '', user})
+                                p.onState('waiting')
+                            }}>Mit Passwort anmelden</Button>}
                             {phase.agent && p.onClose && <Button onClick={p.onClose}>Abbrechen</Button>}
                         </div>
                     </div>
-                </div>
+                </SessionCard>
             )}
         </div>
     )

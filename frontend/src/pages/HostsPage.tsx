@@ -1068,15 +1068,16 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             <Suspense fallback={<Spinner label="Lädt …"/>}>
                                 {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
                                     : x.kind === 'files'
-                                    ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
+                                    ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid} panelOpen={!!editing}
                                                    onClose={() => closeSession(x.sid)}
                                                    onState={st => setSessionState(x.sid, st)}/>
                                     : x.kind === 'ssh' || x.kind === 'local'
-                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid}
+                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid} panelOpen={!!editing}
                                                    onClose={() => closeSession(x.sid)}
                                                    onState={st => setSessionState(x.sid, st)}/>
                                     : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
                                                visible={p.active && activeTab === x.sid && !overlayOpen}
+                                               active={p.active && activeTab === x.sid} panelOpen={!!editing}
                                                onState={st => setSessionState(x.sid, st)}/>}
                             </Suspense>
                         </ErrorBoundary>

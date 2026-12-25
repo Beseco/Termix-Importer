@@ -27,7 +27,7 @@ var (
 
 // FilesOpen connects the file transfer tab sid to an SSH host (same login,
 // jump hosts and host-key checks as the terminal). Returns the start folder.
-func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, remember bool) SSHResult {
+func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, remember bool) (res SSHResult) {
 	if a.locked() {
 		return SSHResult{Code: "error", Message: errLocked.Error()}
 	}
@@ -35,23 +35,37 @@ func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, rem
 	if err != nil {
 		return SSHResult{Code: "error", Message: err.Error()}
 	}
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	defer func() { logResult("Dateien", id, &res) }()
+	defer caught("Dateien", id, &res)
+	a.logAttempt("Dateien", h, password != "")
 	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
 	if !ok {
 		return res
 	}
-	conn, err := sshterm.Dial(sshterm.DefaultConfig(a.store.Dir), tgt)
-	if err != nil {
+	var c *sftp.Client
+	conn, err := sshterm.DialWith(a.sshConfig(ctx, sid, h), tgt, sshterm.StepFiles, func(conn *sshterm.Conn) (err error) {
+		c, err = sftp.NewClient(conn.Client)
+		return err
+	})
+	var use *sshterm.UseError
+	if err != nil && !errors.As(err, &use) {
 		return sshFailure(res, err)
 	}
-	c, err := sftp.NewClient(conn.Client)
 	if err != nil {
-		conn.Close()
 		res.Code, res.Message = "error", "Der Server bietet keine Dateiübertragung (SFTP) an: "+err.Error()
 		return res
 	}
 	a.rememberer(h, "ssh", password, remember)()
 	fs := filexfer.New(c)
-	a.FilesClose(sid)
+	a.closeFiles(sid)
+	if ctx.Err() != nil { // the tab was closed at the last moment
+		fs.Close()
+		conn.Close()
+		res.Code, res.Message = sshterm.CodeCancelled, "Verbindung abgebrochen"
+		return res
+	}
 	filesMu.Lock()
 	files[sid] = &fileSession{conn: conn, fs: fs}
 	filesMu.Unlock()
@@ -201,7 +215,13 @@ func (a *App) FilesRemove(sid string, paths []string) error {
 	return nil
 }
 
+// FilesClose also cancels an attempt that is still running.
 func (a *App) FilesClose(sid string) {
+	a.sess.cancel(sid)
+	a.closeFiles(sid)
+}
+
+func (a *App) closeFiles(sid string) {
 	filesMu.Lock()
 	f := files[sid]
 	delete(files, sid)

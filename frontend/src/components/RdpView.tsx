@@ -2,7 +2,9 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import {Body1, Button, Caption1, Field, Input, makeStyles, Spinner, tokens} from '@fluentui/react-components'
 import {ArrowSync20Regular, Desktop24Regular} from '@fluentui/react-icons'
 import {App, errMsg, EventsOn, Host} from '../api'
+import {useAttempt} from '../lib/attempt'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
+import SessionCard from './SessionCard'
 
 const useStyles = makeStyles({
     area: {
@@ -11,6 +13,7 @@ const useStyles = makeStyles({
     },
     box: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', textAlign: 'center', maxWidth: '420px'},
     dim: {color: tokens.colorNeutralForeground3},
+    plain: {display: 'contents'},
     form: {display: 'flex', flexDirection: 'column', gap: '10px', width: '300px', textAlign: 'left'},
 })
 
@@ -24,6 +27,8 @@ export default function RdpView(p: {
     sid: string
     host: Host
     visible: boolean
+    active: boolean // this tab is in front (visible is also false behind a panel)
+    panelOpen?: boolean
     selfTest?: boolean
     offline?: boolean // hosts from the offline copy or a host file: the password is asked here
     onState: (s: string) => void
@@ -35,6 +40,7 @@ export default function RdpView(p: {
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
     const login = useLoginPrompt(p.host.id)
+    const attempt = useAttempt(p.sid)
     const visibleRef = useRef(p.visible)
     visibleRef.current = p.visible
 
@@ -55,8 +61,8 @@ export default function RdpView(p: {
         const dpr = window.devicePixelRatio || 1
         try {
             if (p.selfTest) await App.EmbedSelfTest(p.sid)
-            else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
-                Math.round(dpr * 100), cred?.user ?? '', cred?.password ?? '', !!cred?.remember)
+            else await attempt.run(() => App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
+                Math.round(dpr * 100), cred?.user ?? '', cred?.password ?? '', !!cred?.remember))
             sync()
         } catch (e) {
             const m = errMsg(e)
@@ -118,7 +124,7 @@ export default function RdpView(p: {
                     </Caption1>
                 </>}
                 {state === 'attached' && <Desktop24Regular/>}
-                {state === 'auth' && <form className={s.form} onSubmit={e => {
+                {state === 'auth' && <SessionCard active={p.active} panelOpen={p.panelOpen} overlay={s.plain}><form className={s.form} onSubmit={e => {
                     e.preventDefault()
                     const cred = {user, password, remember: login.remember}
                     setPassword('') // not kept after the attempt
@@ -131,7 +137,7 @@ export default function RdpView(p: {
                                                    onChange={(_, d) => setPassword(d.value)}/></Field>
                     <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                     <Button appearance="primary" type="submit" disabled={!password}>Verbinden</Button>
-                </form>}
+                </form></SessionCard>}
                 {(state === 'closed' || state === 'error') && <>
                     <Desktop24Regular/>
                     <Body1>{state === 'closed' ? 'Die Remote-Desktop-Sitzung wurde beendet.' : 'Remote Desktop konnte nicht gestartet werden.'}</Body1>

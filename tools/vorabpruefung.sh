@@ -14,7 +14,8 @@ ERWARTET_GITHUB='Beseco/Termix-Importer'
 schritt() { printf '\n== %s\n' "$1"; }
 fehler() { printf '\nABBRUCH: %s\n' "$1" >&2; exit 1; }
 drun() { # Go-Kommando im Container, Projekt über „klaus“ eingebunden
-	docker run --rm --volumes-from klaus -w "$ROOT" "$@"
+	# Übersetztes und geladene Pakete bleiben für den nächsten Lauf liegen; Tests laufen trotzdem immer neu (-count=1).
+	docker run --rm --volumes-from klaus -v test-termix-explorer-gocache:/root/.cache/go-build -v test-termix-explorer-gomod:/go/pkg/mod -w "$ROOT" "$@"
 }
 
 schritt "0/6 Quellordner sauber (Übernahme nach main)"
@@ -52,7 +53,7 @@ schritt "2/6 Oberfläche bauen"
 echo "Oberfläche gebaut"
 
 schritt "3/6 Tests der Pakete unter internal/"
-drun $IMG sh -c "go test ./internal/... ./cmd/... ./tools/raxoon-anmelden/..." || fehler "Tests unter internal/ fehlgeschlagen."
+drun $IMG sh -c "go test -count=1 ./internal/... ./cmd/... ./tools/raxoon-anmelden/..." || fehler "Tests unter internal/ fehlgeschlagen."
 
 schritt "4/6 Tests des Hauptpakets (mit Windows-freiem Ersatz für updates.go)"
 drun -e CGO_ENABLED=0 $IMG sh -c '
@@ -61,7 +62,7 @@ drun -e CGO_ENABLED=0 $IMG sh -c '
 	sed "s/&syscall.SysProcAttr{[^}]*}/\&syscall.SysProcAttr{}/" updates.go > $t/updates.go
 	printf "{\"Replace\":{\"%s/updates.go\":\"%s/updates.go\"}}" "$PWD" "$t" > $t/overlay.json
 	mkdir -p frontend/dist && [ -f frontend/dist/index.html ] || touch frontend/dist/index.html
-	go test -overlay=$t/overlay.json .
+	go test -count=1 -overlay=$t/overlay.json .
 ' || fehler "Tests des Hauptpakets fehlgeschlagen."
 
 schritt "5/6 Windows-Programm vorab bauen und prüfen"

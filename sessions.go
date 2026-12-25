@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -25,23 +27,28 @@ import (
 
 // sessions holds the embedded SSH terminals, local consoles and RDP windows.
 type sessions struct {
-	mu    sync.Mutex
-	ssh   map[string]*sshterm.Session
-	local *localshell.Manager // has its own lock
-	rdp   *rdpembed.Manager
+	mu      sync.Mutex
+	ssh     map[string]*sshterm.Session
+	pending map[string]*context.CancelFunc // connection attempts still running, by tab
+	local   *localshell.Manager            // has its own lock
+	rdp     *rdpembed.Manager
 }
 
 func newSessions() *sessions {
 	return &sessions{
-		ssh:   map[string]*sshterm.Session{},
-		local: localshell.NewManager(),
-		rdp:   rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
+		ssh:     map[string]*sshterm.Session{},
+		pending: map[string]*context.CancelFunc{},
+		local:   localshell.NewManager(),
+		rdp:     rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
 	}
 }
 
 func (s *sessions) closeAll() {
 	closeAllFiles()
 	s.mu.Lock()
+	for _, c := range s.pending {
+		(*c)()
+	}
 	for id, t := range s.ssh {
 		t.Close()
 		delete(s.ssh, id)
@@ -224,7 +231,7 @@ func sshFailure(res SSHResult, err error) SSHResult {
 // SSHOpen connects terminal session sid to host id. password/user/trustKey
 // come from the prompts in the tab; empty means "use what Termix knows".
 // remember saves a typed password after the login (if the profile allows it).
-func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int, remember bool) SSHResult {
+func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols, rows int, remember bool) (res SSHResult) {
 	if a.locked() {
 		return SSHResult{Code: "error", Message: errLocked.Error()}
 	}
@@ -232,14 +239,18 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	if err != nil {
 		return SSHResult{Code: "error", Message: err.Error()}
 	}
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	defer func() { logResult("SSH", id, &res) }()
+	defer caught("SSH", id, &res)
+	a.logAttempt("SSH", h, password != "")
 	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
 	if !ok {
 		return res
 	}
 	tgt.Cols, tgt.Rows = cols, rows
-	cfg := sshterm.DefaultConfig(a.store.Dir)
-	sess, err := sshterm.Connect(cfg, tgt, func(b []byte) {
-		runtime.EventsEmit(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
+	sess, err := sshterm.Connect(a.sshConfig(ctx, sid, h), tgt, func(b []byte) {
+		emitEvent(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b))
 	}, func(err error) {
 		a.sess.mu.Lock()
 		delete(a.sess.ssh, sid)
@@ -248,14 +259,22 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 		if err != nil {
 			msg = err.Error()
 		}
-		runtime.EventsEmit(a.ctx, "ssh:closed", sid, msg)
+		emitEvent(a.ctx, "ssh:closed", sid, msg)
 	})
 	if err != nil {
 		return sshFailure(res, err)
 	}
 	a.sess.mu.Lock()
-	a.sess.ssh[sid] = sess
+	cancelled := ctx.Err() != nil // the tab was closed at the last moment
+	if !cancelled {
+		a.sess.ssh[sid] = sess
+	}
 	a.sess.mu.Unlock()
+	if cancelled {
+		sess.Close()
+		res.Code, res.Message = sshterm.CodeCancelled, "Verbindung abgebrochen"
+		return res
+	}
 	a.rememberer(h, termix.SSH, password, remember)()
 	res.OK = true
 	return res
@@ -291,7 +310,9 @@ func (a *App) SSHResize(sid string, cols, rows int) {
 	_ = a.sess.local.Resize(sid, cols, rows)
 }
 
+// SSHClose also cancels an attempt that is still running.
 func (a *App) SSHClose(sid string) {
+	a.sess.cancel(sid)
 	if s := a.sshSession(sid); s != nil {
 		s.Close()
 		return
@@ -401,13 +422,26 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 	if err != nil {
 		return err
 	}
+	a.logAttempt("RDP", h, typed != "")
+	watch := watchRDP(func() { a.sess.rdp.Close(sid) })
 	err = a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
 		func() {
+			watch.stop()
+			log.Printf("RDP Host %d: Fenster ist da", id)
 			// remember only once the session really came up, not when the helper starts
 			a.rememberer(h, termix.RDP, typed, remember)()
 			runtime.EventsEmit(a.ctx, "rdp:attached", sid)
 		},
-		func(msg string) { runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg) })
+		func(msg string) {
+			watch.stop()
+			msg = watch.message(msg)
+			log.Printf("RDP Host %d: beendet: %s", id, msg)
+			runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg)
+		})
+	if err != nil {
+		watch.stop()
+		log.Printf("RDP Host %d: nicht gestartet: %v", id, err)
+	}
 	return err
 }
 

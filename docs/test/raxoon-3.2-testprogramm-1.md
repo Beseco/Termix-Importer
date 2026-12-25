@@ -1,4 +1,4 @@
-# Raxoon 3.2 – Testanleitung (Stand 3.2.4)
+# Raxoon 3.2 – Testanleitung (Stand 3.2.5)
 
 Ein vollständiger Durchlauf. Du brauchst den Server mit der Zentrale und einen Windows-PC. Haken dran, wenn es so aussieht wie beschrieben. Sonst kurz notieren, was stattdessen passiert ist.
 
@@ -12,7 +12,7 @@ Ein vollständiger Durchlauf. Du brauchst den Server mit der Zentrale und einen 
 Nur bei einer ganz neuen Zentrale: in `.env` zusätzlich `RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen>`, danach `docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>`.
 
 - [ ] Server und Benutzer sind noch da, oben links steht das Raxoon-Symbol.
-- [ ] `https://<Server>:18443/` im Browser zeigt „Raxoon-Zentrale läuft“ mit Version 3.2.4 (die Zertifikatswarnung ist erwartet).
+- [ ] `https://<Server>:18443/` im Browser zeigt „Raxoon-Zentrale läuft“ mit Version 3.2.5 (die Zertifikatswarnung ist erwartet).
 
 ## 1. Als Admin der Zentrale
 
@@ -23,6 +23,8 @@ Nur bei einer ganz neuen Zentrale: in `.env` zusätzlich `RAXOON_ADMIN_TOKEN=<mi
 - [ ] Meldungen erscheinen unten rechts, verdecken keine Knöpfe und lassen sich wegklicken.
 - [ ] Am Server unter „Art der Anmeldung“ ein Anmeldeprofil wählen, speichern, Raxoon neu starten und den Server wieder öffnen: Das Profil steht noch da.
 - [ ] Diesen Server verbinden: Mit gespeichertem Passwort im Profil kommt keine Abfrage (beim ersten Mal nur die Frage, ob das Passwort an diese Adresse darf).
+- [ ] Server mit dem Profil „Supertux“ verbinden: Es kommt sofort die Passwortabfrage, oder (bei der Anmeldeart „SSH-Schlüssel“) die Verbindung mit dem Schlüssel aus Bitwarden. Ist Bitwarden gesperrt, steht das da; nach spätestens 30 Sekunden kommt eine Meldung mit „Nochmal versuchen“ und „Mit Passwort anmelden“.
+- [ ] Falsches Passwort eingeben: „Benutzer oder Passwort falsch“. Einen ausgeschalteten Server verbinden: Meldung nach etwa 20 Sekunden.
 - [ ] Bei einem Server ohne Profil oben bei „Benutzer“ einen Namen eintragen: Die Passwortabfrage schlägt diesen Namen vor, nicht dein Konto. Zurück auf „Keine“ entfernt ein Profil wirklich.
 - [ ] „Sync → Regeln“: Es gibt die Spalte „Anmeldeprofil“ und nirgends Termix-Zugangsdaten. Für einen Ordner ein Profil wählen, speichern, unter „Vorschau & Sync“ abfragen und übernehmen: Die neuen Server stehen in der Zentrale im richtigen Ordner und haben dieses Profil.
 

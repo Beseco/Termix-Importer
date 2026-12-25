@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -125,11 +126,15 @@ var (
 	askTrust = func(ctx context.Context, title, msg string) bool {
 		res, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type: runtime.QuestionDialog, Title: title, Message: msg,
-			Buttons: []string{"Ja, verwenden", "Nein"}, DefaultButton: "Nein", CancelButton: "Nein",
+			Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No",
 		})
-		return err == nil && res == "Ja, verwenden"
+		return err == nil && dialogYes(res)
 	}
 )
+
+// dialogYes: Windows ignores the button texts of a question, always shows Yes/No
+// in its own language and answers "Yes" or "No".
+func dialogYes(answer string) bool { return answer == "Yes" }
 
 // profileTrusted: may the saved password of profile name go to this host's
 // address? Asks once per (Termix server, host, address, profile) and remembers a yes.
@@ -167,7 +172,15 @@ func (a *App) confirmTrust(h termix.Host, name, title, msg string) bool {
 	if denied && time.Now().Before(until) {
 		return false
 	}
-	if a.ctx == nil || !askTrust(a.ctx, title, msg) {
+	yes := false
+	if a.ctx != nil {
+		log.Printf("Anmeldeprofil: Rückfrage zu Host %d wartet auf Antwort", h.ID)
+		a.status("", "Bitte die Rückfrage im eigenen Fenster beantworten …", 0)
+		yes = askTrust(a.ctx, title, msg)
+		log.Printf("Anmeldeprofil: Rückfrage zu Host %d beantwortet, erlaubt=%v", h.ID, yes)
+		a.status("", "Verbinde …", 20*time.Second)
+	}
+	if !yes {
 		trustDenyMu.Lock()
 		trustDeny[key] = time.Now().Add(20 * time.Second)
 		trustDenyMu.Unlock()
