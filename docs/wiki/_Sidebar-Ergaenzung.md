@@ -7,6 +7,7 @@ Stand Raxoon 3 (2026-12-23).
 
 **Funktionen**
 - [Anmeldeprofile](Anmeldeprofile)
+- [Team-Zugänge](Team-Zugaenge)
 - [VNC-Server öffnen](VNC)
 - [Serveransicht und Live-Zustand](Serveransicht)
 - [Lokale Konsole, auch als Administrator](Lokale-Konsole)

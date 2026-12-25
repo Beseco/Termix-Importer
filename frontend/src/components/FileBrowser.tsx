@@ -51,7 +51,7 @@ import {
     LockClosed20Regular,
     ShieldKeyhole20Regular,
 } from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host, isKeyProblem, keyProblemTitle, main} from '../api'
+import {App, errMsg, EventsOn, Host, isKeyProblem, isTeamProblem, keyProblemTitle, main, OWN_LOGIN, TEAM_TITLE} from '../api'
 import {filexfer} from '../../wailsjs/go/models'
 import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
 import {ConfirmDialog, PromptDialog} from './dialogs'
@@ -99,7 +99,7 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string; agent?: string }
+    | { k: 'error'; message: string; agent?: string; team?: number }
     | { k: 'ready' }
 
 export default function FileBrowser(p: { sid: string; host: Host; active: boolean; panelOpen?: boolean; onClose?: () => void; onState: (s: string) => void }) {
@@ -170,7 +170,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
         else if (r.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
         else {
-            setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined})
+            setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined, team: isTeamProblem(r.code) ? r.teamHost : undefined})
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -295,11 +295,15 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                     {phase.k === 'error' && (<SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.plain}>
                         <div className={s.card}>
                             <MessageBar intent="error" layout="multiline">
-                                <MessageBarBody><MessageBarTitle>{phase.agent ? keyProblemTitle(phase.agent) : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
+                                <MessageBarBody><MessageBarTitle>{phase.team ? TEAM_TITLE : phase.agent ? keyProblemTitle(phase.agent) : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                             </MessageBar>
                             <div className={s.actions}>
                                 <Button appearance="primary" icon={<ArrowSync20Regular/>}
                                         onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                            {!!phase.team && <Button onClick={async () => {
+                                await App.UseOwnLogin(p.sid, phase.team!)
+                                connect({user, password, trust: trusted.current})
+                            }}>{OWN_LOGIN}</Button>}
                                 {phase.agent && <Button onClick={() => {
                                     login.refresh()
                                     setPhase({k: 'auth', message: ''})

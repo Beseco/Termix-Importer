@@ -103,6 +103,11 @@ export const LOGIN_METHOD_LABEL: Record<string, string> = {
 /** A profile may keep a password in the Windows Credential Manager. */
 export const profileCanSave = (p: logins.Profile) => p.allowSave && p.method === 'password'
 
+/** The team login of the server (or of a jump host) cannot be used; teamHost says which one. */
+export const isTeamProblem = (code: string) => code === 'team-login'
+export const TEAM_TITLE = 'Team-Zugang nicht nutzbar'
+export const OWN_LOGIN = 'Mit eigener Anmeldung'
+
 /** Problems with an SSH key (agent or stored in Raxoon): try again or use a password. */
 export const isKeyProblem = (code: string) => code.startsWith('agent-') || code.startsWith('key-')
 export const keyProblemTitle = (code: string) =>

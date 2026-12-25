@@ -107,7 +107,9 @@ func (a *App) stepConfig(ctx context.Context, sid, kind string, h termix.Host) s
 // logAttempt notes how a host is about to be connected. Never a secret or a user name.
 func (a *App) logAttempt(kind string, h termix.Host, typed bool) {
 	how := "ohne Anmeldeprofil"
-	if name := logins.FromTags(h.Tags); name != "" {
+	if c := a.teamLoginAt(h.ID); c != nil {
+		how = fmt.Sprintf("Team-Zugang Nr. %d", c.ID)
+	} else if name := logins.FromTags(h.Tags); name != "" {
 		r := a.resolveProfile(name, false)
 		how = "Anmeldeprofil nicht vorhanden"
 		if r.Found {

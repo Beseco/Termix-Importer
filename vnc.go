@@ -55,6 +55,21 @@ func (a *App) VNCOpen(sid string, id int, password, trustKey string, asked, reme
 	if h.IP == "" {
 		return SSHResult{Code: "error", Message: "Host hat keine Adresse"}
 	}
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	defer func() { logResult("VNC", id, &res) }()
+	defer caught("VNC", id, &res)
+	a.logAttempt("VNC", h, password != "")
+	at := attempt{ctx, sid}
+	var team *teamLogin
+	if password == "" { // a typed password is the user's own login
+		if team, err = a.teamLogin(at, h, termix.VNC); err != nil {
+			return teamFailure(res, err)
+		}
+		if team != nil {
+			h = team.Host
+		}
+	}
 	port := h.Port
 	if port == 0 {
 		port = h.VNCPort
@@ -63,25 +78,24 @@ func (a *App) VNCOpen(sid string, id int, password, trustKey string, asked, reme
 		port = 5900
 	}
 	res.Address = net.JoinHostPort(h.IP, strconv.Itoa(port))
-	ctx, done := a.sess.begin(sid)
-	defer done()
-	defer func() { logResult("VNC", id, &res) }()
-	defer caught("VNC", id, &res)
-	a.logAttempt("VNC", h, password != "")
-	pw, hint := a.vncPassword(h, password, asked)
+	pw, hint := "", ""
+	if team != nil {
+		pw = team.Secret
+	} else {
+		pw, hint = a.vncPassword(h, password, asked)
+	}
 	if hint != "" {
 		res.Code, res.Message = sshterm.CodeAuth, hint
 		return res
 	}
-	jumps, err := a.jumpChain(h, password)
+	jumps, err := a.jumpChain(at, h, password)
 	if err != nil {
-		res.Code, res.Message = "error", err.Error()
-		return res
+		return teamFailure(res, err)
 	}
 	sess, err := vnc.Connect(a.stepConfig(ctx, sid, "VNC", h),
 		sshterm.Target{Jumps: jumps, Address: h.IP, Port: port, TrustKey: trustKey}, pw, a.locked)
 	if err != nil {
-		return sshFailure(res, err)
+		return a.teamRefused(at, h, password, sshFailure(res, err), err)
 	}
 	a.sess.mu.Lock()
 	old := a.sess.vnc[sid]

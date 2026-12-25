@@ -55,6 +55,18 @@ type HostAccess struct {
 	Domain  string `json:"domain,omitempty"`
 	Tier    int    `json:"tier"`
 	Reason  string `json:"reason,omitempty"` // why it is greyed out
+	// Credential is the team login at this host (nil = none); it goes before every other login.
+	Credential *HostCredential `json:"credential,omitempty"`
+}
+
+// HostCredential names a team login of the Zentrale (shared password or SSH key), never its secret.
+type HostCredential struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`               // password | key
+	Usable   bool   `json:"usable"`             // this user may connect with it
+	Reason   string `json:"reason,omitempty"`   // why not
+	Username string `json:"username,omitempty"` // "" = the user of the host
 }
 
 // ReadFile reads a host file (plain JSON).

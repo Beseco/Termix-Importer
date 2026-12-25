@@ -66,6 +66,9 @@ Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den 
 - Die Datenbank hat nur eine Verbindung: In einer Transaktion nie `s.db` oder `s.audit` benutzen (hängt), sondern `auditTo` und Funktionen mit `querier`.
 - `testdata/zentrale-3.2.sqlite` stammt aus einer echten Zentrale 3.2; nicht neu erzeugen.
 - Tests von `internal/zentrale` mit `--tmpfs /tmp:exec,mode=1777` starten: 15 statt 100 Sekunden (in vier Teilen gleichzeitig).
+- In Raxoon: `teamlogin.go`. Neue Verbindungswege holen den Zugang über `teamLogin` und verbinden nur zu `team.Host` aus der Antwort, nie zum Server aus der geladenen Liste. Fehler laufen über `teamFailure`/`teamRefused` (Code `team-login`), nie still auf eine andere Anmeldung ausweichen.
+- Prüfen: `tools/test-teamzugaenge.sh` (echte Zentrale und SSH-Server), `frontend/tests/teamzugaenge.cjs`.
+- Oberfläche: Mehrere Kästchen nie in ein Fluent-`Field` setzen (alle bekommen dieselbe Kennung, ein Klick auf den Namen trifft das erste). Stattdessen `Choices` in `AdminPage.tsx`.
 
 ### Sync-Ziel
 - Der Sync am PC (Oberfläche und `sync`-Befehl) schreibt bei `HostSource == central` über `hoststore.SyncTarget` in die Zentrale, sonst nach Termix (`service.go`, `syncTarget`). Host-IDs gelten nur am jeweiligen Speicherort: Der Sync-Stand liegt je Ziel unter `store.StateKey`, und ein Plan wird nur am Ziel seiner Vorschau ausgeführt.

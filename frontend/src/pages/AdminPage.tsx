@@ -2,7 +2,7 @@ import {ReactNode, useCallback, useEffect, useMemo, useState} from 'react'
 import {
     Badge, Button, Caption1, Checkbox, Combobox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface,
     DialogTitle, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Radio, RadioGroup, Spinner, Switch, Tab,
-    Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, TabList, Text, tokens,
+    Textarea,    Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, TabList, Text, tokens,
 } from '@fluentui/react-components'
 import {
     Add20Regular, ArrowClockwise20Regular, ArrowDownload20Regular, Checkmark20Regular, Delete20Regular, Edit20Regular,
@@ -16,9 +16,9 @@ import ImportTermixTab from './ImportTermixTab'
 import {useNotify} from '../components/notify'
 import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
 import {
-    AUTH_LABEL, call, centralChanged, CAudit, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL, useCentralVersion} from '../lib/central'
+    AUTH_LABEL, call, centralChanged, CAudit, CCredential, CCredentials, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL, useCentralVersion} from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server'
+type Tab = 'users' | 'groups' | 'grants' | 'team' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server'
 
 interface Data {
     me: CMe | null
@@ -115,6 +115,7 @@ export default function AdminPage() {
                 <Tab value="users">Benutzer ({d.users.length})</Tab>
                 <Tab value="groups">Gruppen ({d.groups.length})</Tab>
                 <Tab value="grants">Freigaben ({d.grants.length})</Tab>
+                <Tab value="team">Team-Zugänge</Tab>
                 {d.settings?.deviceLogin && <Tab value="devices">Geräte</Tab>}
                 <Tab value="import">Aus Termix übernehmen</Tab>
                 <Tab value="settings">Tier-Konten &amp; Export</Tab>
@@ -133,6 +134,7 @@ export default function AdminPage() {
                 {tab === 'users' && <UsersTab d={d} run={run}/>}
                 {tab === 'groups' && <GroupsTab d={d} run={run}/>}
                 {tab === 'grants' && <GrantsTab d={d} run={run} reload={load}/>}
+                {tab === 'team' && <TeamTab d={d} run={run}/>}
                 {tab === 'devices' && <DevicesTab run={run}/>}
                 {tab === 'policy' && d.me.admin && <PolicyTab policy={d.me.policy} run={run}/>}
                 {tab === 'backup' && d.me.admin && <BackupTab reload={() => {
@@ -198,6 +200,20 @@ function PasswordField(p: { value: string; onChange: (v: string) => void; label:
                 <Button onClick={() => p.onChange(randomPassword())}>Erzeugen</Button>
             </div>
         </Field>
+    )
+}
+
+/**
+ * Heading for a list of checkboxes. Never use Field for that: it hands the same id to
+ * every checkbox inside, and a click on any label then ticks the first one.
+ */
+function Choices(p: { label: string; hint?: string; children: ReactNode }) {
+    return (
+        <div role="group" aria-label={p.label}>
+            <Text block>{p.label}</Text>
+            {p.children}
+            {p.hint && <Caption1 block style={{color: tokens.colorNeutralForeground3}}>{p.hint}</Caption1>}
+        </div>
     )
 }
 
@@ -337,7 +353,7 @@ function UserDialog(p: { user: CUser | 'new' | null; groups: CGroup[]; pwMode: b
             </Field>
             {isNew && p.pwMode && <PasswordField label="Startpasswort" value={password} onChange={setPassword}
                                                  hint="Leer lassen, um es später zu setzen. Mindestens 10 Zeichen. Persönlich weitergeben. Bei der ersten Anmeldung verlangt Raxoon ein eigenes Passwort."/>}
-            <Field label="Gruppen"><GroupChecks groups={p.groups} value={member} onChange={setMember}/></Field>
+            <Choices label="Gruppen"><GroupChecks groups={p.groups} value={member} onChange={setMember}/></Choices>
         </FormDialog>
     )
 }
@@ -451,7 +467,7 @@ function GroupDialog(p: { group: CGroup | 'new' | null; users: CUser[]; ldap: bo
                    </>}>
                 <Input value={ad} onChange={(_, x) => setAd(x.value)} placeholder="CN=Raxoon-Nutzer,OU=Gruppen,DC=firma,DC=local"/>
             </Field>
-            <Field label="Mitglieder (zusätzlich zur AD-Gruppe)">
+            <Choices label="Mitglieder (zusätzlich zur AD-Gruppe)">
                 {p.users.length === 0 ? <Caption1>Es gibt noch keine Benutzer.</Caption1> : (
                     <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
                         {p.users.map(u => (
@@ -465,7 +481,7 @@ function GroupDialog(p: { group: CGroup | 'new' | null; users: CUser[]; ldap: bo
                         ))}
                     </div>
                 )}
-            </Field>
+            </Choices>
         </FormDialog>
     )
 }
@@ -541,6 +557,155 @@ function GrantsTab(p: { d: Data; run: Run; reload: () => void }) {
             „{del ? groupName(del.groupId) : ''}“ verliert „{del ? PERM_LABEL[del.perm] : ''}“ an {del ? where(del) : ''}.
         </ConfirmDialog>
     </>)
+}
+
+// ── Team-Zugänge ──────────────────────────────────────────
+
+const KIND_LABEL: Record<string, string> = {password: 'Passwort', key: 'SSH-Schlüssel'}
+
+/** Shared passwords and SSH keys. What is stored is never shown again, only replaced. */
+function TeamTab(p: { d: Data; run: Run }) {
+    const {groups, targets} = p.d
+    const [data, setData] = useState<CCredentials | null>(null)
+    const [error, setError] = useState('')
+    const [edit, setEdit] = useState<CCredential | 'new' | null>(null)
+    const [del, setDel] = useState<CCredential | null>(null)
+    const load = useCallback(async () => {
+        try {
+            setData(await call<CCredentials>('GET', 'credentials'))
+            setError('')
+        } catch (e) {
+            setError(errMsg(e))
+        }
+    }, [])
+    useEffect(() => {
+        void load()
+    }, [load, p.d]) // also after „Neu laden“
+    const run: Run = async (what, f, ok) => {
+        const done = await p.run(what, f, ok)
+        await load()
+        return done
+    }
+    const on = data?.status.state === 'an'
+    const list = data?.credentials ?? []
+    const hostNames = (c: CCredential) => (c.hosts ?? []).map(id => targets.hosts.find(h => h.id === id)?.name ?? `#${id}`)
+    return (
+        <Section title="Team-Zugänge"
+                 description="Gemeinsame Passwörter und SSH-Schlüssel, z. B. für Switche. Berechtigte Kollegen verbinden sich damit, ohne das Passwort zu kennen. Einem Server ordnest du den Zugang beim Bearbeiten des Servers zu. Jede Verwendung steht im Protokoll.">
+            {error && <MessageBar intent="error" layout="multiline"><MessageBarBody>{error} – Team-Zugänge gibt es ab Zentrale 3.3.</MessageBarBody></MessageBar>}
+            {!data && !error && <Spinner size="tiny" label="Wird gelesen …"/>}
+            {data && !on && <MessageBar intent="warning" layout="multiline"><MessageBarBody>
+                {data.status.message} Wie das geht, steht in der Anleitung „Zentrale einrichten“.
+            </MessageBarBody></MessageBar>}
+            {data && <>
+                <div><Button appearance="primary" icon={<Add20Regular/>} disabled={!on} onClick={() => setEdit('new')}>Team-Zugang anlegen</Button></div>
+                {list.length > 0 && <div style={{overflowX: 'auto'}}><Table size="small" style={{minWidth: 640}}>
+                    <TableHeader><TableRow>
+                        <TableHeaderCell>Name</TableHeaderCell>
+                        <TableHeaderCell>Art</TableHeaderCell>
+                        <TableHeaderCell>Benutzer</TableHeaderCell>
+                        <TableHeaderCell>Berechtigte Gruppen</TableHeaderCell>
+                        <TableHeaderCell>Server</TableHeaderCell>
+                        <TableHeaderCell style={{width: 90}}/>
+                    </TableRow></TableHeader>
+                    <TableBody>
+                        {list.map(c => (
+                            <TableRow key={c.id}>
+                                <TableCell><b>{c.name}</b></TableCell>
+                                <TableCell style={{wordBreak: 'break-all'}}>{KIND_LABEL[c.kind]}{c.keyType && <Caption1 block>{c.keyType} · {c.fingerprint}</Caption1>}</TableCell>
+                                <TableCell style={{wordBreak: 'break-all'}}>{c.username || <Caption1>wie am Server</Caption1>}</TableCell>
+                                <TableCell>
+                                    <div style={{display: 'flex', gap: 4, flexWrap: 'wrap'}}>
+                                        {groups.filter(g => c.groups?.includes(g.id)).map(g => <Badge key={g.id} appearance="tint">{g.name}</Badge>)}
+                                        {!c.groups?.length && <span style={red}>Niemand – bitte Gruppe wählen</span>}
+                                    </div>
+                                </TableCell>
+                                <TableCell title={hostNames(c).join(', ')}>{hostNames(c).length > 3 ? `${hostNames(c).slice(0, 3).join(', ')} und ${hostNames(c).length - 3} weitere`
+                                    : hostNames(c).join(', ') || <Caption1>noch keinem zugeordnet</Caption1>}</TableCell>
+                                <TableCell>
+                                    <Actions>
+                                        <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title="Bearbeiten oder ersetzen" disabled={!on} onClick={() => setEdit(c)}/>
+                                        <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Löschen" onClick={() => setDel(c)}/>
+                                    </Actions>
+                                </TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table></div>}
+                {!list.length && <Caption1>Noch keine Team-Zugänge.</Caption1>}
+            </>}
+            {edit && <TeamDialog cred={edit === 'new' ? null : edit} groups={groups} run={run} onClose={() => setEdit(null)}/>}
+            <ConfirmDialog open={!!del} title="Team-Zugang löschen?" confirmLabel="Endgültig löschen" danger
+                           onConfirm={async () => {
+                               if (del) await run('Team-Zugang nicht gelöscht', () => call('DELETE', `credentials/${del.id}`), `Team-Zugang „${del.name}“ gelöscht`)
+                           }} onClose={() => setDel(null)}>
+                „{del?.name}“ wird gelöscht. {del?.hosts?.length ? `${del.hosts.length === 1 ? 'Ein Server verliert' : `${del.hosts.length} Server verlieren`} damit den Team-Zugang: ${hostNames(del).slice(0, 10).join(', ')}${del.hosts.length > 10 ? ' …' : ''}. Dort gilt dann wieder die eigene Anmeldung.` : 'Er ist keinem Server zugeordnet.'}
+                {' '}Am Gerät selbst ändert sich nichts: Das Passwort bzw. der Schlüssel gilt dort weiter.
+            </ConfirmDialog>
+        </Section>
+    )
+}
+
+/** Mounted only while open, so nothing typed outlives the dialog. */
+function TeamDialog(p: { cred: CCredential | null; groups: CGroup[]; run: Run; onClose: () => void }) {
+    const c = p.cred
+    const [name, setName] = useState(c?.name ?? '')
+    const [kind, setKind] = useState<string>(c?.kind ?? 'password')
+    const [username, setUsername] = useState(c?.username ?? '')
+    const [secret, setSecret] = useState('')
+    const [passphrase, setPassphrase] = useState('')
+    const [member, setMember] = useState<Set<number>>(new Set(c?.groups ?? []))
+    const keep = !!c && c.kind === kind // empty = what is stored stays
+    const secretHint = keep ? 'Gespeichert. Der Inhalt wird nie angezeigt. Leer lassen = bleibt, ausfüllen = ersetzen.' : undefined
+    const save = () => p.run(c ? 'Team-Zugang nicht gespeichert' : 'Team-Zugang nicht angelegt',
+        () => call(c ? 'PUT' : 'POST', c ? `credentials/${c.id}` : 'credentials',
+            {name: name.trim(), kind, username: username.trim(), secret, passphrase: kind === 'key' ? passphrase : '', groups: [...member]}),
+        c ? 'Team-Zugang gespeichert' : `Team-Zugang „${name.trim()}“ angelegt`)
+    return (
+        <FormDialog open title={c ? 'Team-Zugang bearbeiten' : 'Team-Zugang anlegen'} confirm={c ? 'Speichern' : 'Anlegen'}
+                    disabled={!name.trim() || !keep && !secret.trim() || kind === 'key' && !!passphrase && !secret.trim()} onConfirm={save} onClose={p.onClose}>
+            <Field label="Name" required>
+                <Input value={name} onChange={(_, x) => setName(x.value)} autoFocus placeholder="z. B. Switche Rathaus"/>
+            </Field>
+            <Field label="Art">
+                <RadioGroup layout="horizontal" value={kind} onChange={(_, x) => {
+                    setKind(x.value)
+                    setSecret('')
+                    setPassphrase('')
+                }}>
+                    <Radio value="password" label="Passwort"/>
+                    <Radio value="key" label="SSH-Schlüssel"/>
+                </RadioGroup>
+            </Field>
+            <Field label="Benutzername am Gerät" hint="Leer lassen = Benutzer, der am Server eingetragen ist. Für Remote Desktop auch DOMÄNE\benutzer.">
+                <Input value={username} onChange={(_, x) => setUsername(x.value)} autoComplete="off" spellCheck={false}/>
+            </Field>
+            {kind === 'password' ? <Field label={keep ? 'Neues Passwort' : 'Passwort'} required={!keep} hint={secretHint}>
+                <Input type="password" value={secret} onChange={(_, x) => setSecret(x.value)} autoComplete="new-password"/>
+            </Field> : <>
+                <Field label={keep ? 'Neuer privater SSH-Schlüssel' : 'Privater SSH-Schlüssel'} required={!keep}
+                       hint={secretHint ?? 'Inhalt der Schlüsseldatei einfügen (OpenSSH oder PEM). Bitte einen eigenen Schlüssel für das Team, nie einen persönlichen.'}>
+                    <Textarea value={secret} onChange={(_, x) => setSecret(x.value)} rows={5} spellCheck={false}
+                              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" style={{fontFamily: tokens.fontFamilyMonospace}}/>
+                </Field>
+                <Field label="Passphrase des Schlüssels" hint="Nur, wenn der Schlüssel eine hat.">
+                    <Input type="password" value={passphrase} onChange={(_, x) => setPassphrase(x.value)} autoComplete="new-password"/>
+                </Field>
+            </>}
+            <Choices label="Diese Gruppen dürfen den Zugang benutzen"
+                   hint="Zusätzlich brauchen sie am Server die Freigabe „Verbinden“. Auch Admins der Zentrale brauchen dafür eine dieser Gruppen.">
+                <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
+                    {p.groups.map(g => <Checkbox key={g.id} label={g.name} checked={member.has(g.id)} onChange={(_, x) => {
+                        const n = new Set(member)
+                        if (x.checked) n.add(g.id)
+                        else n.delete(g.id)
+                        setMember(n)
+                    }}/>)}
+                </div>
+            </Choices>
+            {!member.size && <MessageBar intent="info"><MessageBarBody>Ohne Gruppe kann sich niemand damit verbinden.</MessageBarBody></MessageBar>}
+        </FormDialog>
+    )
 }
 
 // ── Geräte ────────────────────────────────────────────────

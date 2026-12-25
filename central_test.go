@@ -139,7 +139,7 @@ func TestCentralModeEndToEnd(t *testing.T) {
 	if lg := a.login(hostA); lg.User != "Nachname" {
 		t.Errorf("Verbindungsbenutzer für Tier 3: %+v", lg)
 	}
-	if tgt, res, ok := a.sshTarget(mustHost(t, a, byName["D"]), "", "", ""); ok || res.Message == "" || tgt.Address != "" {
+	if tgt, res, ok := a.sshTarget(attempt{}, mustHost(t, a, byName["D"]), "", "", ""); ok || res.Message == "" || tgt.Address != "" {
 		t.Errorf("SSH zu D muss abgelehnt werden: %+v", res)
 	}
 	// Termix-only functions are not offered.

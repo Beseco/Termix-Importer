@@ -645,9 +645,17 @@ func (a *App) ConnectHost(id int) (string, error) {
 	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
 	if h.ConnectionType == termix.RDP {
 		// Own window via the RDP helper: it can take the password from Termix.
-		if err := a.openRDPWindow(h); err == nil {
+		err := a.openRDPWindow(h)
+		if err == nil {
 			return termix.RDP, nil
 		}
+		var te *teamError
+		if errors.As(err, &te) { // never silently another login
+			return "", te
+		}
+	}
+	if c := a.teamLoginAt(id); c != nil && h.ConnectionType != termix.RDP {
+		return "", errors.New("Für diesen Server gilt der Team-Zugang „" + c.Name + "“. Er bleibt in Raxoon und kann nicht an ein eigenes Terminal-Fenster übergeben werden. Bitte die Sitzung als Tab öffnen (Einstellungen: „Sitzungen in eigenen Fenstern öffnen“ ausschalten).")
 	}
 	if h.ConnectionType == termix.SSH || h.ConnectionType == "" {
 		// External ssh.exe says nothing when the agent is missing: check first.

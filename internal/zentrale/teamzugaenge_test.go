@@ -355,7 +355,7 @@ func TestTeamZugangZuordnen(t *testing.T) {
 			if h.ID == x.sprung && h.Credential != nil {
 				t.Errorf("%s: Zugang am falschen Server", user)
 			}
-			if h.ID == x.sw && (h.Credential == nil || h.Credential.Usable != usable || (h.Credential.Reason == "") != usable) {
+			if h.ID == x.sw && (h.Credential == nil || h.Credential.Usable != usable || (h.Credential.Reason == "") != usable || (h.Credential.Username == "admin") != usable) {
 				t.Errorf("%s: %+v", user, h.Credential)
 			}
 		}

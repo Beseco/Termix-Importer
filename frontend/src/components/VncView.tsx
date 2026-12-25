@@ -5,7 +5,7 @@ import {
 } from '@fluentui/react-components'
 import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, ClipboardPaste20Regular, Keyboard20Regular, LockClosed20Regular, LockOpen16Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host, main} from '../api'
+import {App, errMsg, EventsOn, Host, isTeamProblem, main, OWN_LOGIN, TEAM_TITLE} from '../api'
 import {useAttempt} from '../lib/attempt'
 import {VncChannel} from '../lib/vncChannel'
 import {ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
@@ -41,7 +41,7 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string; ended?: boolean }
+    | { k: 'error'; message: string; ended?: boolean; team?: number }
     | { k: 'connected' }
 
 // More than this is not a text someone wants to paste.
@@ -137,7 +137,7 @@ export default function VncView(p: { sid: string; host: Host; active: boolean; p
             setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
             p.onState('waiting')
         } else {
-            setPhase({k: 'error', message: r.message})
+            setPhase({k: 'error', message: r.message, team: isTeamProblem(r.code) ? r.teamHost : undefined})
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,11 +267,15 @@ export default function VncView(p: { sid: string; host: Host; active: boolean; p
                 <SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent={phase.ended ? 'warning' : 'error'} layout="multiline">
-                            <MessageBarBody><MessageBarTitle>{phase.ended ? 'Verbindung beendet' : 'Keine Verbindung'}</MessageBarTitle>{phase.message}</MessageBarBody>
+                            <MessageBarBody><MessageBarTitle>{phase.team ? TEAM_TITLE : phase.ended ? 'Verbindung beendet' : 'Keine Verbindung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                         </MessageBar>
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}
                                     onClick={() => connect({password: '', asked: false})}>{phase.ended ? 'Neu verbinden' : 'Erneut versuchen'}</Button>
+                            {!!phase.team && <Button onClick={async () => {
+                                await App.UseOwnLogin(p.sid, phase.team!)
+                                connect({password: '', asked: false})
+                            }}>{OWN_LOGIN}</Button>}
                         </div>
                     </div>
                 </SessionCard>

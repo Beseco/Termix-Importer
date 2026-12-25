@@ -52,6 +52,8 @@ type Error struct {
 	Code        string
 	Message     string
 	Fingerprint string
+	Refused     bool // the server refused password or key
+	HopID       int  // Hop.ID of the jump host it is about; 0 = the target
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -73,6 +75,7 @@ type Target struct {
 
 // Hop is one jump host with its own login.
 type Hop struct {
+	ID        int // the caller's number, comes back in Error.HopID
 	Name      string
 	Address   string
 	Port      int
@@ -286,6 +289,7 @@ func dialRaw(cfg Config, g *guard, t Target, addr string) (net.Conn, []*ssh.Clie
 			closeHops()
 			var e *Error
 			if errors.As(err, &e) {
+				e.HopID = h.ID
 				e.Message = "Sprunghost " + h.Name + ": " + e.Message
 				if e.Code == CodeAuth && !h.NeedAgent { // the prompt in the tab is for the target, not the jump host
 					e.Code = "error"
@@ -455,13 +459,13 @@ func handshake(cfg Config, g *guard, conn net.Conn, addr, user string, t Target,
 				return nil, &Error{Code: CodeAgentRejected, Message: "Der Server hat den Schlüssel abgelehnt. Ist der richtige Schlüssel in Bitwarden hinterlegt (und für diesen Benutzer auf dem Server eingetragen)?"}
 			}
 			if t.KeyOnly && t.Password == "" {
-				return nil, &Error{Code: CodeKeyRejected, Message: keyRejectedMsg}
+				return nil, &Error{Code: CodeKeyRejected, Message: keyRejectedMsg, Refused: true}
 			}
 			msg := "Anmeldung fehlgeschlagen"
 			if t.Password != "" {
 				msg = "Benutzer oder Passwort falsch"
 			}
-			return nil, &Error{Code: CodeAuth, Message: msg}
+			return nil, &Error{Code: CodeAuth, Message: msg, Refused: true}
 		}
 		return nil, err
 	}

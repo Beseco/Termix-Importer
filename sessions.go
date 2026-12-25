@@ -33,6 +33,7 @@ type sessions struct {
 	vnc     map[string]*vnc.Session
 	live    map[string]*liveConn           // server views showing the live state
 	pending map[string]*context.CancelFunc // connection attempts still running, by tab
+	own     map[ownLogin]bool              // tabs that connect without the team login of a host
 	local   *localshell.Manager            // has its own lock
 	rdp     *rdpembed.Manager
 }
@@ -43,6 +44,7 @@ func newSessions() *sessions {
 		vnc:     map[string]*vnc.Session{},
 		live:    map[string]*liveConn{},
 		pending: map[string]*context.CancelFunc{},
+		own:     map[ownLogin]bool{},
 		local:   localshell.NewManager(),
 		rdp:     rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
 	}
@@ -145,12 +147,15 @@ type SSHResult struct {
 	Fingerprint string `json:"fingerprint"`
 	User        string `json:"user"`
 	Address     string `json:"address"`
+	// TeamHost (code team-login): the host whose team login failed, see UseOwnLogin.
+	TeamHost int `json:"teamHost"`
 }
 
 // jumpChain resolves the host's Termix jump hosts with their own logins.
 // A hop that names the same login profile as the target also gets the
 // password typed for the target (typed), once the user confirmed that.
-func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
+// A hop with a team login gets that one instead.
+func (a *App) jumpChain(at attempt, h termix.Host, typed string) ([]sshterm.Hop, error) {
 	target := logins.FromTags(h.Tags)
 	var hops []sshterm.Hop
 	for _, id := range h.JumpHostIDs {
@@ -163,12 +168,18 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 		}
 		jh := termix.Host{ID: j.ID, Name: j.Name, IP: j.IP, Username: j.Username, AuthType: j.AuthType, CredentialID: j.CredentialID,
 			OverrideCredentialUsername: j.OverrideCredentialUsername, ConnectionType: termix.SSH, Raw: j.Raw, Tags: j.Tags}
+		if team, err := a.teamLogin(at, j, termix.SSH); err != nil {
+			return nil, err
+		} else if team != nil {
+			hops = append(hops, team.hop())
+			continue
+		}
 		lg := a.login(jh)
 		port := j.Port
 		if j.ConnectionType != termix.SSH && j.SSHPort > 0 {
 			port = j.SSHPort
 		}
-		hop := sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
+		hop := sshterm.Hop{ID: j.ID, Name: j.Name, Address: j.IP, Port: port, User: lg.User,
 			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword, KeyOnly: lg.KeyOnly}
 		if _, r, ok := a.profileLogin(jh); ok {
 			hop.AuthHint = profileHint(r)
@@ -192,9 +203,25 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 
 // sshTarget builds the SSH target of a host: login profile or Termix login
 // (or what the user typed in the tab), jump hosts and the trusted fingerprint.
-func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
+func (a *App) sshTarget(at attempt, h termix.Host, user, password, trustKey string) (sshterm.Target, SSHResult, bool) {
 	if why := a.connectBlocked(h.ID); why != "" {
 		return sshterm.Target{}, SSHResult{Code: "error", Message: why}, false
+	}
+	if password == "" { // a typed password is the user's own login
+		team, err := a.teamLogin(at, h, termix.SSH)
+		if err != nil {
+			return sshterm.Target{}, teamFailure(SSHResult{}, err), false
+		}
+		if team != nil {
+			hop := team.hop()
+			res := SSHResult{Address: hop.Address}
+			jumps, err := a.jumpChain(at, team.Host, "")
+			if err != nil {
+				return sshterm.Target{}, teamFailure(res, err), false
+			}
+			return sshterm.Target{Jumps: jumps, Address: hop.Address, Port: hop.Port, User: hop.User, Password: hop.Password,
+				Key: hop.Key, KeyPass: hop.KeyPass, KeyOnly: true, TrustKey: trustKey}, res, true
+		}
 	}
 	lg := a.login(h)
 	t := connect.TargetFor(h, lg)
@@ -220,10 +247,9 @@ func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm
 		res.Code, res.Message = sshterm.CodeAuth, r.Hint
 		return sshterm.Target{}, res, false
 	}
-	jumps, err := a.jumpChain(h, typed)
+	jumps, err := a.jumpChain(at, h, typed)
 	if err != nil {
-		res.Code, res.Message = "error", err.Error()
-		return sshterm.Target{}, res, false
+		return sshterm.Target{}, teamFailure(res, err), false
 	}
 	needAgent := false
 	if _, r, ok := a.profileLogin(h); ok && r.Found && r.Method == logins.MethodAgent && typed == "" {
@@ -259,7 +285,8 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 	defer func() { logResult("SSH", id, &res) }()
 	defer caught("SSH", id, &res)
 	a.logAttempt("SSH", h, password != "")
-	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
+	at := attempt{ctx, sid}
+	tgt, res, ok := a.sshTarget(at, h, user, password, trustKey)
 	if !ok {
 		return res
 	}
@@ -277,7 +304,7 @@ func (a *App) SSHOpen(sid string, id int, user, password, trustKey string, cols,
 		emitEvent(a.ctx, "ssh:closed", sid, msg)
 	})
 	if err != nil {
-		return sshFailure(res, err)
+		return a.teamRefused(at, h, password, sshFailure(res, err), err)
 	}
 	a.sess.mu.Lock()
 	cancelled := ctx.Err() != nil // the tab was closed at the last moment
@@ -425,9 +452,19 @@ func (a *App) LocalShellOpenAdmin(sid, shellID string, cols, rows int) SSHResult
 // and without a typed password it answers "auth-required:<user>" so the tab
 // asks for it.
 // A login profile without a usable password asks in the tab as well.
-func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options, string, error) {
+func (a *App) rdpOptions(at attempt, h termix.Host, user, password string) (rdphost.Options, string, error) {
 	if why := a.connectBlocked(h.ID); why != "" {
 		return rdphost.Options{}, "", errors.New(why)
+	}
+	if password == "" { // a typed password is the user's own login
+		team, err := a.teamLogin(at, h, termix.RDP)
+		if err != nil {
+			return rdphost.Options{}, "", err
+		}
+		if team != nil {
+			t := connect.TargetFor(team.Host, team.rdpLogin())
+			return rdphost.Options{Server: t.Address, Port: t.Port, User: t.User, Domain: t.Domain, Title: team.Host.Name}, team.Secret, nil
+		}
 	}
 	lg := a.login(h)
 	typed := password
@@ -470,16 +507,24 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 		return err
 	}
 	typed := password
-	o, password, err := a.rdpOptions(h, user, password)
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	at := attempt{ctx, sid}
+	a.logAttempt("RDP", h, typed != "")
+	o, password, err := a.rdpOptions(at, h, user, password)
 	if err != nil {
-		return err
+		log.Printf("RDP Host %d: nicht gestartet: %v", id, err)
+		return rdpTeamError(err)
 	}
+	if ctx.Err() != nil { // the tab was closed meanwhile
+		return errors.New("Verbindung abgebrochen")
+	}
+	team := typed == "" && a.usesTeamLogin(at, id)
 	o.Width, o.Height, o.Scale = width, height, scale
 	exe, err := rdphost.Path()
 	if err != nil {
 		return err
 	}
-	a.logAttempt("RDP", h, typed != "")
 	watch := watchRDP(func() { a.sess.rdp.Close(sid) })
 	err = a.sess.rdp.Start(sid, rdpembed.Spec{Exe: exe, Args: rdphost.Args(o), Stdin: password, HandleOnStdout: true},
 		func() {
@@ -491,9 +536,13 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 		},
 		func(msg string) {
 			watch.stop()
+			teamHost := 0 // offer the user's own login
+			if team && strings.HasPrefix(msg, "Verbindung nicht möglich") {
+				teamHost = id
+			}
 			msg = watch.message(msg)
 			log.Printf("RDP Host %d: beendet: %s", id, msg)
-			runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg)
+			runtime.EventsEmit(a.ctx, "rdp:closed", sid, msg, teamHost)
 		})
 	if err != nil {
 		watch.stop()
@@ -506,7 +555,7 @@ func (a *App) RDPOpen(sid string, id int, width, height, scale int, user, passwo
 // Offline without a password it fails, so ConnectHost falls back to mstsc,
 // which asks for the login itself.
 func (a *App) openRDPWindow(h termix.Host) error {
-	o, password, err := a.rdpOptions(h, "", "")
+	o, password, err := a.rdpOptions(attempt{}, h, "", "")
 	if err != nil {
 		return err
 	}
@@ -536,7 +585,11 @@ func (a *App) RDPFocus(sid string) {
 	}
 }
 
-func (a *App) RDPClose(sid string) { a.sess.rdp.Close(sid) }
+// RDPClose also cancels an attempt that still waits for the Zentrale.
+func (a *App) RDPClose(sid string) {
+	a.sess.cancel(sid)
+	a.sess.rdp.Close(sid)
+}
 
 // EmbedSelfTest embeds the Windows character map instead of an RDP session,
 // to check the window embedding without a server (TERMIX_EXPLORER_EMBEDTEST=1).

@@ -148,12 +148,12 @@ func TestLoginKeyConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := a.hosts[76]
-	tgt, _, ok := a.sshTarget(h, "", "", "")
+	tgt, _, ok := a.sshTarget(attempt{}, h, "", "", "")
 	if !ok || !tgt.KeyOnly || tgt.Key == "" || tgt.NeedAgent {
 		t.Fatal("gespeicherter Schlüssel nicht benutzt")
 	}
 	// A typed password is used instead of the key.
-	if tgt, _, ok = a.sshTarget(h, "", "geheim", ""); !ok || tgt.Key != "" || tgt.Password != "geheim" || !tgt.KeyOnly {
+	if tgt, _, ok = a.sshTarget(attempt{}, h, "", "geheim", ""); !ok || tgt.Key != "" || tgt.Password != "geheim" || !tgt.KeyOnly {
 		t.Fatal("eingetipptes Passwort")
 	}
 	if _, err := a.ConnectHost(76); err == nil || !strings.Contains(err.Error(), "als Tab öffnen") {
@@ -164,7 +164,7 @@ func TestLoginKeyConnect(t *testing.T) {
 	if lg := a.login(h); lg.Key != "" || lg.KeyOnly {
 		t.Fatal("Schlüssel an RDP")
 	}
-	if _, _, err := a.rdpOptions(h, "", ""); err == nil || !strings.HasPrefix(err.Error(), "auth-required:tux") {
+	if _, _, err := a.rdpOptions(attempt{}, h, "", ""); err == nil || !strings.HasPrefix(err.Error(), "auth-required:tux") {
 		t.Fatal(err)
 	}
 	h.ConnectionType = termix.VNC

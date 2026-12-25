@@ -122,6 +122,8 @@ docker compose logs raxoon-zentrale | grep Team-Zugänge   # „eingeschaltet“
 
 > **Den Hauptschlüssel zusätzlich an einem anderen sicheren Ort aufbewahren**, z. B. im Passwort-Tresor und getrennt von den Sicherungen. Er ist in keiner Sicherung enthalten. Ohne ihn sind die gespeicherten Zugänge verloren.
 
+Danach geht es in Raxoon weiter: **Zentrale verwalten → Team-Zugänge** (siehe Seite „Team-Zugänge“).
+
 - **Ohne Hauptschlüssel** bleibt die Funktion aus. Alles andere läuft wie bisher, eine vorhandene `.env` braucht keine Änderung.
 - **Passt der Hauptschlüssel nicht** zu den gespeicherten Zugängen, meldet die Zentrale das, gibt nichts heraus und überschreibt nichts. Die übrige Zentrale läuft weiter. Abhilfe: den ursprünglichen Schlüssel wieder einsetzen. Ist er endgültig verloren, die alten Zugänge löschen und mit einem neuen Schlüssel neu anlegen.
 - **Wer darf was:** Zugänge anlegen, ändern, löschen und Gruppen zuordnen dürfen nur Admins der Zentrale. Einem Server zuordnen darf sie, wer den Server verwaltet **und** in einer berechtigten Gruppe ist. Ändert jemand ohne diese Berechtigung Adresse, Ports, Verbindungsart oder Sprung-Hosts, löst die Zentrale die Zuordnung. So kann niemand das Passwort an eine fremde Adresse umleiten.

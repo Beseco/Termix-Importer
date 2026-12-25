@@ -98,7 +98,7 @@ func (a *App) LiveOpen(sid string, id int, user, password, trustKey string, reme
 	defer func() { logResult("Live-Zustand", id, res) }()
 	defer caught("Live-Zustand", id, res)
 	a.logAttempt("Live-Zustand", h, password != "")
-	tgt, r, ok := a.sshTarget(h, user, password, trustKey)
+	tgt, r, ok := a.sshTarget(attempt{ctx, sid}, h, user, password, trustKey)
 	*res = r
 	if !ok {
 		return out
@@ -115,7 +115,7 @@ func (a *App) LiveOpen(sid string, id int, user, password, trustKey string, reme
 			res.Code, res.Message = codeNoState, livestate.ErrNotLinux.Error()
 			return out
 		}
-		*res = sshFailure(*res, err)
+		*res = a.teamRefused(attempt{ctx, sid}, h, password, sshFailure(*res, err), err)
 		return out
 	}
 	a.rememberer(h, termix.SSH, password, remember)()

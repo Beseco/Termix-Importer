@@ -47,6 +47,8 @@ type hostCredential struct {
 	Kind   string `json:"kind"`
 	Usable bool   `json:"usable"`           // der Angemeldete darf damit verbinden
 	Reason string `json:"reason,omitempty"` // warum nicht
+	// Username meldet am Server an („“: der Benutzer des Servers); nur, wenn Usable.
+	Username string `json:"username,omitempty"`
 }
 
 const (
@@ -81,7 +83,7 @@ func entitledCredentials(ctx context.Context, q querier, p *principal) (map[int]
 
 // addCredentials ergänzt an den Servern den zugeordneten Team-Zugang.
 func (s *server) addCredentials(ctx context.Context, p *principal, hosts []hostOut) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT hc.host_id, c.id, c.name, c.kind FROM host_credentials hc JOIN credentials c ON c.id=hc.credential_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT hc.host_id, c.id, c.name, c.kind, c.username FROM host_credentials hc JOIN credentials c ON c.id=hc.credential_id`)
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,7 @@ func (s *server) addCredentials(ctx context.Context, p *principal, hosts []hostO
 	for rows.Next() {
 		var host int
 		c := &hostCredential{}
-		if err := rows.Scan(&host, &c.ID, &c.Name, &c.Kind); err != nil {
+		if err := rows.Scan(&host, &c.ID, &c.Name, &c.Kind, &c.Username); err != nil {
 			rows.Close()
 			return err
 		}
@@ -122,6 +124,9 @@ func (s *server) addCredentials(ctx context.Context, p *principal, hosts []hostO
 		default:
 			c.Usable = true
 		}
+		if !c.Usable {
+			c.Username = ""
+		}
 		hosts[i].Credential = c
 	}
 	return nil
@@ -151,6 +156,7 @@ type credentialOut struct {
 	Username    string `json:"username"`
 	KeyType     string `json:"keyType,omitempty"`     // nur bei Schlüsseln, z. B. „Ed25519“
 	Fingerprint string `json:"fingerprint,omitempty"` // nur bei Schlüsseln (öffentlicher Teil)
+	Usable      bool   `json:"usable"`                // eine Gruppe des Angemeldeten darf ihn benutzen
 	Groups      []int  `json:"groups,omitempty"`      // berechtigte Gruppen, nur für Admins
 	Hosts       []int  `json:"hosts,omitempty"`       // Server mit diesem Zugang, nur für Admins
 }
@@ -197,9 +203,10 @@ func (s *server) credentialList(ctx context.Context, p *principal) ([]credential
 		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Username, &c.KeyType, &c.Fingerprint); err != nil {
 			return nil, err
 		}
+		c.Usable = entitled[c.ID]
 		if p.admin {
 			c.Groups, c.Hosts = groups[c.ID], hosts[c.ID]
-		} else if !entitled[c.ID] {
+		} else if !c.Usable {
 			continue
 		}
 		out = append(out, c)

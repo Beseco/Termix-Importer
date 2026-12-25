@@ -154,6 +154,10 @@ export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
 
+export function HostHasTeamLogin(arg1) {
+  return window['go']['main']['App']['HostHasTeamLogin'](arg1);
+}
+
 export function HostHistory(arg1) {
   return window['go']['main']['App']['HostHistory'](arg1);
 }
@@ -314,6 +318,10 @@ export function PickLoginKeyFile() {
   return window['go']['main']['App']['PickLoginKeyFile']();
 }
 
+export function SetHostTeamLogin(arg1, arg2) {
+  return window['go']['main']['App']['SetHostTeamLogin'](arg1, arg2);
+}
+
 export function SetLoginKey(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetLoginKey'](arg1, arg2, arg3, arg4);
 }
@@ -384,6 +392,10 @@ export function Unlock() {
 
 export function UnlockWithPassword() {
   return window['go']['main']['App']['UnlockWithPassword']();
+}
+
+export function UseOwnLogin(arg1, arg2) {
+  return window['go']['main']['App']['UseOwnLogin'](arg1, arg2);
 }
 
 export function Version() {

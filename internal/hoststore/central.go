@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -651,7 +652,15 @@ func toWire(h termix.Host) wireHost {
 
 type hostOut struct {
 	termix.Host
-	Access hostsource.HostAccess `json:"access"`
+	Access     hostsource.HostAccess      `json:"access"`
+	Credential *hostsource.HostCredential `json:"credential"`
+}
+
+// access is what the App keeps per host: the rights and the team login.
+func (o hostOut) access() hostsource.HostAccess {
+	a := o.Access
+	a.Credential = o.Credential
+	return a
 }
 
 func (c *Central) remember(o hostOut) termix.Host {
@@ -659,7 +668,7 @@ func (c *Central) remember(o hostOut) termix.Host {
 	if c.access == nil {
 		c.access = map[int]hostsource.HostAccess{}
 	}
-	c.access[o.ID] = o.Access
+	c.access[o.ID] = o.access()
 	c.mu.Unlock()
 	return o.Host
 }
@@ -676,7 +685,7 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 	snap := hostsource.Snapshot{Server: strings.TrimRight(c.URL, "/"), Hosts: []termix.Host{}, Folders: []string{}, Access: map[int]hostsource.HostAccess{}}
 	for _, o := range hs {
 		snap.Hosts = append(snap.Hosts, o.Host)
-		snap.Access[o.ID] = o.Access
+		snap.Access[o.ID] = o.access()
 	}
 	for _, f := range fs {
 		snap.Folders = append(snap.Folders, f.Path)
@@ -685,7 +694,7 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 		}
 	}
 	c.mu.Lock()
-	c.access = snap.Access
+	c.access = maps.Clone(snap.Access) // the caller reads its map without c.mu
 	snap.Account = c.signedIn
 	c.mu.Unlock()
 	return snap, nil

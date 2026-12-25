@@ -84,6 +84,8 @@ export function GetSettings():Promise<store.Settings>;
 
 export function GetPolicy():Promise<store.Policy>;
 
+export function HostHasTeamLogin(arg1:number):Promise<boolean>;
+
 export function HostHistory(arg1:number):Promise<main.HostHistory>;
 
 export function HostStatus():Promise<Record<number, main.HostState>>;
@@ -164,6 +166,8 @@ export function ForgetRememberedHostPasswords():Promise<number>;
 
 export function PickLoginKeyFile():Promise<string>;
 
+export function SetHostTeamLogin(arg1:number,arg2:number):Promise<void>;
+
 export function SetLoginKey(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function DeleteLoginKey(arg1:string):Promise<void>;
@@ -199,6 +203,8 @@ export function TestConnection(arg1:store.Settings):Promise<string>;
 export function Unlock():Promise<void>;
 
 export function UnlockWithPassword():Promise<void>;
+
+export function UseOwnLogin(arg1:string,arg2:number):Promise<void>;
 
 export function Version():Promise<string>;
 

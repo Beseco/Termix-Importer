@@ -84,7 +84,7 @@ func TestCentralLoginProfileIsKeptAndUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	h = mustHost(t, a, h.ID)
-	if tgt, res, ok := a.sshTarget(h, "", "", ""); !ok || tgt.User != "Supertux" {
+	if tgt, res, ok := a.sshTarget(attempt{}, h, "", "", ""); !ok || tgt.User != "Supertux" {
 		t.Fatalf("SSH-Benutzer: %+v %+v", tgt, res)
 	}
 
@@ -99,7 +99,7 @@ func TestCentralLoginProfileIsKeptAndUsed(t *testing.T) {
 	if !slices.Contains(reload(h.ID).Tags, tag) {
 		t.Fatal("Ändern: Profil fehlt nach dem Neuladen")
 	}
-	if tgt, res, ok := a.sshTarget(h, "", "", ""); !ok || tgt.User != "tux" || tgt.Password != "geheim" {
+	if tgt, res, ok := a.sshTarget(attempt{}, h, "", "", ""); !ok || tgt.User != "tux" || tgt.Password != "geheim" {
 		t.Fatalf("Profil beim Verbinden: %q %+v", tgt.User, res)
 	}
 	if err := a.SaveHost(h, termix.AuthEdit{Mode: termix.AuthProfile}); err == nil || !strings.Contains(err.Error(), "Anmeldeprofil") {
@@ -116,11 +116,11 @@ func TestCentralLoginProfileIsKeptAndUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := mustHost(t, a, win.ID)
-	if _, _, err := a.rdpOptions(w, "", ""); err == nil || err.Error() != "auth-required:verwalter" {
+	if _, _, err := a.rdpOptions(attempt{}, w, "", ""); err == nil || err.Error() != "auth-required:verwalter" {
 		t.Fatalf("RDP-Benutzer: %v", err)
 	}
 	w.RDPUser = ""
-	if _, _, err := a.rdpOptions(w, "", ""); err == nil || err.Error() != "auth-required:Nachname" {
+	if _, _, err := a.rdpOptions(attempt{}, w, "", ""); err == nil || err.Error() != "auth-required:Nachname" {
 		t.Fatalf("RDP-Rückfall: %v", err)
 	}
 }

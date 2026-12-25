@@ -96,7 +96,7 @@ func TestOfflineSSHTarget(t *testing.T) {
 	a.LoadHosts() // offline copy
 	jump := r.Hosts[0]
 	target := termix.Host{ID: 50, Name: "tier0-srv", IP: "10.0.0.5", Port: 22, Username: "root", ConnectionType: "ssh", JumpHostIDs: []int{jump.ID}}
-	tgt, _, ok := a.sshTarget(target, "", "", "")
+	tgt, _, ok := a.sshTarget(attempt{}, target, "", "", "")
 	if !ok || tgt.User != "root" || tgt.Password != "" || len(tgt.Jumps) != 1 {
 		t.Fatalf("offline target: %+v", tgt)
 	}
@@ -113,10 +113,10 @@ func TestOfflineRDPAsksForPassword(t *testing.T) {
 		t.Fatalf("precondition offline: %+v %v", r, err)
 	}
 	h := termix.Host{ID: 60, Name: "dc01", IP: "10.0.2.10", Port: 3389, ConnectionType: "rdp", RDPUser: "Administrator", RDPDomain: "KREIS"}
-	if _, _, err := a.rdpOptions(h, "", ""); err == nil || !strings.HasPrefix(err.Error(), "auth-required:Administrator") {
+	if _, _, err := a.rdpOptions(attempt{}, h, "", ""); err == nil || !strings.HasPrefix(err.Error(), "auth-required:Administrator") {
 		t.Fatalf("offline without password must ask: %v", err)
 	}
-	o, pw, err := a.rdpOptions(h, "adm-flo", "geheim")
+	o, pw, err := a.rdpOptions(attempt{}, h, "adm-flo", "geheim")
 	if err != nil || pw != "geheim" || o.User != "adm-flo" || o.Domain != "KREIS" {
 		t.Fatalf("typed login must be used: %+v %q %v", o, pw, err)
 	}

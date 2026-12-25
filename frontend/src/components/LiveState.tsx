@@ -15,7 +15,7 @@ import {
     tokens,
 } from '@fluentui/react-components'
 import {ArrowSync20Regular, Pulse20Regular, ShieldKeyhole20Regular, Stop20Regular} from '@fluentui/react-icons'
-import {App, errMsg, Host, isKeyProblem, livestate, main} from '../api'
+import {App, errMsg, Host, isKeyProblem, isTeamProblem, livestate, main, OWN_LOGIN, TEAM_TITLE} from '../api'
 import {useAttempt} from '../lib/attempt'
 import {duration, percent, rate, size} from '../lib/units'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
@@ -46,7 +46,7 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string }
     | { k: 'hostkey'; fingerprint: string }
-    | { k: 'error'; message: string; agent?: boolean }
+    | { k: 'error'; message: string; agent?: boolean; team?: number }
     | { k: 'live'; state: livestate.State }
 
 let counter = 0
@@ -80,7 +80,7 @@ export default function LiveState(p: { host: Host; active: boolean }) {
             login.refresh()
             setPhase({k: 'auth', message: l.message})
         } else if (l.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: l.fingerprint})
-        else setPhase({k: 'error', message: l.message || 'Keine Antwort vom Server.', agent: isKeyProblem(l.code)})
+        else setPhase({k: 'error', message: l.message || 'Keine Antwort vom Server.', agent: isKeyProblem(l.code), team: isTeamProblem(l.code) ? l.teamHost : undefined})
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [login.refresh])
 
@@ -187,10 +187,14 @@ export default function LiveState(p: { host: Host; active: boolean }) {
             )}
             {phase.k === 'error' && <>
                 <MessageBar intent="error" layout="multiline">
-                    <MessageBarBody><MessageBarTitle>Live-Zustand nicht verfügbar</MessageBarTitle>{phase.message}</MessageBarBody>
+                    <MessageBarBody><MessageBarTitle>{phase.team ? TEAM_TITLE : 'Live-Zustand nicht verfügbar'}</MessageBarTitle>{phase.message}</MessageBarBody>
                 </MessageBar>
                 <div className={s.actions}>
                     <Button icon={<ArrowSync20Regular/>} onClick={open}>Erneut versuchen</Button>
+                            {!!phase.team && <Button onClick={async () => {
+                                await App.UseOwnLogin(sid, phase.team!)
+                                open()
+                            }}>{OWN_LOGIN}</Button>}
                     {phase.agent && <Button onClick={() => {
                         login.refresh()
                         setPhase({k: 'auth', message: ''})

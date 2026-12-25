@@ -20,7 +20,7 @@ import {
 } from '@fluentui/react-components'
 import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, LockClosed20Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host, isKeyProblem, keyProblemTitle, main} from '../api'
+import {App, errMsg, EventsOn, Host, isKeyProblem, isTeamProblem, keyProblemTitle, main, OWN_LOGIN, TEAM_TITLE} from '../api'
 import {useAttempt} from '../lib/attempt'
 import {BrowserOpenURL, ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
@@ -52,7 +52,7 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string; user: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string; agent?: string }
+    | { k: 'error'; message: string; agent?: string; team?: number }
     | { k: 'connected' }
     | { k: 'closed'; message: string }
 
@@ -142,7 +142,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                 setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
                 break
             default:
-                setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined})
+                setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined, team: isTeamProblem(r.code) ? r.teamHost : undefined})
                 p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -305,11 +305,15 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                 <SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent="error" layout="multiline">
-                            <MessageBarBody><MessageBarTitle>{phase.agent ? keyProblemTitle(phase.agent) : (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
+                            <MessageBarBody><MessageBarTitle>{phase.team ? TEAM_TITLE : phase.agent ? keyProblemTitle(phase.agent) : (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
                         </MessageBar>
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}
                                     onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                            {!!phase.team && <Button onClick={async () => {
+                                await App.UseOwnLogin(p.sid, phase.team!)
+                                connect({user, password, trust: trusted.current})
+                            }}>{OWN_LOGIN}</Button>}
                             {phase.agent && <Button onClick={() => {
                                 login.refresh()
                                 setPhase({k: 'auth', message: '', user})

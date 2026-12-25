@@ -104,12 +104,19 @@ export default function HostView(p: {
     const tierTag = (h.tags ?? []).find(isTier)
     const tags = (h.tags ?? []).filter(t => !isTier(t) && !isLoginTag(t))
     const user = h.connectionType === 'rdp' ? h.rdpUser || h.username : h.username
+    const team = p.access?.credential
+    const teamText = team && <>
+        <b>{team.name}</b> ({team.kind === 'key' ? 'SSH-Schlüssel' : 'Passwort'})
+        <Caption1 block className={s.label}>{!p.central ? 'Nur mit Verbindung zur Zentrale nutzbar.'
+            : team.usable ? 'Gilt beim Verbinden, vor Anmeldeprofil und eigenem Konto.' : `Für dich nicht nutzbar: ${team.reason}`}</Caption1>
+    </>
     const facts: [string, ReactNode][] = [
         ['Typ', CONNECTION_LABEL[h.connectionType] ?? (h.connectionType || 'SSH')],
         ['Adresse', `${h.ip}${h.port ? `:${h.port}` : ''}`],
         ['Ordner', h.folder],
-        ['Benutzer', user || p.access?.account],
-        ['Anmeldeprofil', profile && `${profile}${login?.profile && !login.found ? ' (bei dir nicht angelegt)' : ''}`],
+        ['Team-Zugang', teamText],
+        ['Benutzer', team?.usable && team.username || user || p.access?.account],
+        ['Anmeldeprofil', profile && `${profile}${team?.usable ? ' (nur bei eigener Anmeldung)' : ''}${login?.profile && !login.found ? ' (bei dir nicht angelegt)' : ''}`],
         ['Tier', tierTag ?? (p.access && p.central ? `Tier ${p.access.tier}` : '')],
         ['Tags', tags.length > 0 && <span className={s.tags}>{tags.map(t => <Badge key={t} appearance="outline">{t}</Badge>)}</span>],
         ['Notizen', h.notes?.trim() && <span className={s.notes}>{h.notes.trim()}</span>],

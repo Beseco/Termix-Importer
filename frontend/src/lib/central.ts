@@ -13,6 +13,12 @@ export interface CTargets {
     hosts: { id: number; name: string; ip: string; folder: string; tier: number }[]
 }
 export interface CTierRule { tier: number; pattern: string; sees: number[] | null }
+/** A team login (shared password or SSH key); its secret never comes back from the Zentrale. */
+export interface CCredential {
+    id: number; name: string; kind: 'password' | 'key'; username: string; usable: boolean
+    keyType?: string; fingerprint?: string; groups?: number[]; hosts?: number[] // groups, hosts: only for admins
+}
+export interface CCredentials { status: { state: string; message: string }; credentials: CCredential[] }
 export interface CSettings {
     auth: string; tiers: CTierRule[]; defaultTier: number; domain: string; connectDomain: string
     trustTest: boolean; deviceLogin: boolean; ldapBaseDn: string

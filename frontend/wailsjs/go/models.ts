@@ -177,6 +177,28 @@ export namespace hostsource {
 	        this.previousAt = source["previousAt"];
 	    }
 	}
+	export class HostCredential {
+	    id: number;
+	    name: string;
+	    kind: string;
+	    usable: boolean;
+	    reason?: string;
+	    username?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostCredential(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.usable = source["usable"];
+	        this.reason = source["reason"];
+	        this.username = source["username"];
+	    }
+	}
 	export class HostAccess {
 	    connect: boolean;
 	    manage: boolean;
@@ -184,6 +206,7 @@ export namespace hostsource {
 	    domain?: string;
 	    tier: number;
 	    reason?: string;
+	    credential?: HostCredential;
 	
 	    static createFrom(source: any = {}) {
 	        return new HostAccess(source);
@@ -197,6 +220,7 @@ export namespace hostsource {
 	        this.domain = source["domain"];
 	        this.tier = source["tier"];
 	        this.reason = source["reason"];
+	        this.credential = source["credential"] ? new HostCredential(source["credential"]) : undefined;
 	    }
 	}
 	export class SyncStatusInfo {
@@ -687,6 +711,7 @@ export namespace main {
 	    fingerprint: string;
 	    user: string;
 	    address: string;
+	    teamHost: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new SSHResult(source);
@@ -700,6 +725,7 @@ export namespace main {
 	        this.fingerprint = source["fingerprint"];
 	        this.user = source["user"];
 	        this.address = source["address"];
+	        this.teamHost = source["teamHost"];
 	    }
 	}
 	export class ServerExport {

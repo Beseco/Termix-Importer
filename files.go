@@ -40,7 +40,7 @@ func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, rem
 	defer func() { logResult("Dateien", id, &res) }()
 	defer caught("Dateien", id, &res)
 	a.logAttempt("Dateien", h, password != "")
-	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
+	tgt, res, ok := a.sshTarget(attempt{ctx, sid}, h, user, password, trustKey)
 	if !ok {
 		return res
 	}
@@ -51,7 +51,7 @@ func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, rem
 	})
 	var use *sshterm.UseError
 	if err != nil && !errors.As(err, &use) {
-		return sshFailure(res, err)
+		return a.teamRefused(attempt{ctx, sid}, h, password, sshFailure(res, err), err)
 	}
 	if err != nil {
 		res.Code, res.Message = "error", "Der Server bietet keine Dateiübertragung (SFTP) an: "+err.Error()

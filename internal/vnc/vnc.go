@@ -171,7 +171,7 @@ func login(c io.ReadWriter, addr, password string, enter func(sshterm.Step)) ([]
 				return nil, errTooMany()
 			}
 			if sec == secVNC {
-				return nil, &sshterm.Error{Code: sshterm.CodeAuth, Message: "VNC-Passwort falsch"}
+				return nil, &sshterm.Error{Code: sshterm.CodeAuth, Message: "VNC-Passwort falsch", Refused: true}
 			}
 			return nil, refused(why)
 		}

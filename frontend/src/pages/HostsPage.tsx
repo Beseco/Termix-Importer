@@ -475,7 +475,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         }
         addRecent(h.id)
         const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : h.connectionType === 'vnc' ? 'vnc' : 'web'
-        if (kind !== 'vnc' && (kind === 'web' || external || forceExternal)) { // VNC only exists as a tab
+        // VNC only exists as a tab; a team login is never handed to another program.
+        const tabOnly = kind === 'vnc' || kind === 'ssh' && !!access[h.id]?.credential
+        if (!tabOnly && (kind === 'web' || external || forceExternal)) {
             try {
                 const how = await App.ConnectHost(h.id)
                 notify('info', `Verbinde mit ${h.name}`, how === 'web' ? 'Termix-Webterminal' : 'in eigenem Fenster')
@@ -1196,7 +1198,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
             {editing && (
                 <Suspense fallback={<Spinner label="Lädt …"/>}>
-                    <HostEditor host={editing} onConnect={openSession} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
+                    <HostEditor host={editing} onConnect={openSession} access={editing.id ? access[editing.id] : undefined} live={source.mode === 'central'} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
                                 managedFolders={source.mode === 'central' && !centralAdmin ? managedFolders : undefined} onClose={() => setEditing(null)} onSaved={hostSaved}/>
                 </Suspense>
             )}

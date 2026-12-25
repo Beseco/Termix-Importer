@@ -132,17 +132,19 @@ Umsetzung des Punkts „Passwörter“ aus Abschnitt 2. Teil 1 ist die Zentrale,
 
 | Aufruf | Wer | Inhalt |
 |---|---|---|
-| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint"}]}`. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur Zugänge ihrer Gruppen |
+| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint","usable"}]}`. `usable`: eine eigene Gruppe darf ihn benutzen. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur Zugänge ihrer Gruppen |
 | `POST credentials`, `PUT credentials/{id}` | Admins | `{"name","kind":"password"\|"key","username","secret","passphrase","groups":[…]}`. Beim Ändern: `secret` leer = bleibt, `groups` weggelassen = bleibt |
 | `DELETE credentials/{id}` | Admins | löst auch alle Zuordnungen; geht auch ohne passenden Hauptschlüssel |
 | `PUT hosts/{id}/credential` | Verwalter des Servers | `{"credentialId":3}`, `0` löst. Antwort: der Server |
 | `POST hosts/{id}/credential/secret` | berechtigte Gruppe mit „Verbinden“ | `{"credentialId","name","kind","username","secret","passphrase","host":{…}}` |
 
-- `GET hosts` nennt je Server `credential: {"id","name","kind","usable","reason"}`, wenn einer zugeordnet ist. `PUT hosts/{id}` meldet `credentialReleased: true`, wenn die Zuordnung dabei gelöst wurde.
+- `GET hosts` nennt je Server `credential: {"id","name","kind","usable","reason","username"}` (`username` nur, wenn nutzbar), wenn einer zugeordnet ist. `PUT hosts/{id}` meldet `credentialReleased: true`, wenn die Zuordnung dabei gelöst wurde.
 - `state`: `an`, `aus` (kein Hauptschlüssel), `schluesseldatei` (nicht lesbar) oder `falscher-schluessel`. Sonst abgelehnte Aufrufe liefern dann 503 mit `code: "team-credentials-<state>"` und einem anzeigbaren Text.
 - Protokoll: `zugang-anlegen`, `zugang-ändern`, `zugang-löschen`, `zugang-zuordnen`, `zugang-lösen`, `zugang-abruf`.
 
 **Pflichten für Teil 2:** Das Geheimnis erst beim Verbinden holen, nur im Speicher halten, nie speichern, protokollieren oder an die Oberfläche geben. Verbinden nur zu dem Server aus `host` der Antwort, nicht zur Adresse aus einer älteren Liste. Bei Verbindungen über einen Sprung-Host dessen Zugang getrennt abrufen.
+
+**Umsetzung in Raxoon (Teil 2):** Vorrang Team-Zugang, dann Anmeldeprofil, dann eigenes Konto. Scheitert der Team-Zugang, wechselt Raxoon nie still, sondern nur auf „Mit eigener Anmeldung“ (gilt je Tab und Server). Anzeigen oder Kopieren des Passworts ist nicht eingebaut (Frage #2547). Anleitung: `docs/wiki/Team-Zugaenge.md`.
 
 ## Reihenfolge der folgenden Todos
 
