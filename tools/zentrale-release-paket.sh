@@ -16,7 +16,15 @@ trap 'rm -rf "$tmp"' EXIT
 p=$tmp/raxoon-zentrale
 mkdir -p "$p/data" "$p/sync"
 touch "$p/data/.keep"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "-s -w -X main.version=$v" -o "$p/raxoon-zentrale" ./cmd/raxoon-zentrale
+flags="-s -w -X main.version=$v"
+# Nur für Tests: statt des Release-Schlüssels gilt ein Wegwerfschlüssel. Solche Programme warnen beim Start.
+if [ -n "${RAXOON_TEST_UPDATE_KEY:-}" ]; then
+	[ -z "${GITHUB_ACTIONS:-}" ] || { echo "ABBRUCH: Ein Testschlüssel ist in einer Veröffentlichung nicht erlaubt." >&2; exit 1; }
+	flags="$flags -X termix-explorer/internal/zentraleupdate.testKey=$RAXOON_TEST_UPDATE_KEY"
+fi
+for n in raxoon-zentrale raxoon-starter; do
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "$flags" -o "$p/$n" "./cmd/$n"
+done
 cp tools/zentrale-paket/Dockerfile tools/zentrale-paket/.env.example "$p/"
 cp tools/zentrale-paket/sync/* "$p/sync/"
 sed "s/@VERSION@/$v/g" tools/zentrale-paket/README.md > "$p/README.md"

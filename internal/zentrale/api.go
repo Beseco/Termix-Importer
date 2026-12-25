@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"termix-explorer/internal/serversync"
 	"termix-explorer/internal/termix"
+	"termix-explorer/internal/zentraleupdate"
 )
 
 // Nur ausdrücklich erlaubte Felder. Keine Rohdaten oder Zugangsdaten aus Termix.
@@ -57,6 +59,15 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	// Ein älteres Programm kennt die Regeln einer neueren Datenbank nicht und würde sie beschädigen.
+	var ver int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&ver); err == nil && ver > schemaVersion {
+		err = fmt.Errorf("Die Datenbank stammt von einer neueren Zentrale (Stand %d, diese kennt bis %d). Bitte die neuere Zentrale starten oder eine Sicherung von vor dem Update einspielen", ver, schemaVersion)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = initSchema(db); err != nil {
 		db.Close()
 		return nil, err
@@ -165,6 +176,7 @@ func (s *server) routes() http.Handler {
 	// Ohne Anmeldung: nur Name und Version (info.go).
 	mux.HandleFunc("GET /{$}", s.statusHandler())
 	mux.HandleFunc("GET "+v+"info", s.handleInfo)
+	mux.HandleFunc("GET "+zentraleupdate.HealthPath, s.handleHealth)
 	mux.HandleFunc("GET "+v+"auth/methods", s.handleMethods)
 	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
 	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)

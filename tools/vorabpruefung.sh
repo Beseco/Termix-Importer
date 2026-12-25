@@ -46,6 +46,7 @@ grep -q 'TermixExplorer.exe.sha256' .github/workflows/release-v2.yml || fehler "
 grep -q 'build/bin/TermixExplorer.exe' tools/publish-gitea.ps1 || fehler "tools/publish-gitea.ps1 hängt TermixExplorer.exe nicht mehr an (alte Explorer fänden kein Update)."
 grep -q '"v3\.\*"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion baut keine Tags v3.* (Raxoon 3 würde nie veröffentlicht)."
 grep -q 'tools/zentrale-release-paket.sh' .github/workflows/release-v2.yml && grep -qF '$paket "$paket.sha256"' .github/workflows/release-v2.yml || fehler "Die Release-Aktion hängt das Server-Paket der Zentrale nicht mehr an."
+grep -q 'tools/zentrale-update-paket.sh' .github/workflows/release-v2.yml && grep -qF '$paket "$paket.sha256" $update' .github/workflows/release-v2.yml && grep -qF 'RAXOON_RELEASE_KEY: ${{ secrets.RAXOON_RELEASE_KEY }}' .github/workflows/release-v2.yml || fehler "Die Release-Aktion unterschreibt das Update-Paket der Zentrale nicht mehr oder hängt es nicht an."
 echo "Release hängt zusätzlich TermixExplorer.exe an und baut v2.* und v3.*"
 
 schritt "2/6 Oberfläche bauen"
@@ -53,7 +54,7 @@ schritt "2/6 Oberfläche bauen"
 echo "Oberfläche gebaut"
 
 schritt "3/6 Tests der Pakete unter internal/"
-drun $IMG sh -c "go test -count=1 ./internal/... ./cmd/... ./tools/raxoon-anmelden/..." || fehler "Tests unter internal/ fehlgeschlagen."
+drun $IMG sh -c "go test -count=1 ./internal/... ./cmd/... ./tools/raxoon-anmelden/... ./tools/updatepaket/..." || fehler "Tests unter internal/ fehlgeschlagen."
 
 schritt "4/6 Tests des Hauptpakets (mit Windows-freiem Ersatz für updates.go)"
 drun -e CGO_ENABLED=0 $IMG sh -c '
@@ -101,8 +102,28 @@ tr -d ' \n\r\t' < "$res"/extrakt/winres.json | grep -q '"RT_GROUP_ICON":{"#3":' 
 echo "Symbol (auch für die Titelleiste), Manifest und Versionsinfo sind in der EXE eingebettet"
 
 schritt "6/6 Zentrale bauen (Linux)"
-drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."
+drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-starter ./cmd/raxoon-starter && ls -l build/testprogramm/raxoon-zentrale build/testprogramm/raxoon-starter" || fehler "Die Zentrale lässt sich nicht bauen."
 # Dasselbe Skript baut in der Release-Aktion das Server-Paket für GitHub.
 drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG tools/zentrale-release-paket.sh "$v_app" build/testprogramm/release-paket || fehler "Das Server-Paket der Zentrale lässt sich nicht zusammenstellen."
+# Update-Paket: derselbe Schritt wie in der Release-Aktion, mit einem Wegwerfschlüssel. Der echte liegt nur bei GitHub.
+drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG sh -c '
+	set -e
+	v=$1; d=build/testprogramm/release-paket; k=$(mktemp -d)
+	go run -buildvcs=false ./tools/updatepaket erzeugen $k >/dev/null
+	geheim=$(tr -d "\r\n" < $k/raxoon-release-schluessel-GEHEIM.txt); pub=$(tr -d "\r\n" < $k/raxoon-release-schluessel-OEFFENTLICH.txt)
+	rm -f $d/*.rxu
+	soll_scheitern() { # <Meldung> <Befehl…>
+		m=$1; shift
+		if "$@" > $k/aus 2>&1; then echo "Kein Abbruch, erwartet: $m"; exit 1; fi
+		grep -q "$m" $k/aus || { cat $k/aus; exit 1; }
+		! grep -qF "$geheim" $k/aus || { echo "Der geheime Schlüssel steht in der Ausgabe."; exit 1; }
+	}
+	soll_scheitern "Secret RAXOON_RELEASE_KEY fehlt" tools/zentrale-update-paket.sh $v $d
+	soll_scheitern "noch nicht im Programm\|passt nicht zum öffentlichen" env RAXOON_RELEASE_KEY=$geheim tools/zentrale-update-paket.sh $v $d
+	soll_scheitern "nicht erlaubt" env GITHUB_ACTIONS=true RAXOON_TEST_UPDATE_KEY=$pub RAXOON_RELEASE_KEY=$geheim tools/zentrale-update-paket.sh $v $d
+	ls $d/*.rxu 2>/dev/null && { echo "Trotz Abbruch liegt ein Paket da."; exit 1; }
+	RAXOON_TEST_UPDATE_KEY=$pub RAXOON_RELEASE_KEY=$geheim tools/zentrale-update-paket.sh $v $d
+	rm $d/*.rxu' sh "$v_app" || fehler "Das Update-Paket der Zentrale lässt sich nicht unterschreiben."
+grep -q '^raxoon-update-pub:' internal/zentraleupdate/release.pub || printf '\nACHTUNG: Es ist noch kein öffentlicher Release-Schlüssel eingetragen (internal/zentraleupdate/release.pub). Eine Veröffentlichung bricht so ab.\n'
 
 printf '\nALLES GRÜN: Version %s, Adressen unverändert, Bau und Tests in Ordnung.\n' "$v_app"

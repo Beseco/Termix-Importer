@@ -57,6 +57,17 @@ tar xzf raxoon-zentrale-<neue Version>.tar.gz
 cd raxoon-zentrale && docker compose up --build -d
 ```
 
+**Ohne neues Server-Paket (ab 3.3):** Das Update-Paket `raxoon-zentrale-update-<Version>.rxu` enthält nur das neue
+Programm. Die Zentrale prüft die Unterschrift, sichert die Datenbank, wechselt selbst und kehrt bei einem Fehlstart zur
+bisherigen Version samt Daten zurück. **Von 3.2 auf 3.3 geht es noch einmal nur über den Weg oben**, 3.2 kennt
+Update-Pakete nicht.
+
+```bash
+docker compose cp raxoon-zentrale-update-<Version>.rxu raxoon-zentrale:/data/update.rxu
+docker compose exec raxoon-zentrale /server update-einspielen /data/update.rxu
+docker compose logs -f raxoon-zentrale
+```
+
 Eigene Änderungen an `compose.yaml` und an den Beispieldateien in `sync/` werden dabei überschrieben.
 
 ## Prüfsumme

@@ -46,6 +46,24 @@ tar xzf raxoon-zentrale-<neue Version>.tar.gz
 cd raxoon-zentrale && docker compose up --build -d
 ```
 
+### Ohne Konsole und ohne Internet (ab 3.3)
+
+> **Der Schritt von 3.2 auf 3.3 braucht noch einmal den Weg über die Konsole (oben).** Eine Zentrale 3.2 kennt Update-Pakete nicht. Erst ab 3.3 kann sie sich selbst aktualisieren.
+
+Ab 3.3 gibt es zu jeder Version ein **Update-Paket** `raxoon-zentrale-update-<Version>.rxu`. Es enthält nur das neue Programm, keine Daten und keine Einstellungen. Das Hochladen über Raxoon folgt; bis dahin geht es am Server mit den zwei Befehlen unter „Technische Details“.
+
+Was die Zentrale dabei selbst tut:
+
+1. Sie prüft das Paket. Angenommen wird nur eines mit unserer Unterschrift, mit höherer Version und für das passende System.
+2. Sie sichert die Datenbank nach `/data/sicherungen/vor-update-…` und startet die neue Version. So lange, meist unter einer Minute, ist sie nicht erreichbar.
+3. Arbeitet die neue Version nicht innerhalb von 90 Sekunden, kehrt die Zentrale **von selbst zur bisherigen Version und zu den Daten von vor dem Update** zurück. Dasselbe gilt nach einem Stromausfall mitten im Wechsel. Ein gescheitertes Update wird nicht von selbst wiederholt.
+
+Das Ergebnis steht im Protokoll der Zentrale (Eintrag „update“). Die Sicherungen von vor dem Update löscht die Zentrale nicht.
+
+- **Einstellungen ändern sich durch ein Update-Paket nicht.** Braucht eine Version neue Einträge in der `compose.yaml`, steht das in den Versionshinweisen.
+- **Nötig ist freier Platz** für zwei Kopien der Datenbank plus 64 MB, sonst lehnt die Zentrale ab.
+- **Zurück auf eine ältere Version** geht nicht mit einem Update-Paket. Eine ältere Zentrale öffnet außerdem keine Datenbank, die eine neuere umgebaut hat. Dafür braucht es die Sicherung von vor dem Update.
+
 ## Schritt 2: Zertifikat prüfen
 
 Beim ersten Start erzeugt die Zentrale ein eigenes Zertifikat und schreibt seinen Fingerabdruck (SHA-256) ins Protokoll:
@@ -163,5 +181,12 @@ Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale 
 ## Technische Details
 
 - Das Paket baut `tools/zentrale-release-paket.sh` aus den Vorlagen in `tools/zentrale-paket`. Die Daten liegen im Volume `daten` unter `/data`.
+- Update-Paket am Server einspielen (ab 3.3), im Ordner `raxoon-zentrale`:
+  ```bash
+  docker compose cp raxoon-zentrale-update-<Version>.rxu raxoon-zentrale:/data/update.rxu
+  docker compose exec raxoon-zentrale /server update-einspielen /data/update.rxu
+  docker compose logs -f raxoon-zentrale    # Fortschritt und Ergebnis
+  ```
+  Die Datei `/data/update.rxu` ist nur eine Kopie und darf überschrieben werden.
 - Umgebungsvariablen: `RAXOON_ADMIN_TOKEN` oder `RAXOON_ADMIN_TOKEN_FILE` (Docker-Secret bevorzugen), `RAXOON_LISTEN`, `RAXOON_AUTH`, `RAXOON_TRUST` (nur Testmodus), `RAXOON_LDAP_*`, `RAXOON_TLS_CERT_FILE`, `RAXOON_TLS_KEY_FILE`, `RAXOON_EXPORT_KEY_FILE`, `RAXOON_MASTER_KEY_FILE` (Team-Zugänge), `RAXOON_CONFIG_FILE` (Tier-Regeln).
 - Die vollständige API-Beschreibung steht in `cmd/raxoon-zentrale/README.md`.

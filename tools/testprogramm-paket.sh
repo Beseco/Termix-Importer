@@ -11,11 +11,11 @@ v=$(sed -n 's/^const Version = "\(.*\)"/\1/p' app.go)
 # Testprogramm-Nummer der aktuellen Anleitung (docs/test/raxoon-<serie>-testprogramm-<n>.md)
 serie=$(echo "$v" | cut -d. -f1-2)
 rev=$(git rev-parse --short HEAD)
-[ -f $B/Raxoon.exe ] && [ -f $B/raxoon-zentrale ] || { echo "Erst tools/vorabpruefung.sh ausführen." >&2; exit 1; }
+[ -f $B/Raxoon.exe ] && [ -f $B/raxoon-zentrale ] && [ -f $B/raxoon-starter ] || { echo "Erst tools/vorabpruefung.sh ausführen." >&2; exit 1; }
 rm -rf $B/paket $B/download; mkdir -p $B/paket/raxoon-zentrale/data $B/download
 touch $B/paket/raxoon-zentrale/data/.keep
 mkdir -p $B/paket/raxoon-zentrale/sync && cp tools/zentrale-paket/sync/* $B/paket/raxoon-zentrale/sync/
-cp $B/raxoon-zentrale tools/zentrale-paket/Dockerfile tools/zentrale-paket/compose.yaml tools/testdaten-zentrale.sh $B/paket/raxoon-zentrale/
+cp $B/raxoon-zentrale $B/raxoon-starter tools/zentrale-paket/Dockerfile tools/zentrale-paket/compose.yaml tools/testdaten-zentrale.sh $B/paket/raxoon-zentrale/
 # Anleitung des aktuellen Testprogramms
 cp docs/test/raxoon-$serie-testprogramm-1.md $B/paket/raxoon-zentrale/ANLEITUNG.md
 docker run --rm --volumes-from klaus -w "$ROOT" -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 \

@@ -59,6 +59,16 @@ Passwort- und Schlüsselfelder ergeben HTTP 400. Auch in Freitexten wie Notizen 
 
 Ohne Anmeldung erreichbar sind nur `GET /` (Statusseite, HTML) und `GET /api/v1/info` (`{"name":"Raxoon-Zentrale","version":"…"}`) – nur Name und Version. Die Version setzt der Bau (`-ldflags "-X main.version=…"`; Dockerfile aus `app.go`, Server-Paket aus dem Tag). Beim selbst erzeugten Zertifikat (Ed25519, `/data/server.pem`) legt die Zentrale zusätzlich `/data/browser.pem` (ECDSA) für Clients ohne Ed25519 an; Raxoon und der Sync bekommen weiter das Hauptzertifikat.
 
+## Starter und Update-Pakete
+
+`/server` im Image ist der Starter (`cmd/raxoon-starter`), das Programm der Zentrale liegt daneben als `/raxoon-zentrale`. Der Starter führt die höchste bewährte Fassung aus `/data/update/fassungen` aus, wenn sie neuer ist als die im Image, sonst die im Image. Befehle (`/server benutzer-anlegen …`) laufen mit derselben Fassung. Er prüft Unterschrift und Prüfsumme bei jedem Start und führt genau die geprüften Bytes aus (versiegelte Kopie im Arbeitsspeicher).
+
+- **Paket** (`.rxu`, `internal/zentraleupdate/paket.go`): Kennung, Beschreibung (Version, System, Größe, SHA-256), Ed25519-Unterschrift, Programm. Der öffentliche Schlüssel steht in `internal/zentraleupdate/release.pub`; ohne ihn nimmt die Zentrale kein Paket an.
+- **Annehmen:** `/server update-einspielen <Datei>` bzw. `Store.Accept`. Nur höhere Version, nur passendes System. Der Starter bemerkt das Paket von selbst.
+- **Wechsel** (`cmd/raxoon-starter/wechsel.go`): `wechsel.json` anlegen → alte Fassung anhalten → sichern → neue Fassung im Probelauf (antwortet nur im Container, von außen 503) → dreimal gesund → festschreiben → Freigabe. Bis zum Löschen von `wechsel.json` gilt die alte Fassung; liegt die Datei beim Start noch da, werden alte Fassung und Datenbank wiederhergestellt. Kein zweiter Versuch von selbst.
+- **Absprachen mit künftigen Fassungen** (`vertrag.go`) dürfen sich nie ändern: Der Starter im Image kann viel älter sein als das Programm.
+- **Prüfen:** `tools/test-update-zentrale.sh` (echte Container, auch der Schritt von 3.2). Testbauten setzen einen Wegwerfschlüssel über `RAXOON_TEST_UPDATE_KEY`; sie warnen beim Start.
+
 ## Sichern und Wiederherstellen
 
 Beides geht nur für Verwalter (Betreiber-Token oder Mitglied einer Gruppe mit Merkmal „admin“), alle anderen bekommen 403.

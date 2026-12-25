@@ -70,6 +70,12 @@ Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den 
 - Prüfen: `tools/test-teamzugaenge.sh` (echte Zentrale und SSH-Server), `frontend/tests/teamzugaenge.cjs`.
 - Oberfläche: Mehrere Kästchen nie in ein Fluent-`Field` setzen (alle bekommen dieselbe Kennung, ein Klick auf den Namen trifft das erste). Stattdessen `Choices` in `AdminPage.tsx`.
 
+### Update der Zentrale
+- `/server` im Image ist der Starter (`cmd/raxoon-starter`), `/raxoon-zentrale` das Programm. Paketformat, Schlüssel und Ablage: `internal/zentraleupdate`; Ablauf: `cmd/raxoon-zentrale/README.md`, Abschnitt „Starter und Update-Pakete“.
+- `internal/zentraleupdate/vertrag.go` nie ändern: Alte Starter starten neue Programme. Neue Tabellen in `HealthPath` (`handleHealth`) aufnehmen; Hintergrundarbeiten der Zentrale erst nach der Freigabe starten (`started` in `main.go`).
+- Der geheime Release-Schlüssel liegt nur im GitHub-Secret `RAXOON_RELEASE_KEY` und beim User. Nie in Klaus, Repo oder Protokoll. Der öffentliche steht in `release.pub`; fehlt er, bricht die Veröffentlichung ab. Tests nur mit Wegwerfschlüssel (`RAXOON_TEST_UPDATE_KEY`).
+- Prüfen: `tools/test-update-zentrale.sh` (echte Container, knapp zwei Minuten; `NUR=defekt` für einzelne Abläufe).
+
 ### Sync-Ziel
 - Der Sync am PC (Oberfläche und `sync`-Befehl) schreibt bei `HostSource == central` über `hoststore.SyncTarget` in die Zentrale, sonst nach Termix (`service.go`, `syncTarget`). Host-IDs gelten nur am jeweiligen Speicherort: Der Sync-Stand liegt je Ziel unter `store.StateKey`, und ein Plan wird nur am Ziel seiner Vorschau ausgeführt.
 - Der `sync`-Befehl nutzt die gemerkte Anmeldung an der Zentrale bewusst nicht (sie ist erst nach dem Entsperren erlaubt).

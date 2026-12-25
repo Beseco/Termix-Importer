@@ -54,6 +54,24 @@ func (s *server) vacuumInto(ctx context.Context, file string) error {
 	return err
 }
 
+// BackupTo sichert die Datenbank in eine neue Datei und prüft die Sicherung (Befehl des Starters vor einem Update).
+func BackupTo(ctx context.Context, db *sql.DB, file string) error {
+	if _, err := os.Lstat(file); err == nil {
+		return errors.New("Die Zieldatei der Sicherung gibt es schon.")
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "VACUUM INTO ?", file)
+	if err == nil {
+		err = checkBackupFile(ctx, file)
+	}
+	if err != nil {
+		os.Remove(file)
+	}
+	return err
+}
+
 func (s *server) backupDownload(w http.ResponseWriter, r *http.Request, p *principal) {
 	if !s.backupEnabled(w) {
 		return

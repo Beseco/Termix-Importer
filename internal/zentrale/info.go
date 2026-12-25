@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"html/template"
+	"net"
 	"net/http"
 )
 
@@ -52,6 +53,31 @@ func (s *server) version() string {
 
 func (s *server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"name": infoName, "version": s.version()})
+}
+
+// handleHealth beantwortet dem Starter im selben Container, ob die Zentrale samt Datenbank arbeitet.
+// Von außen gibt es den Weg nicht.
+func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if !IsLocal(r) {
+		fail(w, 404)
+		return
+	}
+	for _, t := range append([]string{"policy", "credentials"}, requiredTables...) {
+		var n int
+		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM "`+t+`"`).Scan(&n); err != nil {
+			s.logf("Selbstprüfung: Tabelle %s nicht lesbar: %v", t, err)
+			fail(w, 503)
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]string{"version": s.version()})
+}
+
+// IsLocal: Die Anfrage kommt aus dem Container selbst (Docker reicht fremde über seine Netzadresse herein).
+func IsLocal(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
 }
 
 // statusHandler liefert die Statusseite: nur Anzeige, ohne Skripte, Formulare und Verweise.

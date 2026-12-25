@@ -14,6 +14,7 @@ import (
 	"termix-explorer/internal/serversync"
 	"termix-explorer/internal/termix"
 	"termix-explorer/internal/zentrale"
+	"termix-explorer/internal/zentraleupdate"
 )
 
 // command führt die Unterbefehle aus: "uebernahme" (einmalig Server aus Termix holen).
@@ -23,8 +24,12 @@ func command(args []string) int {
 		return uebernahme(args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "benutzer-anlegen":
 		return benutzerAnlegen(args[1:], os.Getenv, os.Stdout, os.Stderr)
+	case zentraleupdate.AcceptCommand:
+		return updateEinspielen(args[1:], "/data", os.Stdout, os.Stderr)
+	case zentraleupdate.BackupCommand:
+		return vorUpdateSichern(args[1:], os.Getenv, os.Stderr)
 	}
-	fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q. Möglich: uebernahme [--schreiben], benutzer-anlegen [--admin] <Konto>\n", args[0])
+	fmt.Fprintf(os.Stderr, "Unbekannter Befehl %q. Möglich: uebernahme [--schreiben], benutzer-anlegen [--admin] <Konto>, update-einspielen <Datei>\n", args[0])
 	return 2
 }
 

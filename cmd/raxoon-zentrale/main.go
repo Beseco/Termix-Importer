@@ -14,11 +14,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/zentrale"
+	"termix-explorer/internal/zentraleupdate"
 )
 
 // version wird beim Bauen gesetzt (-ldflags "-X main.version=…"): Dockerfile und
@@ -188,8 +191,8 @@ func main() {
 	if cfg.AdminToken == "" {
 		log.Print("Hinweis: Kein Betreiber-Token gesetzt (RAXOON_ADMIN_TOKEN). Verwalter müssen dann über eine Gruppe mit Merkmal „admin“ gepflegt werden, die es beim ersten Start noch nicht gibt.")
 	}
-	if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
-		startSync(cfgFile, cfg, cert)
+	if zentraleupdate.TestBuild() {
+		log.Print("WARNUNG: Testbau – Update-Pakete werden mit einem Testschlüssel geprüft. Nicht für den Betrieb!")
 	}
 	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	// Nur beim selbst erzeugten Zertifikat: Für ein eigenes (RAXOON_TLS_*) ist der Betreiber zuständig.
@@ -201,6 +204,38 @@ func main() {
 			log.Printf("Zertifikat für den Browser (Statusseite) SHA-256: %X", sha256.Sum256(browser.Certificate[0]))
 		}
 	}
-	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: tlsConfig}
-	log.Fatal(srv.ListenAndServeTLS("", ""))
+	started := func() {
+		if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
+			startSync(cfgFile, cfg, cert)
+		}
+	}
+	handler := zentrale.NewWithLog(db, cfg, log.Printf)
+	if from := os.Getenv(zentraleupdate.EnvTrial); from != "" {
+		handler = trial(handler, os.Stdin, func() {
+			log.Printf("Update von %s auf %s abgeschlossen", from, version)
+			auditUpdate(db, from+" → "+version+", erfolgreich")
+			started()
+		}, func() { log.Fatal("Probelauf abgebrochen") })
+	} else {
+		if msg := os.Getenv(zentraleupdate.EnvOutcome); msg != "" {
+			auditUpdate(db, msg)
+		}
+		started()
+	}
+	srv := http.Server{Addr: ":8443", Handler: handler, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: tlsConfig}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		<-ctx.Done()
+		wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(wait)
+		db.Close()
+	}()
+	if err := srv.ListenAndServeTLS("", ""); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	<-closed
 }

@@ -1,6 +1,7 @@
 package zentrale
 
 import (
+	"context"
 	"database/sql"
 	"encoding/csv"
 	"net/http"
@@ -116,4 +117,9 @@ func (s *server) exportAudit(w http.ResponseWriter, r *http.Request, p *principa
 		panic(http.ErrAbortHandler)
 	}
 	s.audit(r.Context(), p.name, "protokoll-export", "")
+}
+
+// AuditUpdate hält den Ausgang eines Programmwechsels im Protokoll fest.
+func AuditUpdate(ctx context.Context, db *sql.DB, detail string) error {
+	return auditTo(ctx, db, "Zentrale", "update", detail)
 }

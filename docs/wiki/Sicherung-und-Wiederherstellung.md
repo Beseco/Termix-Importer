@@ -38,6 +38,10 @@ Passt der Hauptschlüssel nicht zu den Team-Zugängen der Sicherung, wird sie tr
 
 **Nach dem Wiederherstellen prüfen:** Als Verwalter anmelden, Gruppen und Freigaben ansehen, eine Verbindung zu einem Testserver probieren.
 
+## Automatische Sicherung vor einem Update
+
+Vor einem Update per Update-Paket (ab 3.3) legt die Zentrale selbst eine Sicherung unter `/data/sicherungen/vor-update-<Version>-…` an. Startet die neue Version nicht richtig, spielt sie diese Sicherung von selbst zurück. Bei einem Update über die Konsole gibt es diese Sicherung nicht: vorher von Hand sichern.
+
 ## Eine Wiederherstellung rückgängig machen
 
 Die Vorsicherung aus `/data/sicherungen/` mit demselben Vorgang wieder einspielen. Vorher herunterkopieren, z. B.:
