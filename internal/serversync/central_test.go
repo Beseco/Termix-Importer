@@ -13,6 +13,7 @@ import (
 
 	"termix-explorer/internal/serversync"
 	"termix-explorer/internal/store"
+	"termix-explorer/internal/termix"
 	"termix-explorer/internal/zentrale"
 )
 
@@ -119,5 +120,43 @@ func TestCentralWrongFingerprintAndToken(t *testing.T) {
 	}
 	if err := (&serversync.CentralTarget{URL: ct.URL, Token: token}).Validate(); err == nil {
 		t.Fatal("ohne Fingerabdruck darf es nicht laufen")
+	}
+}
+
+// Eine Änderung durch den Sync darf die Sprunghosts eines Servers nicht löschen.
+func TestCentralUpdateKeepsJumpHosts(t *testing.T) {
+	ct, _ := centralSetup(t)
+	mk := func(name, ip string) map[string]any {
+		return termix.Host{Name: name, IP: ip, Port: 22, ConnectionType: termix.SSH, EnableSSH: true}.ImportPayload()
+	}
+	if r, err := ct.BulkImport([]map[string]any{mk("sprung", "10.0.0.1"), mk("ziel", "10.0.0.2")}, false, nil); err != nil || r.Success != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	find := func() (jump, target termix.Host) {
+		hosts, err := ct.ListHosts()
+		if err != nil || len(hosts) != 2 {
+			t.Fatalf("%+v %v", hosts, err)
+		}
+		if hosts[0].Name == "sprung" {
+			return hosts[0], hosts[1]
+		}
+		return hosts[1], hosts[0]
+	}
+	jump, target := find()
+	p := target.UpdatePayload()
+	p["jumpHostIds"] = []int{jump.ID}
+	if err := ct.UpdateHost(target.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	_, target = find()
+	target.Notes = "geändert"
+	if err := ct.UpdateHost(target.ID, target.UpdatePayload()); err != nil {
+		t.Fatal(err)
+	}
+	if err := ct.MoveHosts([]int{target.ID}, "Neu"); err != nil {
+		t.Fatal(err)
+	}
+	if _, target = find(); len(target.JumpHostIDs) != 1 || target.JumpHostIDs[0] != jump.ID || target.Notes != "geändert" || target.Folder != "Neu" {
+		t.Fatalf("%+v", target)
 	}
 }

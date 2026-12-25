@@ -79,6 +79,9 @@ func (a *App) shutdown(context.Context) {
 }
 
 func (a *App) progress(msg string, done, total int) {
+	if a.ctx == nil { // before startup (tests)
+		return
+	}
 	runtime.EventsEmit(a.ctx, "progress", map[string]any{"message": msg, "done": done, "total": total})
 }
 
@@ -789,12 +792,16 @@ func (a *App) PreviewSync(profileID string) (engine.Plan, error) {
 	if err != nil {
 		return engine.Plan{}, err
 	}
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := context.WithCancel(a.bg())
 	a.mu.Lock()
 	a.cancel = cancel
 	a.mu.Unlock()
 	defer cancel()
-	plan, err := previewSync(ctx, a.store, p, a.progress)
+	target, err := a.syncTarget(ctx)
+	if err != nil {
+		return engine.Plan{}, err
+	}
+	plan, err := previewSync(ctx, a.store, p, target, a.progress)
 	if err != nil {
 		if ctx.Err() != nil {
 			return plan, errors.New("Abgebrochen")
@@ -846,7 +853,11 @@ func (a *App) RunSync(profileID string, deleteOrphans bool, skipKeys []string) (
 		}
 		plan.Items = kept
 	}
-	return runSync(a.store, p, plan, deleteOrphans, "ui", a.progress)
+	target, err := a.syncTarget(a.bg())
+	if err != nil {
+		return store.RunRecord{}, err
+	}
+	return runSync(a.store, p, plan, target, deleteOrphans, "ui", a.progress)
 }
 
 func (a *App) GetHistory() ([]store.RunRecord, error) { return a.store.History() }

@@ -85,6 +85,7 @@ export namespace engine {
 	}
 	export class Plan {
 	    profileId: string;
+	    target: string;
 	    items: Item[];
 	    counts: Record<string, number>;
 	    folders: string[];
@@ -96,6 +97,7 @@ export namespace engine {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.profileId = source["profileId"];
+	        this.target = source["target"];
 	        this.items = this.convertValues(source["items"], Item);
 	        this.counts = source["counts"];
 	        this.folders = source["folders"];
@@ -717,6 +719,7 @@ export namespace store {
 	    orphanPolicy: string;
 	    folderOnCreate: boolean;
 	    loginProfile: string;
+	    profileByFolder: Record<string, string>;
 	    lastRun: string;
 	
 	    static createFrom(source: any = {}) {
@@ -739,6 +742,7 @@ export namespace store {
 	        this.orphanPolicy = source["orphanPolicy"];
 	        this.folderOnCreate = source["folderOnCreate"];
 	        this.loginProfile = source["loginProfile"];
+	        this.profileByFolder = source["profileByFolder"];
 	        this.lastRun = source["lastRun"];
 	    }
 	

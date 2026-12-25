@@ -115,7 +115,7 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [wartet] Wiki-Seiten aus `docs/wiki` auf git.lrafs.net übernehmen (Übernahme durch den User, wie bei Todo #1618)
 
 ## Meilenstein 3.2: Sicherer Start und robuster Alltag
-Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau gesetzt (aktueller Teststand 3.2.3, mit allen Punkten unten).
+Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau gesetzt (aktueller Teststand 3.2.4, mit allen Punkten unten).
 
 - [x] [erledigt] Neue Benutzer müssen ihr Startpasswort sofort ändern
   - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
@@ -136,3 +136,4 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau ge
 - [x] [erledigt] Fehler aus dem Test behoben: „Verbinden“, „Neuer Host“ und „Neuer Ordner“ bleiben auch im kleinen Fenster oben sichtbar; Filter, Reiter und Tags brechen um, statt abgeschnitten zu werden (Todo #2511)
 - [x] [erledigt] Testprogramm 3.2.2 mit passender Zentrale und gekürzter Anleitung steht bei den Downloads (Todo #2510)
 - [x] [erledigt] Fehler aus dem Test behoben: Mit Zentrale bleibt das am Server gewählte Anmeldeprofil jetzt gespeichert, und beim Verbinden gilt der Benutzer aus Profil oder Server; das eigene Konto wird nur eingesetzt, wenn dort nichts steht. Testprogramm 3.2.3 mit passender Zentrale steht bei den Downloads (Todo #2512)
+- [x] [erledigt] Fehler aus dem Test behoben: Mit Zentrale schreibt der Sync am PC jetzt in die Zentrale statt nach Termix und bietet dort keine Termix-Zugangsdaten mehr an. Pro Ordner lässt sich ein Anmeldeprofil wählen (Todo #2513)

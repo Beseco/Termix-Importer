@@ -133,8 +133,7 @@ func (c *CentralTarget) ListHosts() ([]termix.Host, error) {
 	}
 	out := make([]termix.Host, 0, len(raw))
 	for _, m := range raw {
-		delete(m, "access")
-		out = append(out, termix.HostFromAPI(m))
+		out = append(out, fromCentral(m))
 	}
 	return out, nil
 }
@@ -144,7 +143,22 @@ func fromPayload(p map[string]any) termix.Host {
 	b, _ := json.Marshal(p)
 	m := map[string]any{}
 	_ = json.Unmarshal(b, &m)
-	return termix.HostFromAPI(m)
+	return fromCentral(m)
+}
+
+// fromCentral liest einen Server der Zentrale. Sprunghosts heißen dort „jumpHostIds“ (nicht wie in
+// Termix „jumpHosts“); ohne sie gingen sie bei jeder Änderung durch den Sync verloren.
+func fromCentral(m map[string]any) termix.Host {
+	delete(m, "access")
+	h := termix.HostFromAPI(m)
+	if ids, ok := m["jumpHostIds"].([]any); ok {
+		for _, v := range ids {
+			if id, ok := v.(float64); ok && id > 0 {
+				h.JumpHostIDs = append(h.JumpHostIDs, int(id))
+			}
+		}
+	}
+	return h
 }
 
 // wire is what the Zentrale accepts for a host (no secrets, authType always "none").
@@ -248,8 +262,7 @@ func (c *CentralTarget) MoveHosts(ids []int, folder string) error {
 		if err := c.do("GET", fmt.Sprintf("hosts/%d", id), nil, &m); err != nil {
 			return err
 		}
-		delete(m, "access")
-		h := termix.HostFromAPI(m)
+		h := fromCentral(m)
 		h.Folder = folder
 		if err := c.do("PUT", fmt.Sprintf("hosts/%d", id), wire(h), nil); err != nil {
 			return err

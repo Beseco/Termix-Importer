@@ -36,3 +36,7 @@
 Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo übersetzen (Wails nutzt WebView2). Vor jeder Veröffentlichung wiederholen; zuerst Frontend bauen (`cd frontend && npm ci --include=dev && npm run build`), damit `frontend/dist` echt eingebettet wird:
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`
 Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den echten Lauf auf Windows (Start, WebView2).
+
+### Sync-Ziel
+- Der Sync am PC (Oberfläche und `sync`-Befehl) schreibt bei `HostSource == central` über `hoststore.SyncTarget` in die Zentrale, sonst nach Termix (`service.go`, `syncTarget`). Host-IDs gelten nur am jeweiligen Speicherort: Der Sync-Stand liegt je Ziel unter `store.StateKey`, und ein Plan wird nur am Ziel seiner Vorschau ausgeführt.
+- Der `sync`-Befehl nutzt die gemerkte Anmeldung an der Zentrale bewusst nicht (sie ist erst nach dem Entsperren erlaubt).

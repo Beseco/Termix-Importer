@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"termix-explorer/internal/logins"
 	"termix-explorer/internal/sources"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
@@ -457,5 +458,34 @@ func TestOldFolderNotationIsNoMove(t *testing.T) {
 	it := findItem(t, BuildPlan([]sources.Device{dev("k1", "web-neu", "10.0.0.1", "linux", "DC/Linux")}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s), "k1")
 	if it.Desired.Folder != `Server\Linux` || len(it.Changes) != 1 || it.Changes[0].Field != "name" || it.Credential != "FolderCred" {
 		t.Fatalf("%+v %+v %q", it.Desired, it.Changes, it.Credential)
+	}
+}
+
+// The login profile of the target folder wins over the general one, also in old folder notation
+// and when an existing host stays in the folder it was moved to by hand.
+func TestLoginProfileByFolder(t *testing.T) {
+	p, s := profile(), settings()
+	p.LoginProfile = "Tier 3"
+	p.ProfileByFolder = map[string]string{"Server / Linux": "Linux-Admin", "Manuell": "Hand"}
+	tagOf := func(tags []string) string { return logins.FromTags(tags) }
+
+	linux, other := dev("k1", "web", "10.0.0.1", "linux", "DC/Linux"), dev("k2", "x", "10.0.0.2", "linux", "Sonst")
+	plan := BuildPlan([]sources.Device{linux, other}, nil, nil, p, s)
+	if got := tagOf(findItem(t, plan, "k1").Desired.Tags); got != "Linux-Admin" {
+		t.Fatalf("Ordnerprofil: %q", got)
+	}
+	if got := tagOf(findItem(t, plan, "k2").Desired.Tags); got != "Tier 3" {
+		t.Fatalf("allgemeines Profil: %q", got)
+	}
+
+	p.FolderOnCreate = true
+	ex := existingHost(1, "alt", "10.0.0.1", "Manuell", termix.SSH)
+	it := findItem(t, BuildPlan([]sources.Device{linux}, []termix.Host{ex}, map[string]int{"k1": 1}, p, s), "k1")
+	if got := tagOf(it.Desired.Tags); got != "Hand" {
+		t.Fatalf("Host bleibt in „Manuell“: %q", got)
+	}
+	p.LoginProfile, p.ProfileByFolder = "", nil
+	if got := tagOf(BuildHost(linux, p, s).Tags); got != "" {
+		t.Fatalf("ohne Regel kein Profil: %q", got)
 	}
 }

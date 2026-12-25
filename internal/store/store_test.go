@@ -200,3 +200,36 @@ func TestMigrateLegacyCopiesOnceAndKeepsOld(t *testing.T) {
 		t.Error("neue Einstellungen überschrieben")
 	}
 }
+
+func TestProfileByFolderAndStatePerTarget(t *testing.T) {
+	s := &Store{Dir: t.TempDir(), Secrets: secrets.NewMemory()}
+	p, err := s.SaveProfile(Profile{Name: "P", SourceType: "csv", ProfileByFolder: map[string]string{`Server\Linux`: "alt", "Server / Linux": " neu ", `A\B`: "x", "Leer": " "}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.Profile(p.ID)
+	if len(p.ProfileByFolder) != 2 || p.ProfileByFolder["Server / Linux"] != "neu" || p.ProfileByFolder["A / B"] != "x" {
+		t.Fatalf("%v", p.ProfileByFolder)
+	}
+	p.ProfileByFolder["Web"] = "a,b"
+	if _, err := s.SaveProfile(p); err == nil || !strings.Contains(err.Error(), "Komma") {
+		t.Fatalf("Komma: %v", err)
+	}
+	central := StateKey(p.ID, "https://Zentrale:8443/")
+	if StateKey(p.ID, "") != p.ID || central != StateKey(p.ID, "https://zentrale:8443") {
+		t.Fatal(central)
+	}
+	s.SaveState(p.ID, map[string]int{"k": 1})
+	s.SaveState(central, map[string]int{"k": 2})
+	if a, _ := s.State(p.ID); a["k"] != 1 {
+		t.Fatal(a)
+	}
+	if err := s.DeleteProfile(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{p.ID, central} {
+		if m, _ := s.State(k); len(m) != 0 {
+			t.Fatalf("%s nicht gelöscht: %v", k, m)
+		}
+	}
+}

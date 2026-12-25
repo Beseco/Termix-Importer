@@ -58,7 +58,7 @@ Gespeicherte Passwörter werden nie angezeigt und beim Speichern nur mitgeschick
 
 ## Sync-Profile
 
-Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hosts** eintragen. Die angelegten Hosts bekommen dann den Tag `anmeldung:<Name>`. Hat ein Host schon ein Profil (von Hand gewählt), bleibt es. Das gilt auch für den Zentralen Sync, denn die Einstellung wird mit exportiert.
+Im Sync-Profil unter **Anmeldung** lässt sich ein **Anmeldeprofil für neue Hosts** eintragen. In der Tabelle **Ordner-Zuordnung** kann jeder Zielordner ein eigenes Anmeldeprofil bekommen; es geht dort vor. Die angelegten Hosts bekommen dann den Tag `anmeldung:<Name>`. Hat ein Host schon ein Profil (von Hand gewählt), bleibt es. Das gilt auch für den Zentralen Sync, denn die Einstellungen werden mit exportiert (das Profil pro Ordner ab Raxoon 3.2).
 
 ## Hosts ohne Profil
 

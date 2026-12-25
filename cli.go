@@ -81,7 +81,14 @@ func cliSync(st *store.Store, args []string) int {
 			fmt.Println("  " + msg)
 		}
 	}
-	plan, err := previewSync(context.Background(), st, p, progress)
+	target, err := cliTarget(st)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Fehler:", err)
+		_ = st.AddHistory(store.RunRecord{Profile: p.Name, Trigger: "cli", Failed: 1, Errors: []string{err.Error()}})
+		return 1
+	}
+	fmt.Println("Ziel:", target.name)
+	plan, err := previewSync(context.Background(), st, p, target, progress)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Fehler:", err)
 		_ = st.AddHistory(store.RunRecord{Profile: p.Name, Trigger: "cli", Failed: 1, Errors: []string{err.Error()}})
@@ -107,7 +114,7 @@ func cliSync(st *store.Store, args []string) int {
 		fmt.Println("Testlauf — keine Änderungen.")
 		return 0
 	}
-	rec, err := runSync(st, p, plan, *del, "cli", progress)
+	rec, err := runSync(st, p, plan, target, *del, "cli", progress)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Fehler:", err)
 		return 1
