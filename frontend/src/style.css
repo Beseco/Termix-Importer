@@ -29,3 +29,6 @@ input, textarea, [contenteditable] {
 #lock-layer { outline: none; }
 body.locked > #lock-layer { position: fixed; inset: 0; z-index: 2147483647; }
 body.locked > :not(#lock-layer) { visibility: hidden !important; opacity: 0 !important; }
+
+/* Meldungen stehen unten rechts; neben ein offenes Seitenpanel (Breite "medium") rücken sie nach links. */
+body:has(.fui-OverlayDrawer) .fui-Toaster { right: 608px !important; }
