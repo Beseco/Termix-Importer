@@ -126,9 +126,14 @@ func TestCentralModeEndToEnd(t *testing.T) {
 	}
 	// 3. The tier account replaces the host's own user.
 	hostB, _ := a.cached(byName["B"])
-	hostB.Username = "root"
 	if lg := a.login(hostB); lg.User != "T2-Nachname" {
 		t.Errorf("Verbindungsbenutzer für Tier 2: %+v", lg)
+	}
+	// A user entered at the host wins over the account of the Zentrale.
+	named := hostB
+	named.Username = "Supertux"
+	if lg := a.login(named); lg.User != "Supertux" {
+		t.Errorf("Benutzer des Hosts: %+v", lg)
 	}
 	hostA, _ := a.cached(byName["A"])
 	if lg := a.login(hostA); lg.User != "Nachname" {

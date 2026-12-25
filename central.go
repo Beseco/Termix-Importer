@@ -269,12 +269,30 @@ func (a *App) connectBlocked(id int) string {
 	return ""
 }
 
-// withTierAccount puts the account the Zentrale names for this host (tier account)
-// in place of the host's own user. Passwords stay with the login profiles: the one the host
-// names, or else one called like the account.
+// withTierAccount fills in the account the Zentrale names for this host (tier account)
+// when neither the login profile nor the host itself names a user. A profile called
+// like that account may bring the password – only when that account is really used.
 func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 	acc, ok := a.centralAccess(h.ID)
 	if !ok || !acc.Connect || acc.Account == "" {
+		return lg
+	}
+	rdp := h.ConnectionType == termix.RDP
+	own := lg.User // of a profile: its user, else the host's (profileLogin)
+	if lg.Source != "profile" {
+		own = h.Username
+		if rdp {
+			own = firstNonEmpty(h.RDPUser, h.Username)
+		}
+	}
+	if own != "" && !strings.EqualFold(own, acc.Account) {
+		lg.User = own
+		if rdp && lg.Source == "profile" {
+			lg.Domain = firstNonEmpty(lg.Domain, h.RDPDomain)
+		} else if rdp {
+			s, _ := a.store.Settings()
+			lg.Domain = firstNonEmpty(h.RDPDomain, s.RDPDomain)
+		}
 		return lg
 	}
 	if lg.Source != "profile" { // no profile at the host: a profile named like the account may bring the password
@@ -288,6 +306,8 @@ func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 	lg.User = acc.Account
 	if acc.Domain != "" {
 		lg.Domain = acc.Domain
+	} else if rdp {
+		lg.Domain = firstNonEmpty(lg.Domain, h.RDPDomain)
 	}
 	return lg
 }

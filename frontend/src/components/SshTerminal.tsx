@@ -250,7 +250,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                         </Field>
                         <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                         {!login.info?.profile &&
-                            <Caption1>Tipp: Mit einem Anmeldeprofil, einem Termix-Credential oder einem SSH-Schlüssel entfällt diese Abfrage.</Caption1>}
+                            <Caption1>Tipp: Mit einem Anmeldeprofil oder einem SSH-Schlüssel entfällt diese Abfrage.</Caption1>}
                         <div className={s.actions}><Button appearance="primary" type="submit">Verbinden</Button></div>
                     </form>
                 </div>

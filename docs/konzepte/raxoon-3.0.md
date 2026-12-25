@@ -73,6 +73,8 @@ Einstellbar in der Zentrale (Standardwerte):
 
 Die Domäne des Verbindungskontos ist ebenfalls einstellbar. Kontonamen werden ohne Rücksicht auf Groß-/Kleinschreibung verglichen. Das spezifischste Muster gewinnt, also `T0-{name}` vor `{name}`.
 
+**Vorrang beim Benutzernamen:** Nennt das Anmeldeprofil oder der Host selbst einen Benutzer (bei RDP zuerst der RDP-Benutzer), gilt dieser. Das Konto aus der Tabelle wird nur eingesetzt, wenn dort nichts steht (Stand 3.2, Todo #2512).
+
 **Rechte je Host:**
 - **sichtbar** = Freigabe `connect` oder `manage`
 - **verbindbar** = Freigabe `connect` **und** der Tier des Hosts gehört zu den Tiers, die das eigene Konto verbinden darf

@@ -696,6 +696,10 @@ func (c *Central) CreateHost(ctx context.Context, h termix.Host, auth termix.Aut
 	if auth.Mode == termix.AuthPassword && auth.Password != "" {
 		return termix.Host{}, errNoPasswords
 	}
+	h, err := applyProfile(h, auth)
+	if err != nil {
+		return termix.Host{}, err
+	}
 	h.ID = 0
 	var o hostOut
 	if err := c.do(ctx, "POST", "hosts", toWire(h), &o); err != nil {
@@ -716,6 +720,10 @@ func (c *Central) UpdateHost(ctx context.Context, h termix.Host) error {
 func (c *Central) UpdateHostAuth(ctx context.Context, h termix.Host, auth termix.AuthEdit) error {
 	if auth.Mode == termix.AuthPassword && auth.Password != "" {
 		return errNoPasswords
+	}
+	h, err := applyProfile(h, auth)
+	if err != nil {
+		return err
 	}
 	return c.UpdateHost(ctx, h)
 }
