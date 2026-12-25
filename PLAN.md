@@ -127,4 +127,5 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer 3.2.0 ist bisher nur 
 - [x] [erledigt] Passwortwechsel an der Zentrale abgesichert: Eine Anmeldung mit dem alten Passwort, die genau während des Wechsels läuft, wird abgelehnt; falsche Eingaben beim Wechsel stehen im Protokoll (Todo #2497)
 - [x] [erledigt] Testprogramm 3.2 (Test 1) mit passender Zentrale und Anleitung steht bei den Downloads (Todo #2494)
 - [x] [erledigt] Fehler aus dem Test behoben: Im Testprogramm fehlte das Raxoon-Symbol oben links in der Titelleiste; der GitHub-Bau war nicht betroffen. Die Vorabprüfung achtet jetzt darauf; neuer Teststand 3.2.1 (Todo #2502)
+- [x] [erledigt] Fehler aus dem Test behoben: Ein Update trennt die Zentrale nicht mehr unbemerkt vom Netz. Fehlt die Einstellung zur Erreichbarkeit, bricht es mit Hinweis ab und die alte Zentrale läuft weiter; Raxoon nennt bei „Verbindung verweigert“ die mögliche Ursache (Todo #2504)
 - [x] [erledigt] Wunsch des Users nach dem Teststand: Die Zentrale zeigt ihre Version auf einer Statusseite im Browser, Raxoon zeigt sie in Verbindungsanzeige, Einstellungen und Verwaltung. Noch in keinem Testprogramm (Todo #2503)

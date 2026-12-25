@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"sync"
 	"time"
 
@@ -62,7 +63,17 @@ func unreachable(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
 		return &unreachableError{"Zentrale nicht erreichbar: keine Antwort"}
 	}
+	if connRefused(err) {
+		return &unreachableError{"Zentrale nicht erreichbar: Verbindung verweigert. Läuft die Zentrale? Nach einem Update auf dem Server den Eintrag RAXOON_LISTEN in der Datei .env prüfen."}
+	}
 	return &unreachableError{fmt.Sprintf("Zentrale nicht erreichbar: %v", err)}
+}
+
+// connRefused: nobody listens on the port. Windows reports WSAECONNREFUSED,
+// which errors.Is does not map to syscall.ECONNREFUSED.
+func connRefused(err error) bool {
+	var errno syscall.Errno
+	return errors.As(err, &errno) && (errno == syscall.ECONNREFUSED || errno == 10061)
 }
 
 // FormatFingerprint writes a hex fingerprint as AA:BB:CC.

@@ -9,7 +9,7 @@ Die Zentrale muss vor Raxoon aktualisiert werden. Eine alte Zentrale verlangt ke
 **So geht's**
 1. Vorher in Raxoon unter „Zentrale verwalten → Sicherung“ eine Sicherung speichern.
 2. Das Zentrale-Paket auf den Server legen und dort entpacken, wo der Ordner `raxoon-zentrale` schon liegt: `tar xzf raxoon-zentrale-paket-….tar.gz`. Deine Datei `.env` und die Daten bleiben erhalten.
-3. `cd raxoon-zentrale` und `docker compose up --build -d`.
+3. `cd raxoon-zentrale`. **In der Datei `.env` muss `RAXOON_LISTEN=18443` stehen**, sonst ist die Zentrale nicht im Netz erreichbar. Dann `docker compose up --build -d`. Fehlt die Zeile, bricht der Befehl mit einem Hinweis ab; die alte Zentrale läuft weiter.
 4. Bei einer neuen Zentrale: vorher in die Datei `.env` die Zeilen `RAXOON_ADMIN_TOKEN=<mindestens 16 Zeichen>` und `RAXOON_LISTEN=18443` schreiben, danach mit `docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>` den ersten Verwalter anlegen.
 
 **Das solltest du sehen:** `docker compose ps` zeigt die Zentrale als laufend. Die bisherigen Server und Benutzer sind noch da. Nach dem Neustart musst du dich in Raxoon neu anmelden.

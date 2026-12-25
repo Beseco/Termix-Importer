@@ -31,7 +31,20 @@ chmod 600 .env
 docker compose up --build -d
 ```
 
-Im Auslieferungszustand steht der Port nur auf diesem Rechner offen (`127.0.0.1:18443`). Für Kollegen im Netz in der `.env` `RAXOON_LISTEN=18443` eintragen. Dann ist die Zentrale im Netz erreichbar.
+Die `.env` muss `RAXOON_LISTEN` enthalten. Aus der Vorlage steht dort `127.0.0.1:18443`: Der Port ist nur auf diesem Rechner offen. Für Kollegen im Netz `RAXOON_LISTEN=18443` eintragen. Dann ist die Zentrale im Netz erreichbar.
+
+## Aktualisieren
+
+> **Zuerst prüfen: Steht `RAXOON_LISTEN` in der `.env`?** Ältere Installationen haben den Eintrag oft nicht. Für Kollegen im Netz `RAXOON_LISTEN=18443`, nur für diesen Rechner `RAXOON_LISTEN=127.0.0.1:18443`.
+
+Fehlt der Eintrag, bricht `docker compose` mit einem Hinweis ab. Die laufende Zentrale bleibt dabei unverändert und erreichbar; nach dem Ergänzen den Befehl einfach wiederholen.
+
+Vorher in Raxoon eine Sicherung anlegen (siehe Seite „Sicherung und Wiederherstellung“). Dann das neue Paket an derselben Stelle entpacken (`.env`, eigene Dateien in `sync/` und das Datenvolumen bleiben) und neu starten:
+
+```bash
+tar xzf raxoon-zentrale-<neue Version>.tar.gz
+cd raxoon-zentrale && docker compose up --build -d
+```
 
 ## Schritt 2: Zertifikat prüfen
 
@@ -106,6 +119,8 @@ Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale 
 
 ## Typische Fehler
 
+- **Raxoon meldet „Verbindung verweigert“**: Läuft die Zentrale (`docker compose ps`)? Zeigt die Spalte „PORTS“ `127.0.0.1:18443`, ist sie nur auf dem Server selbst erreichbar: in der `.env` `RAXOON_LISTEN=18443` eintragen und `docker compose up -d`.
+- **Compose bricht mit „RAXOON_LISTEN … fehlt in der .env“ ab**: Eintrag ergänzen (siehe „Aktualisieren“).
 - **Compose bricht beim Start mit „Betreiber-Token setzen“ ab**: `RAXOON_ADMIN_TOKEN` ist nicht gesetzt oder kürzer als 16 Zeichen.
 - **Fingerabdruck stimmt nicht**: Die Zentrale hat ein neues Zertifikat bekommen (z. B. durch Löschen des Datenvolumes). Den neuen Fingerabdruck aus dem Protokoll prüfen und in Raxoon neu bestätigen.
 - **„Gerät wartet auf Freigabe“**: Nur im alten Geräte-Modus. Im Passwort- oder AD-Modus gibt es das nicht.

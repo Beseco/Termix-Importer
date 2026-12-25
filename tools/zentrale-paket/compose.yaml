@@ -5,9 +5,11 @@ services:
   raxoon-zentrale:
     build: .
     restart: unless-stopped
-    # Ohne RAXOON_LISTEN nur auf diesem Rechner. Für Kollegen im Netz: RAXOON_LISTEN=18443 (dann ist die Zentrale im Netz erreichbar!).
+    # RAXOON_LISTEN ist Pflicht (in der .env): 18443 = für Kollegen im Netz erreichbar, 127.0.0.1:18443 = nur dieser Rechner.
+    # Bewusst ohne Vorgabe: Ein Update darf die Zentrale nicht unbemerkt vom Netz trennen. Fehlt der Eintrag,
+    # bricht Compose ab, bevor es die laufende Zentrale anfasst.
     ports:
-      - "${RAXOON_LISTEN:-127.0.0.1:18443}:8443"
+      - "${RAXOON_LISTEN:?fehlt in der .env - bitte eintragen: RAXOON_LISTEN=18443 (im Netz erreichbar) oder RAXOON_LISTEN=127.0.0.1:18443 (nur dieser Rechner). Die laufende Zentrale bleibt unveraendert}:8443"
     volumes:
       - daten:/data
       - ./sync:/config:ro
