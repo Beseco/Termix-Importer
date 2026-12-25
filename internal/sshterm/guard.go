@@ -25,6 +25,9 @@ const (
 	StepAgentSign Step = "agent-sign" // the user confirms the use of the key in Bitwarden
 	StepShell     Step = "shell"      // the server opens the console
 	StepFiles     Step = "files"      // the server opens the file transfer
+	StepVNCHello  Step = "vnc-hello"  // a VNC server says which version and logins it offers
+	StepVNCLogin  Step = "vnc-login"  // a VNC server checks the password
+	StepVNCScreen Step = "vnc-screen" // a VNC server announces its screen
 )
 
 const (
@@ -42,6 +45,7 @@ var DefaultLimits = Limits{
 	StepConnect: 20 * time.Second, StepHandshake: 20 * time.Second, StepLogin: 30 * time.Second,
 	StepAgentList: 30 * time.Second, StepAgentSign: 60 * time.Second,
 	StepShell: 20 * time.Second, StepFiles: 20 * time.Second,
+	StepVNCHello: 20 * time.Second, StepVNCLogin: 30 * time.Second, StepVNCScreen: 20 * time.Second,
 }
 
 // optionalAgentWait is how long an agent may take that is only tried in passing.
@@ -193,7 +197,7 @@ func timeoutError(s Step, addr string, d time.Duration) *Error {
 		e.Message = addr + " antwortet nicht (" + sec + " gewartet). Ist der Server eingeschaltet und aus diesem Netz erreichbar?"
 	case StepHandshake:
 		e.Message = addr + " nimmt die Verbindung an, meldet sich dann aber nicht (" + sec + " gewartet). Läuft dort wirklich SSH?"
-	case StepLogin:
+	case StepLogin, StepVNCLogin:
 		e.Message = addr + " hat die Anmeldung nicht beantwortet (" + sec + " gewartet)."
 	case StepAgentList:
 		e.Code = CodeAgentLocked
@@ -205,6 +209,10 @@ func timeoutError(s Step, addr string, d time.Duration) *Error {
 		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server öffnet aber keine Konsole (" + sec + " gewartet)."
 	case StepFiles:
 		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server startet aber die Dateiübertragung nicht (" + sec + " gewartet)."
+	case StepVNCHello:
+		e.Message = addr + " nimmt die Verbindung an, meldet sich dann aber nicht (" + sec + " gewartet). Läuft dort wirklich VNC?"
+	case StepVNCScreen:
+		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server schickt aber kein Bild (" + sec + " gewartet). Wartet dort jemand auf die Zustimmung zur Verbindung?"
 	default:
 		e.Message = addr + " antwortet nicht (" + sec + " gewartet)."
 	}

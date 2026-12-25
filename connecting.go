@@ -68,6 +68,12 @@ func stepText(s sshterm.Step, addr string) string {
 		return "Angemeldet, die Konsole wird geöffnet …"
 	case sshterm.StepFiles:
 		return "Angemeldet, die Dateiübertragung wird gestartet …"
+	case sshterm.StepVNCHello:
+		return addr + " antwortet, die Bildschirmübertragung wird aufgebaut …"
+	case sshterm.StepVNCLogin:
+		return "Anmeldung an " + addr + " läuft …"
+	case sshterm.StepVNCScreen:
+		return "Angemeldet, warte auf das Bild …"
 	}
 	return "Verbinde mit " + addr + " …"
 }
@@ -80,15 +86,19 @@ func (a *App) status(sid, text string, limit time.Duration) {
 	}
 }
 
-// sshConfig is the configuration for one attempt of tab sid.
 func (a *App) sshConfig(ctx context.Context, sid string, h termix.Host) sshterm.Config {
+	return a.stepConfig(ctx, sid, "SSH", h)
+}
+
+// stepConfig is the configuration for one attempt of tab sid; kind is for the log.
+func (a *App) stepConfig(ctx context.Context, sid, kind string, h termix.Host) sshterm.Config {
 	cfg := sshterm.DefaultConfig(a.store.Dir)
 	cfg.Ctx = ctx
 	cfg.OnStep = func(s sshterm.Step, addr string, limit time.Duration) {
-		log.Printf("SSH Host %d: %s %s (höchstens %v)", h.ID, s, addr, limit)
+		log.Printf("%s Host %d: %s %s (höchstens %v)", kind, h.ID, s, addr, limit)
 		a.status(sid, stepText(s, addr), limit)
 	}
-	cfg.OnAgentSkipped = func(err error) { log.Printf("SSH Host %d: SSH-Agent übersprungen: %v", h.ID, err) }
+	cfg.OnAgentSkipped = func(err error) { log.Printf("%s Host %d: SSH-Agent übersprungen: %v", kind, h.ID, err) }
 	return cfg
 }
 

@@ -140,9 +140,13 @@ func dialogYes(answer string) bool { return answer == "Yes" }
 // address? Asks once per (Termix server, host, address, profile) and remembers a yes.
 func (a *App) profileTrusted(h termix.Host, name string) bool {
 	label := firstNonEmpty(h.Name, "Host "+strconv.Itoa(h.ID))
+	weak := ""
+	if h.ConnectionType == termix.VNC {
+		weak = "Achtung, VNC: Das Passwort ist unterwegs nur schwach geschützt. Hier gehört ein eigenes VNC-Passwort hin, kein Kennwort eines Windows- oder Admin-Kontos.\n\n"
+	}
 	return a.confirmTrust(h, name, "Gespeichertes Passwort senden?",
 		"Das Anmeldeprofil „"+name+"“ ist am Host „"+label+"“ (Adresse "+h.IP+") eingetragen. "+
-			"Dieser Eintrag in Termix kann auch von anderen geändert worden sein.\n\n"+
+			"Dieser Eintrag in Termix kann auch von anderen geändert worden sein.\n\n"+weak+
 			"Soll dein gespeichertes Passwort dieses Profils an diese Adresse geschickt werden? "+
 			"Die Frage kommt erneut, wenn sich die Adresse ändert.")
 }

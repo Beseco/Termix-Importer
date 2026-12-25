@@ -177,14 +177,65 @@ func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 		t.Port = 22
 	}
 	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
+	conn, hops, err := dialRaw(cfg, g, t, addr)
+	if err != nil {
+		return nil, err
+	}
+	client, err := handshake(cfg, g, conn, addr, t.User, t, t.TrustKey)
+	if err != nil {
+		closeClients(hops)
+		return nil, err
+	}
+	return &Conn{Client: client, hops: hops}, nil
+}
 
+func closeClients(hops []*ssh.Client) {
+	for i := len(hops) - 1; i >= 0; i-- {
+		hops[i].Close()
+	}
+}
+
+// Tunnel is a plain connection to a server that does not speak SSH (VNC),
+// through jump hosts if any. Close also closes the jump hosts.
+type Tunnel struct {
+	net.Conn
+	hops []*ssh.Client
+}
+
+func (t *Tunnel) Close() error {
+	err := t.Conn.Close()
+	closeClients(t.hops)
+	return err
+}
+
+// DialTunnel connects to t.Address:t.Port through t.Jumps. use speaks with the
+// server under the same watch: it starts each step with enter, and when a step
+// takes too long the connection is closed and the time limit reported.
+func DialTunnel(cfg Config, t Target, use func(c net.Conn, enter func(Step)) error) (*Tunnel, error) {
+	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
+	g := newGuard(cfg)
+	conn, hops, err := dialRaw(cfg, g, t, addr)
+	if err != nil {
+		_, err = finish(g, nil, err)
+		return nil, err
+	}
+	tun := &Tunnel{Conn: conn, hops: hops}
+	err = g.err(use(conn, func(s Step) { g.enter(s, addr) }))
+	if why := g.stop(); why != nil {
+		err = why
+	}
+	if err != nil {
+		go tun.Close() //nolint:errcheck
+		return nil, err
+	}
+	return tun, nil
+}
+
+// dialRaw opens the TCP connection to addr, through the jump hosts of t.
+func dialRaw(cfg Config, g *guard, t Target, addr string) (net.Conn, []*ssh.Client, error) {
 	// Jump hosts: each hop is reached through the previous one (direct-tcpip).
 	var hops []*ssh.Client
-	closeHops := func() {
-		for i := len(hops) - 1; i >= 0; i-- {
-			hops[i].Close()
-		}
-	}
+	closeHops := func() { closeClients(hops) }
 	dial := func(a string) (net.Conn, error) {
 		g.enter(StepConnect, a)
 		conn, err := await(g, func() (net.Conn, error) {
@@ -208,9 +259,9 @@ func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 			closeHops()
 			var e *Error
 			if err = dialError(ha, err); errors.As(err, &e) {
-				return nil, &Error{Code: e.Code, Message: "Sprunghost " + h.Name + ": " + e.Message}
+				return nil, nil, &Error{Code: e.Code, Message: "Sprunghost " + h.Name + ": " + e.Message}
 			}
-			return nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
+			return nil, nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
 		}
 		c, err := handshake(cfg, g, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent}, t.TrustKey)
 		if err != nil {
@@ -226,9 +277,9 @@ func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 					}
 					e.Message += " — " + hint
 				}
-				return nil, e
+				return nil, nil, e
 			}
-			return nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
+			return nil, nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
 		}
 		hops = append(hops, c)
 	}
@@ -236,15 +287,9 @@ func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 	conn, err := dial(addr)
 	if err != nil {
 		closeHops()
-		return nil, dialError(addr, err)
+		return nil, nil, dialError(addr, err)
 	}
-	client, err := handshake(cfg, g, conn, addr, t.User, t, t.TrustKey)
-	if err != nil {
-		closeHops()
-		return nil, err
-	}
-
-	return &Conn{Client: client, hops: hops}, nil
+	return conn, hops, nil
 }
 
 // Connect opens a shell. out receives terminal output; closed is called once

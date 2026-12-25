@@ -86,6 +86,7 @@ func (a *App) initLock() {
 		},
 		OnChange: func(st applock.State) {
 			if st.Locked {
+				a.sess.releaseInput()
 				a.sess.rdp.HideAll() // native windows sit above the lock screen otherwise
 			}
 			runtime.EventsEmit(a.ctx, "lock:changed", st)

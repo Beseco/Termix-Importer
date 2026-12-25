@@ -23,12 +23,14 @@ import (
 	"termix-explorer/internal/sshterm"
 	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
+	"termix-explorer/internal/vnc"
 )
 
-// sessions holds the embedded SSH terminals, local consoles and RDP windows.
+// sessions holds the embedded SSH terminals, VNC tabs, local consoles and RDP windows.
 type sessions struct {
 	mu      sync.Mutex
 	ssh     map[string]*sshterm.Session
+	vnc     map[string]*vnc.Session
 	pending map[string]*context.CancelFunc // connection attempts still running, by tab
 	local   *localshell.Manager            // has its own lock
 	rdp     *rdpembed.Manager
@@ -37,6 +39,7 @@ type sessions struct {
 func newSessions() *sessions {
 	return &sessions{
 		ssh:     map[string]*sshterm.Session{},
+		vnc:     map[string]*vnc.Session{},
 		pending: map[string]*context.CancelFunc{},
 		local:   localshell.NewManager(),
 		rdp:     rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
@@ -52,6 +55,10 @@ func (s *sessions) closeAll() {
 	for id, t := range s.ssh {
 		t.Close()
 		delete(s.ssh, id)
+	}
+	for id, v := range s.vnc {
+		v.Close()
+		delete(s.vnc, id)
 	}
 	s.mu.Unlock()
 	s.local.CloseAll()
@@ -105,7 +112,7 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-// SessionKind tells the UI how a host is opened: ssh | rdp | web.
+// SessionKind tells the UI how a host is opened: ssh | rdp | vnc | web.
 func (a *App) SessionKind(id int) string {
 	h, err := a.cached(id)
 	if err != nil {
@@ -116,6 +123,8 @@ func (a *App) SessionKind(id int) string {
 		return "ssh"
 	case termix.RDP:
 		return "rdp"
+	case termix.VNC:
+		return "vnc"
 	}
 	return "web"
 }
