@@ -81,6 +81,8 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
   - **VNC** als eigener Tab (noVNC), auch ohne Termix und über Sprunghosts, mit Maus, Tastatur und Zwischenablage. Die Anmeldung
     macht Raxoon selbst: ohne Passwort oder mit VNC-Passwort. VNC ist nicht verschlüsselt, der Tab weist darauf hin
     (siehe `docs/wiki/VNC.md`).
+  - **Lokale Konsole** über das „+“: PowerShell, PowerShell 7 oder Eingabeaufforderung, auf Wunsch als Administrator (Windows fragt
+    nach, Raxoon selbst bleibt ohne erhöhte Rechte, siehe `docs/wiki/Lokale-Konsole.md`).
   - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; Telnet öffnet das Termix-Webterminal.
 - Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop
 - **Web-Oberflächen** aus dem Termix-Plugin „Web Endpoint“ (z. B. Switch-, iLO-, Firewall-GUI): im Baum unter dem

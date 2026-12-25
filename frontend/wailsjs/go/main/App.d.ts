@@ -108,6 +108,8 @@ export function LiveRefresh(arg1:string):Promise<main.LiveResult>;
 
 export function LocalShellOpen(arg1:string,arg2:string,arg3:number,arg4:number):Promise<void>;
 
+export function LocalShellOpenAdmin(arg1:string,arg2:string,arg3:number,arg4:number):Promise<main.SSHResult>;
+
 export function LocalShells():Promise<Array<localshell.Shell>>;
 
 export function LockNow():Promise<void>;

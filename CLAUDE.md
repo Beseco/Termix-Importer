@@ -44,6 +44,12 @@
 - noVNC wertet die Versionszeile nur aus, wenn sie als eigene Nachricht kommt (`Session.Run`).
 - Prüfen: `frontend/tests/vnc.cjs` (nachgebauter Server), `tools/test-vnc.sh` (TigerVNC, x11vnc und Sprung-Host im Container). Lizenzhinweis: `DRITTANBIETER.md`.
 
+### Administrator-Konsole
+- Raxoon startet die eigene EXE per `runas` im Hilfsmodus `admin-konsole` (in `main.go` vor allem anderen); Protokoll und Prüfungen in `internal/localshell/admin.go`, Windows-Teil in `admin_windows.go`. Der Hilfsmodus bekommt nur die Kennung einer Konsole, nie Pfad oder Befehl.
+- Die Pipe dürfen nur Administratoren öffnen; beide Seiten prüfen Prozess, Programmpfad und Windows-Sitzung. Das Einmal-Geheimnis geht über die Pipe, in der Befehlszeile steht nur sein SHA-256.
+- Bekanntes Restrisiko (wie bei `sudo` von Windows im selben Fenster): Programme desselben Benutzers können dem Raxoon-Fenster Tasten schicken. Steht in `docs/wiki/Lokale-Konsole.md`.
+- Prüfen: `tools/test-adminkonsole.sh` (echte Pipe und Prozesse in Wine), `frontend/tests/adminkonsole.cjs`.
+
 ### Serveransicht und Live-Zustand
 - `internal/livestate`: festes, nur lesendes Skript (`script.sh`, geht über die Eingabe an `/bin/sh`), Auswertung in `Parse`. Nie Serverdaten einsetzen; neue Befehle müssen in `TestScriptOnlyReads` erlaubt werden. Werte nie speichern, protokollieren oder an die Zentrale senden.
 - Eine Verbindung je Ansicht (`LiveOpen`/`LiveRefresh`/`LiveClose` in `hostview.go`). Prüfen: `frontend/tests/serveransicht.cjs`, `tools/test-live.sh` (echte SSH-Server).

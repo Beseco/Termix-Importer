@@ -375,6 +375,7 @@ export namespace localshell {
 	    id: string;
 	    name: string;
 	    path: string;
+	    admin: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Shell(source);
@@ -385,6 +386,7 @@ export namespace localshell {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.path = source["path"];
+	        this.admin = source["admin"];
 	    }
 	}
 

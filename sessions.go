@@ -376,6 +376,48 @@ func (a *App) LocalShellOpen(sid, shellID string, cols, rows int) error {
 	})
 }
 
+// adminSteps is what the tab shows while an administrator console starts.
+var adminSteps = map[localshell.AdminStep]string{
+	localshell.StepConsent: "Bitte die Nachfrage von Windows bestätigen …",
+	localshell.StepStart:   "Die Konsole wird mit Administratorrechten gestartet …",
+}
+
+// LocalShellOpenAdmin is LocalShellOpen with administrator rights; Raxoon itself
+// stays without them (see internal/localshell/admin.go). Windows asks the user
+// first. Code "declined": they said no; "cancelled": the tab gave up waiting.
+func (a *App) LocalShellOpenAdmin(sid, shellID string, cols, rows int) SSHResult {
+	if a.locked() {
+		return SSHResult{Code: "error", Message: errLocked.Error()}
+	}
+	if a.sshSession(sid) != nil {
+		return SSHResult{Code: "error", Message: fmt.Sprintf("Terminal %s ist schon geöffnet", sid)}
+	}
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	log.Printf("Administrator-Konsole %q: angefordert", shellID)
+	err := a.sess.local.OpenAdmin(ctx, sid, shellID, cols, rows, rdpembed.FindWindow(uint32(os.Getpid()), ""),
+		func(s localshell.AdminStep, limit time.Duration) { a.status(sid, adminSteps[s], limit) },
+		func(b []byte) { emitEvent(a.ctx, "ssh:data", sid, base64.StdEncoding.EncodeToString(b)) },
+		func(code int) {
+			log.Printf("Administrator-Konsole %q: beendet (%d)", shellID, code)
+			emitEvent(a.ctx, "ssh:closed", sid, localClosedMessage(code))
+		})
+	res := SSHResult{OK: err == nil}
+	switch {
+	case err == nil:
+		log.Printf("Administrator-Konsole %q: geöffnet", shellID)
+		return res
+	case errors.Is(err, localshell.ErrDeclined):
+		res.Code, res.Message = "declined", err.Error()
+	case ctx.Err() != nil:
+		res.Code, res.Message = sshterm.CodeCancelled, "Start abgebrochen"
+	default:
+		res.Code, res.Message = "error", err.Error()
+	}
+	log.Printf("Administrator-Konsole %q: nicht geöffnet (%s): %s", shellID, res.Code, res.Message)
+	return res
+}
+
 // ── RDP ───────────────────────────────────────────────────────────
 
 // rdpOptions builds the helper options for a host (address by DNS name).

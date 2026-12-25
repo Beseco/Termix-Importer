@@ -6,6 +6,7 @@ import {
     Laptop20Regular,
     History16Regular,
     Search20Regular,
+    Shield20Filled,
     Star16Filled,
     Star20Filled,
     Star20Regular,
@@ -30,6 +31,7 @@ const useStyles = makeStyles({
         cursor: 'pointer',
     },
     active: {backgroundColor: tokens.colorSubtleBackgroundSelected},
+    admin: {color: tokens.colorPaletteDarkOrangeForeground1, flexShrink: 0},
     dot: {width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0},
     name: {fontWeight: tokens.fontWeightSemibold, whiteSpace: 'nowrap'},
     meta: {color: tokens.colorNeutralForeground3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexGrow: 1},
@@ -45,6 +47,7 @@ interface Entry {
     ep?: termix.WebEndpoint
     group: 'fav' | 'recent' | 'hit' | 'local'
     shell?: localshell.Shell
+    admin?: boolean
 }
 
 function score(e: Entry, words: string[]): number {
@@ -62,7 +65,7 @@ export default function QuickOpen(p: {
     hosts: Host[]
     status: Map<number, HostState>
     localShells?: localshell.Shell[]
-    onOpenLocal?: (sh: localshell.Shell) => void
+    onOpenLocal?: (sh: localshell.Shell, admin?: boolean) => void
     onOpen: (h: Host, ep: termix.WebEndpoint | undefined, external: boolean) => void
     onClose: () => void
 }) {
@@ -77,10 +80,14 @@ export default function QuickOpen(p: {
     const favs = useMemo(() => new Set(getFavorites()), [rev])
 
     // Local consoles of this PC (only offered when LocalShells is not empty = Windows).
-    const localEntries = useMemo<Entry[]>(() => (p.localShells ?? []).map(sh => ({
-        key: `l${sh.id}`, group: 'local' as const, shell: sh,
-        host: {id: -2, name: `${sh.name} (lokal)`, ip: 'dieser PC', folder: 'Lokale Konsole', tags: []} as unknown as Host,
-    })), [p.localShells])
+    const localEntries = useMemo<Entry[]>(() => {
+        const entry = (sh: localshell.Shell, admin: boolean): Entry => ({
+            key: `l${admin ? 'a' : ''}${sh.id}`, group: 'local', shell: sh, admin,
+            host: {id: -2, name: admin ? `Administrator: ${sh.name}` : `${sh.name} (lokal)`, ip: 'dieser PC', folder: 'Lokale Konsole', tags: []} as unknown as Host,
+        })
+        const all = p.localShells ?? []
+        return [...all.map(sh => entry(sh, false)), ...all.filter(sh => sh.admin).map(sh => entry(sh, true))]
+    }, [p.localShells])
 
     const entries = useMemo<Entry[]>(() => {
         const words = q.toLowerCase().split(/\s+/).filter(Boolean)
@@ -118,7 +125,7 @@ export default function QuickOpen(p: {
         if (!e) return
         p.onClose()
         if (e.shell) {
-            p.onOpenLocal?.(e.shell)
+            p.onOpenLocal?.(e.shell, e.admin)
             return
         }
         p.onOpen(e.host, e.ep, external)
@@ -150,7 +157,7 @@ export default function QuickOpen(p: {
                         const header = e.group !== lastGroup && e.group !== 'hit' && !(e.group === 'local' && q)
                         lastGroup = e.group
                         const st = e.shell ? 'online' : p.status.get(e.host.id)?.state ?? 'unknown'
-                        const icon = e.shell ? <Laptop20Regular/> : e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' || e.host.connectionType === 'vnc' ? <Desktop20Regular/> : <WindowConsole20Regular/>
+                        const icon = e.admin ? <Shield20Filled className={s.admin}/> : e.shell ? <Laptop20Regular/> : e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' || e.host.connectionType === 'vnc' ? <Desktop20Regular/> : <WindowConsole20Regular/>
                         const fav = favs.has(e.host.id)
                         return (
                             <div key={e.key}>
@@ -164,7 +171,7 @@ export default function QuickOpen(p: {
                                     <span className={s.dot} style={{backgroundColor: STATUS_COLOR[st]}}/>
                                     {icon}
                                     <span className={s.name}>{e.ep ? `${e.host.name} · ${e.ep.label}` : e.host.name}</span>
-                                    <span className={s.meta}>{e.shell ? 'Konsole auf diesem PC' : <>{e.host.ip}{e.host.folder ? ` — ${e.host.folder}` : ''}</>}</span>
+                                    <span className={s.meta}>{e.shell ? e.admin ? 'Konsole mit Administratorrechten, Windows fragt nach' : 'Konsole auf diesem PC' : <>{e.host.ip}{e.host.folder ? ` — ${e.host.folder}` : ''}</>}</span>
                                     {!e.ep && !e.shell && (
                                         <span className={s.star} title={fav ? 'Aus Favoriten entfernen' : 'Zu Favoriten'}
                                               onClick={ev => {

@@ -206,6 +206,10 @@ export function LocalShellOpen(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['LocalShellOpen'](arg1, arg2, arg3, arg4);
 }
 
+export function LocalShellOpenAdmin(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LocalShellOpenAdmin'](arg1, arg2, arg3, arg4);
+}
+
 export function LocalShells() {
   return window['go']['main']['App']['LocalShells']();
 }

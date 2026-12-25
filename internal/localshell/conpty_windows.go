@@ -13,6 +13,10 @@ import (
 
 const supported = true
 
+// Empty standard handles: the shell must use the pseudo console, not handles
+// Raxoon itself may have inherited. (Tests in Wine: there it would end at once.)
+var startupFlags uint32 = windows.STARTF_USESTDHANDLES
+
 // conpty is a program attached to a Windows pseudo console (ConPTY). The
 // console host runs without a window; output and keystrokes go through two
 // pipes, so no console window ever shows up.
@@ -73,9 +77,7 @@ func startProc(sh Shell, dir string, cols, rows int) (Proc, error) {
 	}
 	var si windows.StartupInfoEx
 	si.Cb = uint32(unsafe.Sizeof(si))
-	// Empty standard handles: the shell must use the pseudo console, not
-	// handles Raxoon itself may have inherited.
-	si.Flags = windows.STARTF_USESTDHANDLES
+	si.Flags = startupFlags
 	si.ProcThreadAttributeList = attrs.List()
 
 	cmdline, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{sh.Path}, sh.Args...)))

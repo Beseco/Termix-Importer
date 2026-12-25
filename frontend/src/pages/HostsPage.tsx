@@ -70,6 +70,7 @@ import {
     WindowNew20Regular,
     Add16Regular,
     Laptop16Regular,
+    Shield16Filled,
 } from '@fluentui/react-icons'
 import {localshell} from '../../wailsjs/go/models'
 import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
@@ -138,6 +139,7 @@ const useStyles = makeStyles({
         display: 'grid', placeItems: 'center', width: '20px', height: '20px', borderRadius: tokens.borderRadiusSmall,
         ':hover': {backgroundColor: tokens.colorSubtleBackgroundPressed},
     },
+    admin: {color: tokens.colorPaletteDarkOrangeForeground1, flexShrink: 0},
     dot: {width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0},
     pane: {flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column'},
     hidden: {display: 'none'},
@@ -172,6 +174,7 @@ interface Session {
     host: Host
     kind: 'ssh' | 'rdp' | 'vnc' | 'web' | 'files' | 'local'
     shellId?: string
+    admin?: boolean // local console with administrator rights
     state: string
     selfTest?: boolean
     url?: string
@@ -491,12 +494,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         App.LocalShells().then(l => setLocalShells(l ?? [])).catch(() => setLocalShells([]))
     }, [])
-    const openLocal = (sh: localshell.Shell) => {
+    const openLocal = (sh: localshell.Shell, admin = false) => {
         if (!sh) return
         const sid = `l${Date.now()}-${++sidCounter}`
-        const title = `${sh.name} (lokal)`
+        const title = admin ? `Administrator: ${sh.name}` : `${sh.name} (lokal)`
         const host = {id: LOCAL_HOST_ID, name: title, ip: 'dieser PC', port: 0, connectionType: 'ssh'} as Host
-        setSessions(list => [...list, {sid, host, kind: 'local', shellId: sh.id, state: 'connecting', title}])
+        setSessions(list => [...list, {sid, host, kind: 'local', shellId: sh.id, admin, state: 'connecting', title}])
         setActiveTab(sid)
     }
 
@@ -527,7 +530,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         setSessions(list => {
             const i = list.findIndex(x => x.sid === sid)
             const next = list.filter(x => x.sid !== sid)
-            if (activeTab === sid) setActiveTab(next[Math.max(0, i - 1)]?.sid ?? 'overview')
+            setActiveTab(cur => cur === sid ? next[Math.max(0, i - 1)]?.sid ?? 'overview' : cur)
             return next
         })
     }
@@ -819,7 +822,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <span className={s.tabLabel}>{selFolder ? folderSegments(selFolder).pop() : 'Übersicht'}</span>
                     </div>
                     {sessions.map(x => (
-                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={x.kind === 'local' ? `${x.host.name} — Konsole auf diesem PC` : `${x.host.name} — ${x.host.ip}`}
+                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={x.kind === 'local' ? `${x.host.name} — Konsole auf diesem PC${x.admin ? ' mit Administratorrechten' : ''}` : `${x.host.name} — ${x.host.ip}`}
                              className={mergeClasses(s.tab, activeTab === x.sid && s.tabActive)}
                              onClick={() => setActiveTab(x.sid)}
                              onMouseDown={e => {
@@ -829,7 +832,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' || x.kind === 'vnc' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                            {x.admin ? <Shield16Filled className={s.admin}/> : x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' || x.kind === 'vnc' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
                                 : <WindowConsole20Regular style={{fontSize: 16}}/>}
                             <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
@@ -848,6 +851,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <MenuList>
                                     {localShells.map(sh => (
                                         <MenuItem key={sh.id} icon={<Laptop16Regular/>} onClick={() => openLocal(sh)}>Lokale Konsole: {sh.name}</MenuItem>
+                                    ))}
+                                    {localShells.some(sh => sh.admin) && <MenuDivider/>}
+                                    {localShells.filter(sh => sh.admin).map(sh => (
+                                        <MenuItem key={`a${sh.id}`} icon={<Shield16Filled className={s.admin}/>} onClick={() => openLocal(sh, true)}>Als Administrator: {sh.name}</MenuItem>
                                     ))}
                                 </MenuList>
                             </MenuPopover>
@@ -1099,8 +1106,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                                    onClose={() => closeSession(x.sid)}
                                                    onState={st => setSessionState(x.sid, st)}/>
                                     : x.kind === 'ssh' || x.kind === 'local'
-                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? '', admin: x.admin} : undefined} active={p.active && activeTab === x.sid} panelOpen={!!editing}
                                                    onClose={() => closeSession(x.sid)}
+                                                   onDeclined={() => notify('info', 'Administrator-Konsole nicht geöffnet', 'Die Nachfrage von Windows wurde abgelehnt.')}
                                                    onState={st => setSessionState(x.sid, st)}/>
                                     : x.kind === 'vnc'
                                     ? <VncView sid={x.sid} host={x.host} active={p.active && activeTab === x.sid} panelOpen={!!editing}

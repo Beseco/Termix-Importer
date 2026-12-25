@@ -63,7 +63,7 @@ function decode(b64: string): Uint8Array {
     return out
 }
 
-export default function SshTerminal(p: { sid: string; host: Host; local?: { shellId: string; name: string }; active: boolean; panelOpen?: boolean; onClose?: () => void; onState: (s: string) => void }) {
+export default function SshTerminal(p: { sid: string; host: Host; local?: { shellId: string; name: string; admin?: boolean }; active: boolean; panelOpen?: boolean; onClose?: () => void; onDeclined?: () => void; onState: (s: string) => void }) {
     // Tab / Shift+Tab belong to the shell (completion), not to Fluent's focus navigation.
     const keepTab = useTabsterAttributes({focusable: {ignoreKeydown: {Tab: true}}})
     const s = useStyles()
@@ -77,6 +77,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
     const attempt = useAttempt(p.sid)
     // The typed password, only until the question about the server's fingerprint is answered.
     const typed = useRef('')
+    const opened = useRef(false) // an administrator console ran in this tab
 
     const connect = useCallback(async (opts: { user?: string; password?: string; trust?: string; remember?: boolean } = {}) => {
         const t = term.current
@@ -88,8 +89,24 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             // Local console: no login, no host key; the same terminal events as SSH.
             try {
                 const shell = p.local.shellId
-                await attempt.run(() => App.LocalShellOpen(p.sid, shell, t.cols, t.rows))
+                if (p.local.admin) {
+                    const r = await attempt.run(() => App.LocalShellOpenAdmin(p.sid, shell, t.cols, t.rows))
+                    if (r.code === 'declined' || r.code === 'cancelled') {
+                        // Nothing was opened: no empty tab. A tab with earlier output stays.
+                        if (opened.current) {
+                            setPhase({k: 'closed', message: r.message})
+                            p.onState('closed')
+                        } else {
+                            if (r.code === 'declined') p.onDeclined?.()
+                            p.onClose?.()
+                        }
+                        return
+                    }
+                    if (!r.ok) throw new Error(r.message)
+                    opened.current = true
+                } else await attempt.run(() => App.LocalShellOpen(p.sid, shell, t.cols, t.rows))
             } catch (e) {
+                if (p.local.admin) App.SSHClose(p.sid) // a late start must not stay open unseen
                 setPhase({k: 'error', message: errMsg(e)})
                 p.onState('error')
                 return
@@ -241,8 +258,8 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             )}
             {phase.k === 'connecting' && (
                 <div className={s.overlay}><div className={s.waiting}>
-                    <Spinner appearance="inverted" label={p.local ? `Starte ${p.local.name} …` : attempt.text || `Verbinde mit ${p.host.ip} …`} labelPosition="below"/>
-                    {!p.local && <Button size="small" onClick={() => App.SSHClose(p.sid)}>Abbrechen</Button>}
+                    <Spinner appearance="inverted" label={p.local && !(p.local.admin && attempt.text) ? `Starte ${p.local.name} …` : attempt.text || `Verbinde mit ${p.host.ip} …`} labelPosition="below"/>
+                    {(!p.local || p.local.admin) && <Button size="small" onClick={() => App.SSHClose(p.sid)}>Abbrechen</Button>}
                 </div></div>
             )}
             {phase.k === 'auth' && (

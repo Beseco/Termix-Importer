@@ -37,6 +37,18 @@ jobs:
           go test ./pkg/edge
           if ($LASTEXITCODE) { exit 1 }
 
+      # Administrator-Konsole: echte Named Pipe, echter Start mit Administratorrechten und echte Konsole.
+      # Der Rechner von GitHub hat diese Rechte schon, deshalb erscheint keine Nachfrage.
+      - name: Administrator-Konsole
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          RAXOON_TEST_RUNAS: "1"
+        run: |
+          go test -count=1 -v -timeout 4m -run AdminWindows ./internal/localshell | Tee-Object -Variable ausgabe
+          if ($LASTEXITCODE) { exit 1 }
+          if ($ausgabe -match '--- SKIP') { Write-Error 'Übersprungene Tests'; exit 1 }
+
       - name: Build
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1

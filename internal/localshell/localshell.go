@@ -8,6 +8,7 @@
 package localshell
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Shell is a console program Raxoon can start.
@@ -23,6 +25,8 @@ type Shell struct {
 	Name string   `json:"name"` // shown in the menu
 	Path string   `json:"path"`
 	Args []string `json:"-"`
+	// Admin: can also be started with administrator rights (OpenAdmin).
+	Admin bool `json:"admin"`
 }
 
 // IDs of the known shells.
@@ -136,7 +140,12 @@ func Available() []Shell {
 	if !supported {
 		return nil
 	}
-	return Detect(SystemEnv())
+	sh := Detect(SystemEnv())
+	admin := systemAdminShells()
+	for i := range sh {
+		_, sh[i].Admin = find(admin, sh[i].ID)
+	}
+	return sh
 }
 
 // Proc is a running console behind a pseudo console.
@@ -153,18 +162,34 @@ type Proc interface {
 // StartFunc starts sh in dir with a terminal of cols×rows.
 type StartFunc func(sh Shell, dir string, cols, rows int) (Proc, error)
 
+// StepFunc hears what starting an administrator console waits for and how long at most.
+type StepFunc = func(AdminStep, time.Duration)
+
+// AdminFunc starts sh with administrator rights; owner is the window the Windows prompt belongs to.
+type AdminFunc func(ctx context.Context, sh Shell, cols, rows int, owner uintptr, onStep StepFunc) (Proc, error)
+
 // Manager keeps the open local consoles by terminal id.
 type Manager struct {
 	mu       sync.Mutex
 	procs    map[string]Proc
 	start    StartFunc
+	admin    AdminFunc
 	shells   func() []Shell
 	startDir func() string
 }
 
 // NewManager uses the real pseudo console and shell list.
 func NewManager() *Manager {
-	return newManager(startProc, Available, homeDir)
+	m := newManager(startProc, Available, homeDir)
+	m.admin = startAdmin
+	return m
+}
+
+// NewManagerWith starts consoles through start and admin (tests of the app).
+func NewManagerWith(shells []Shell, start StartFunc, admin AdminFunc) *Manager {
+	m := newManager(start, func() []Shell { return shells }, homeDir)
+	m.admin = admin
+	return m
 }
 
 func newManager(start StartFunc, shells func() []Shell, dir func() string) *Manager {
@@ -182,15 +207,25 @@ func homeDir() string {
 // output; closed is called once after the last output when the console has
 // ended (exit code of the shell, or -1 when it could not be read).
 func (m *Manager) Open(sid, shellID string, cols, rows int, out func([]byte), closed func(code int)) error {
-	var sh *Shell
-	for _, s := range m.shells() {
-		if s.ID == shellID {
-			s := s
-			sh = &s
-			break
+	return m.open(context.Background(), sid, shellID, cols, rows, out, closed, func(sh Shell, cols, rows int) (Proc, error) {
+		return m.start(sh, m.startDir(), cols, rows)
+	})
+}
+
+// OpenAdmin is Open with administrator rights. Windows asks the user first; the
+// error is ErrDeclined if they say no, and that of ctx if it ends before.
+func (m *Manager) OpenAdmin(ctx context.Context, sid, shellID string, cols, rows int, owner uintptr, onStep StepFunc, out func([]byte), closed func(code int)) error {
+	return m.open(ctx, sid, shellID, cols, rows, out, closed, func(sh Shell, cols, rows int) (Proc, error) {
+		if !sh.Admin {
+			return nil, errors.New("mit Administratorrechten nur bei einer Installation im Windows- oder Programme-Ordner möglich")
 		}
-	}
-	if sh == nil {
+		return m.admin(ctx, sh, cols, rows, owner, onStep)
+	})
+}
+
+func (m *Manager) open(ctx context.Context, sid, shellID string, cols, rows int, out func([]byte), closed func(code int), start func(sh Shell, cols, rows int) (Proc, error)) error {
+	sh, ok := find(m.shells(), shellID)
+	if !ok {
 		if !supported {
 			return ErrUnsupported
 		}
@@ -199,20 +234,29 @@ func (m *Manager) Open(sid, shellID string, cols, rows int, out func([]byte), cl
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 120, 32
 	}
-	m.mu.Lock()
-	if _, ok := m.procs[sid]; ok {
-		m.mu.Unlock()
+	if m.Has(sid) {
 		return fmt.Errorf("Terminal %s ist schon geöffnet", sid)
 	}
-	m.mu.Unlock()
-
-	p, err := m.start(*sh, m.startDir(), cols, rows)
+	p, err := start(sh, cols, rows)
 	if err != nil {
+		if errors.Is(err, ErrDeclined) || ctx.Err() != nil {
+			return err
+		}
 		return fmt.Errorf("%s ließ sich nicht starten: %w", sh.Name, err)
 	}
 	m.mu.Lock()
-	m.procs[sid] = p
+	err = ctx.Err() // the tab was closed at the last moment
+	if err == nil && m.procs[sid] != nil {
+		err = fmt.Errorf("Terminal %s ist schon geöffnet", sid)
+	}
+	if err == nil {
+		m.procs[sid] = p
+	}
 	m.mu.Unlock()
+	if err != nil {
+		_ = p.Close()
+		return err
+	}
 
 	waited := make(chan int, 1)
 	go func() {
