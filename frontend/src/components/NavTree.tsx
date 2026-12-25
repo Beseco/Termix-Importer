@@ -130,6 +130,8 @@ export interface NavTreeProps {
     onToggleFavorite: (id: number) => void
     onAddFavorites: (ids: number[]) => void
     onSelectHost: (h: Host) => void
+    // Single click: also bring the view of the server to the front.
+    onShowHost: (h: Host) => void
     onSelectFolder: (path: string) => void
     onOpenHost: (h: Host) => void
     onOpenWeb: (h: Host, ep: termix.WebEndpoint) => void
@@ -377,7 +379,10 @@ export default function NavTree(p: NavTreeProps) {
                              e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify([h.id]))
                              e.dataTransfer.effectAllowed = 'move'
                          }}
-                         onClick={() => select(r)}
+                         onClick={() => {
+                             select(r)
+                             p.onShowHost(h)
+                         }}
                          onDoubleClick={() => p.onOpenHost(h)}
                          onContextMenu={e => {
                              p.onSelectHost(h)

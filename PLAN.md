@@ -141,3 +141,6 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau ge
 
 ## Meilenstein 3.3: Serveransicht, Schlüssel und Team-Zugänge, VNC, Admin-Konsole und Update ohne Internet
 - [x] [erledigt] VNC-Server öffnen sich als eigener Tab in Raxoon, mit Maus, Tastatur und Zwischenablage, auch ohne Termix und über Sprung-Hosts. Falsches Passwort, ausgeschalteter Server und Abbruch werden verständlich gemeldet; bei gesperrtem Raxoon ist kein Bild zu sehen und keine Eingabe kommt durch. Geprüft gegen echte VNC-Server; der Eindruck am Windows-PC folgt mit dem Testprogramm (Todo #2533)
+- [ ] [läuft] Serveransicht beim Anklicken (Todo #2523)
+  - [x] [erledigt] Stufe 1: Ein Klick auf einen Server zeigt rechts alle Eckdaten, dazu mit Zentrale „Erstellt/Geändert von … vor …“ und große Knöpfe zum Verbinden, Bearbeiten, Freigeben und Anlegen. Doppelklick verbindet wie bisher; mehrere Server wählt man über die Kästchen oder mit Strg
+  - [ ] [läuft] Stufe 2: Live-Zustand für Linux-Server

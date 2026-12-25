@@ -74,6 +74,7 @@ import {
 import {localshell} from '../../wailsjs/go/models'
 import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
+import HostView from '../components/HostView'
 import {newHost} from '../lib/newHost'
 import {views, preloadWhenIdle} from '../lib/preload'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -146,7 +147,8 @@ const useStyles = makeStyles({
     icons: {flexWrap: 'wrap', padding: 0},
     filters: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap', flexShrink: 0},
     search: {width: '240px'},
-    grid: {flexGrow: 1, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
+    split: {flexGrow: 1, minHeight: 0, display: 'flex', position: 'relative', containerType: 'inline-size'},
+    grid: {flexGrow: 1, minWidth: 0, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
     dim: {color: tokens.colorNeutralForeground3},
     empty: {padding: '48px', textAlign: 'center', color: tokens.colorNeutralForeground3},
     tagList: {display: 'flex', gap: '4px', flexWrap: 'wrap', padding: '4px 0', '& > *': {flexShrink: 0}},
@@ -221,6 +223,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [treeFilter, setTreeFilter] = useState('')
     const [selHost, setSelHost] = useState<number | null>(null)
     const [selFolder, setSelFolder] = useState<string | null>(null)
+    // Server whose view is open beside the list (single click); not while several are selected.
+    const [viewed, setViewed] = useState<number | null>(null)
 
     const [sessions, setSessions] = useState<Session[]>([])
     const [status, setStatus] = useState<Map<number, HostState>>(new Map())
@@ -453,6 +457,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const selectedIds = [...selected].map(Number).filter(id => byId.has(id))
     const one = selectedIds.length === 1 ? byId.get(selectedIds[0]) ?? null : null
 
+    const view = viewed !== null && (!selectedIds.length || one?.id === viewed) ? byId.get(viewed) ?? null : null
+
     // ── Sessions ────────────────────────────────────────────────────
 
     const external = !!p.settings?.externalSessions
@@ -549,6 +555,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         if (created) { // show and select the new host
             setSelFolder(null)
             setSelHost(created.id)
+            setViewed(created.id)
             setSelected(new Set([created.id]))
             setActiveTab('overview')
         }
@@ -778,7 +785,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             setSelFolder(null)
                             setSelected(new Set([h.id]))
                         }}
+                        onShowHost={h => {
+                            setViewed(h.id)
+                            setActiveTab('overview')
+                        }}
                         onSelectFolder={f => {
+                            setViewed(null)
                             setSelFolder(f)
                             setSelHost(null)
                             setActiveTab('overview')
@@ -991,6 +1003,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                     onChange={(_, d) => saveView(tier, d.checked)}/>
                         </Tooltip>
                     </div>
+                    <div className={s.split}>
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (
                             <div className={s.empty}>
@@ -1037,6 +1050,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                                 e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify(ids))
                                                 e.dataTransfer.effectAllowed = 'move'
                                             }}
+                                            onClick={(e: MouseEvent) => {
+                                                // The checkbox and Ctrl collect several; a plain click means this server.
+                                                if (e.ctrlKey || (e.target as HTMLElement).closest('.fui-DataGridSelectionCell')) return
+                                                setSelected(new Set([item.id]))
+                                                setViewed(item.id)
+                                            }}
                                             onDoubleClick={() => openSession(item)}
                                             onKeyDown={(e: React.KeyboardEvent) => {
                                                 if (e.key === 'Enter') openSession(item)
@@ -1054,6 +1073,13 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 </DataGridBody>
                             </DataGrid>
                         )}
+                    </div>
+                    {view && <HostView key={view.id} host={view} status={status.get(view.id)} access={access[view.id]} central={source.mode === 'central'}
+                                       blocked={blockedWhy(view)} canEdit={!manageOff([view.id])} editHint={readOnly ? NEEDS_TERMIX : NO_MANAGE} canCreate={!readOnly}
+                                       onConnect={() => openSession(view)} onEdit={() => setEditing(view)}
+                                       onShare={source.mode === 'central' ? centralAdmin ? () => setGranting({kind: 'host', ids: [view.id]}) : undefined
+                                           : offline ? undefined : () => setSharing([view.id])}
+                                       onNew={() => setEditing(newHost(joinFolder(view.folder)))} onClose={() => setViewed(null)}/>}
                     </div>
                     <Caption1 className={s.status}>
                         {visible.length} von {tier ? `${tierHosts.length} Hosts in ${tier}` : `${hosts.length} Hosts`}{selFolder ? ` in ${selFolder}` : ''}

@@ -169,6 +169,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET "+v+"hosts", s.authed(s.listHosts))
 	mux.HandleFunc("POST "+v+"hosts", s.authed(s.saveHost))
 	mux.HandleFunc("GET "+v+"hosts/{id}", s.authed(s.getHost))
+	mux.HandleFunc("GET "+v+"hosts/{id}/history", s.authed(s.hostHistory))
 	mux.HandleFunc("PUT "+v+"hosts/{id}", s.authed(s.saveHost))
 	mux.HandleFunc("DELETE "+v+"hosts/{id}", s.authed(s.deleteHost))
 	mux.HandleFunc("GET "+v+"folders", s.authed(s.listFolders))

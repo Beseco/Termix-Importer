@@ -154,6 +154,10 @@ export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
 
+export function HostHistory(arg1) {
+  return window['go']['main']['App']['HostHistory'](arg1);
+}
+
 export function HostStatus() {
   return window['go']['main']['App']['HostStatus']();
 }
