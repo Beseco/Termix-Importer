@@ -111,7 +111,7 @@ export default function AdminPage() {
               actions={<Button icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>} onClick={load}
                                disabled={loading}>Neu laden</Button>}>
             {version?.hint && <MessageBar intent="warning"><MessageBarBody>{version.hint}</MessageBarBody></MessageBar>}
-            <TabList selectedValue={tab} onTabSelect={(_, x) => setTab(x.value as Tab)}>
+            <TabList selectedValue={tab} onTabSelect={(_, x) => setTab(x.value as Tab)} style={{flexWrap: 'wrap'}}>
                 <Tab value="users">Benutzer ({d.users.length})</Tab>
                 <Tab value="groups">Gruppen ({d.groups.length})</Tab>
                 <Tab value="grants">Freigaben ({d.grants.length})</Tab>

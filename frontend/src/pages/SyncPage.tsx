@@ -828,7 +828,7 @@ export default function SyncPage() {
                             <Button icon={<Save20Regular/>} appearance={dirty ? 'primary' : 'secondary'} disabled={!dirty}
                                     onClick={save}>Speichern</Button>
                         </div>
-                        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)}>
+                        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)} style={{flexWrap: 'wrap'}}>
                             <Tab value="source">Quelle</Tab>
                             <Tab value="rules">Regeln</Tab>
                             <Tab value="preview">Vorschau &amp; Sync</Tab>

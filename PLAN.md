@@ -115,7 +115,7 @@ Voraussetzung für diese Tests: Der neue Entwicklungsstand muss erst auf den int
 - [wartet] Wiki-Seiten aus `docs/wiki` auf git.lrafs.net übernehmen (Übernahme durch den User, wie bei Todo #1618)
 
 ## Meilenstein 3.2: Sicherer Start und robuster Alltag
-Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer 3.2.0 ist bisher nur im Testbau gesetzt.
+Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau gesetzt (aktueller Teststand 3.2.2, mit allen Punkten unten).
 
 - [x] [erledigt] Neue Benutzer müssen ihr Startpasswort sofort ändern
   - [x] [erledigt] Teil 1: Die Zentrale gibt nach einem vergebenen Startpasswort nichts heraus, bis ein eigenes Passwort gesetzt ist (Todo #2489)
@@ -128,8 +128,10 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer 3.2.0 ist bisher nur 
 - [x] [erledigt] Testprogramm 3.2 (Test 1) mit passender Zentrale und Anleitung steht bei den Downloads (Todo #2494)
 - [x] [erledigt] Fehler aus dem Test behoben: Im Testprogramm fehlte das Raxoon-Symbol oben links in der Titelleiste; der GitHub-Bau war nicht betroffen. Die Vorabprüfung achtet jetzt darauf; neuer Teststand 3.2.1 (Todo #2502)
 - [x] [erledigt] Fehler aus dem Test behoben: Ein Update trennt die Zentrale nicht mehr unbemerkt vom Netz. Fehlt die Einstellung zur Erreichbarkeit, bricht es mit Hinweis ab und die alte Zentrale läuft weiter; Raxoon nennt bei „Verbindung verweigert“ die mögliche Ursache (Todo #2504)
-- [x] [erledigt] Wunsch des Users nach dem Teststand: Die Zentrale zeigt ihre Version auf einer Statusseite im Browser, Raxoon zeigt sie in Verbindungsanzeige, Einstellungen und Verwaltung. Noch in keinem Testprogramm (Todo #2503)
-- [x] [erledigt] Fehler aus dem Test behoben: Meldungen erscheinen unten rechts statt über „Abmelden“ und „Konto wechseln“, rücken neben ein offenes Seitenpanel und lassen sich per „X“ oder Klick schließen. Noch in keinem Testprogramm (Todo #2505)
-- [x] [erledigt] Fehler aus dem Test behoben: Admins der Zentrale können direkt Server und Ordner anlegen (auch in einer leeren Zentrale); wer kein Admin ist, sieht beim Anlegen nur die Ordner, die er verwalten darf. „Verwalter“ heißt jetzt „Admin der Zentrale“. Noch in keinem Testprogramm (Todo #2506)
-- [x] [erledigt] Fehler aus dem Test behoben: „Alle Kollegen“ ist eine eingebaute Gruppe, die automatisch jeden Benutzer enthält (auch neue) und sich nicht ändern oder löschen lässt; die Tier-Regel gilt weiter. Noch in keinem Testprogramm (Todo #2508)
-- [x] [erledigt] Wunsch des Users aus dem Test: Bei der Zentrale angemeldet bleiben. Mit eingeschalteter App-Sperre gibt es bei der Anmeldung das Häkchen „Angemeldet bleiben“; nach einem Neustart genügt dann die Windows-PIN. Das Passwort wird nie gespeichert, Admins legen die Höchstdauer fest (Standard 7 Tage) und können Anmeldungen jederzeit beenden. Noch in keinem Testprogramm (Todo #2509)
+- [x] [erledigt] Wunsch des Users nach dem Teststand: Die Zentrale zeigt ihre Version auf einer Statusseite im Browser, Raxoon zeigt sie in Verbindungsanzeige, Einstellungen und Verwaltung. (Todo #2503)
+- [x] [erledigt] Fehler aus dem Test behoben: Meldungen erscheinen unten rechts statt über „Abmelden“ und „Konto wechseln“, rücken neben ein offenes Seitenpanel und lassen sich per „X“ oder Klick schließen. (Todo #2505)
+- [x] [erledigt] Fehler aus dem Test behoben: Admins der Zentrale können direkt Server und Ordner anlegen (auch in einer leeren Zentrale); wer kein Admin ist, sieht beim Anlegen nur die Ordner, die er verwalten darf. „Verwalter“ heißt jetzt „Admin der Zentrale“. (Todo #2506)
+- [x] [erledigt] Fehler aus dem Test behoben: „Alle Kollegen“ ist eine eingebaute Gruppe, die automatisch jeden Benutzer enthält (auch neue) und sich nicht ändern oder löschen lässt; die Tier-Regel gilt weiter. (Todo #2508)
+- [x] [erledigt] Wunsch des Users aus dem Test: Bei der Zentrale angemeldet bleiben. Mit eingeschalteter App-Sperre gibt es bei der Anmeldung das Häkchen „Angemeldet bleiben“; nach einem Neustart genügt dann die Windows-PIN. Das Passwort wird nie gespeichert, Admins legen die Höchstdauer fest (Standard 7 Tage) und können Anmeldungen jederzeit beenden. (Todo #2509)
+- [x] [erledigt] Fehler aus dem Test behoben: „Verbinden“, „Neuer Host“ und „Neuer Ordner“ bleiben auch im kleinen Fenster oben sichtbar; Filter, Reiter und Tags brechen um, statt abgeschnitten zu werden (Todo #2511)
+- [x] [erledigt] Testprogramm 3.2.2 mit passender Zentrale und gekürzter Anleitung steht bei den Downloads (Todo #2510)

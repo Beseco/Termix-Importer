@@ -35,7 +35,6 @@ import {
     TableRowId,
     Toolbar,
     ToolbarButton,
-    ToolbarDivider,
     tokens,
     Tooltip,
 } from '@fluentui/react-components'
@@ -140,12 +139,16 @@ const useStyles = makeStyles({
     dot: {width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0},
     pane: {flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column'},
     hidden: {display: 'none'},
-    bar: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap'},
+    // Zeile 1: Hauptaktionen (immer zuerst), Zeile 2: Filter. Beide brechen um, statt etwas abzuschneiden.
+    bar: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px 0 12px', flexWrap: 'wrap', flexShrink: 0},
+    actions: {display: 'flex', gap: '8px', flexWrap: 'wrap', '& button': {whiteSpace: 'nowrap'}},
+    icons: {flexWrap: 'wrap', padding: 0},
+    filters: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap', flexShrink: 0},
     search: {width: '240px'},
     grid: {flexGrow: 1, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
     dim: {color: tokens.colorNeutralForeground3},
     empty: {padding: '48px', textAlign: 'center', color: tokens.colorNeutralForeground3},
-    tagList: {display: 'flex', gap: '4px', flexWrap: 'nowrap', overflow: 'hidden', '& > *': {flexShrink: 0}},
+    tagList: {display: 'flex', gap: '4px', flexWrap: 'wrap', padding: '4px 0', '& > *': {flexShrink: 0}},
     status: {padding: '5px 12px', borderTop: `1px solid ${tokens.colorNeutralStroke2}`, color: tokens.colorNeutralForeground3},
     error: {margin: '8px 12px 0 12px'},
 })
@@ -901,43 +904,21 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         </MessageBar>
                     )}
                     <div className={s.bar}>
-                        <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
-                                   onChange={(_, d) => setQuery(d.value)}/>
-                        <Dropdown style={{minWidth: 150}} value={statusFilter === 'all' ? 'Alle Zustände' : STATUS_LABEL[statusFilter]}
-                                  selectedOptions={[statusFilter]} onOptionSelect={(_, d) => setStatusFilter(d.optionValue ?? 'all')}>
-                            <Option value="all">Alle Zustände</Option>
-                            {(['online', 'offline', 'unknown'] as const).map(v => <Option key={v} value={v}>{STATUS_LABEL[v]}</Option>)}
-                        </Dropdown>
-                        <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
-                                  selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
-                            <Option value="all">Alle Typen</Option>
-                            {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
-                        </Dropdown>
-                        <Tooltip content="Nur Hosts dieses Tiers anzeigen und prüfen (Tag wie tier0, tier1 …)" relationship="label">
-                            <Dropdown style={{minWidth: 120}} value={tier ? `Tier: ${tier}` : 'Alle Tiers'}
-                                      selectedOptions={[tier]} onOptionSelect={(_, d) => saveView(d.optionValue ?? '', onlyReachable)}>
-                                <Option value="">Alle Tiers</Option>
-                                {tiers.map(t => <Option key={t} value={t}>{t}</Option>)}
-                            </Dropdown>
-                        </Tooltip>
-                        <Tooltip content="Jeden Host von diesem PC aus prüfen und nicht erreichbare ausblenden" relationship="label">
-                            <Switch label="Nur erreichbare" checked={onlyReachable}
-                                    onChange={(_, d) => saveView(tier, d.checked)}/>
-                        </Tooltip>
-                        <ToolbarDivider/>
-                        <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
-                                onClick={() => openSession(one)}>Verbinden</Button>
-                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host anlegen'}
-                                 relationship="description">
-                            <Button icon={<Add20Regular/>} disabled={readOnly}
-                                    onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
-                        </Tooltip>
-                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
-                                 relationship="description">
-                            <Button icon={<FolderAdd20Regular/>} disabled={readOnly}
-                                    onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
-                        </Tooltip>
-                        <Toolbar size="small">
+                        <div className={s.actions}>
+                            <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
+                                    onClick={() => openSession(one)}>Verbinden</Button>
+                            <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host anlegen'}
+                                     relationship="description">
+                                <Button icon={<Add20Regular/>} disabled={readOnly}
+                                        onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
+                            </Tooltip>
+                            <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
+                                     relationship="description">
+                                <Button icon={<FolderAdd20Regular/>} disabled={readOnly}
+                                        onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
+                            </Tooltip>
+                        </div>
+                        <Toolbar size="small" className={s.icons}>
                             <Tooltip content={selectedIds.length && selectedIds.every(id => favorites.includes(id))
                                 ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'} relationship="label">
                                 <ToolbarButton disabled={!selectedIds.length}
@@ -983,6 +964,31 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                                onClick={() => setDeleting(selectedIds)}/>
                             </Tooltip>
                         </Toolbar>
+                    </div>
+                    <div className={s.filters}>
+                        <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
+                                   onChange={(_, d) => setQuery(d.value)}/>
+                        <Dropdown style={{minWidth: 150}} value={statusFilter === 'all' ? 'Alle Zustände' : STATUS_LABEL[statusFilter]}
+                                  selectedOptions={[statusFilter]} onOptionSelect={(_, d) => setStatusFilter(d.optionValue ?? 'all')}>
+                            <Option value="all">Alle Zustände</Option>
+                            {(['online', 'offline', 'unknown'] as const).map(v => <Option key={v} value={v}>{STATUS_LABEL[v]}</Option>)}
+                        </Dropdown>
+                        <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
+                                  selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
+                            <Option value="all">Alle Typen</Option>
+                            {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
+                        </Dropdown>
+                        <Tooltip content="Nur Hosts dieses Tiers anzeigen und prüfen (Tag wie tier0, tier1 …)" relationship="label">
+                            <Dropdown style={{minWidth: 120}} value={tier ? `Tier: ${tier}` : 'Alle Tiers'}
+                                      selectedOptions={[tier]} onOptionSelect={(_, d) => saveView(d.optionValue ?? '', onlyReachable)}>
+                                <Option value="">Alle Tiers</Option>
+                                {tiers.map(t => <Option key={t} value={t}>{t}</Option>)}
+                            </Dropdown>
+                        </Tooltip>
+                        <Tooltip content="Jeden Host von diesem PC aus prüfen und nicht erreichbare ausblenden" relationship="label">
+                            <Switch label="Nur erreichbare" checked={onlyReachable}
+                                    onChange={(_, d) => saveView(tier, d.checked)}/>
+                        </Tooltip>
                     </div>
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (

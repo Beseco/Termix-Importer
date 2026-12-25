@@ -175,7 +175,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
             </>}
         >
-            <TabList selectedValue={tab} onTabSelect={(_, d) => chooseTab(d.value as TabId)} style={{marginBottom: 4}}>
+            <TabList selectedValue={tab} onTabSelect={(_, d) => chooseTab(d.value as TabId)} style={{marginBottom: 4, flexWrap: 'wrap'}}>
                 {TABS.map(t => <Tab key={t.id} value={t.id}>{t.label}{tabAlert[t.id] && <span title="Hinweis oder Fehler in diesem Register" style={{display: 'inline-block', width: 8, height: 8, borderRadius: 4, marginLeft: 6, backgroundColor: tokens.colorPaletteRedBackground3}}/>}</Tab>)}
             </TabList>
             <Pane id="speicher" tab={tab}>
