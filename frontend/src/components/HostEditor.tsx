@@ -1,4 +1,4 @@
-import {DEFAULT_PORT} from '../lib/newHost'
+import {DEFAULT_PORT, folderAllowed} from '../lib/newHost'
 import {useEffect, useState} from 'react'
 import {
     Badge,
@@ -14,6 +14,8 @@ import {
     Field,
     Input,
     makeStyles,
+    MessageBar,
+    MessageBarBody,
     Option,
     OverlayDrawer,
     Spinner,
@@ -73,6 +75,8 @@ export default function HostEditor(p: {
     onSaved: (created?: Host) => void
     /** With the Zentrale: no passwords or Termix credentials are stored, only login profiles. */
     central?: boolean
+    /** With the Zentrale, without admin rights: only here may servers be added or moved to. */
+    managedFolders?: string[]
 }) {
     const s = useStyles()
     const notify = useNotify()
@@ -104,6 +108,10 @@ export default function HostEditor(p: {
 
     if (!h) return null
     const set = (patch: Partial<Host>) => setH(termix.Host.createFrom({...h, ...patch}))
+    // Say it before "Anlegen", not as an error afterwards. An untouched folder of an existing host stays allowed.
+    const noFolder = !!p.managedFolders && isNew && !p.managedFolders.length
+    const folderDenied = !!p.managedFolders && !noFolder && (isNew || h.folder !== p.host?.folder)
+        && !folderAllowed(h.folder, p.managedFolders)
 
     const save = async () => {
         setBusy(true)
@@ -201,9 +209,17 @@ export default function HostEditor(p: {
                             <Input value={h.username} onChange={(_, d) => set({username: d.value})}/>
                         </Field>
                     </div>
-                    <Field label="Ordner" hint={isNew ? 'Leer lassen = ohne Ordner. Unterordner mit \\ oder / trennen, z. B. Server / Linux'
-                        : 'Unterordner mit \\ oder / trennen, z. B. Server / Linux'}>
-                        <FolderCombobox value={h.folder} folders={p.folders} onChange={v => set({folder: v})}/>
+                    {noFolder && <MessageBar intent="warning" layout="multiline"><MessageBarBody>
+                        Du darfst noch in keinem Ordner Server anlegen. Bitte einen Admin der Zentrale, dir oder deiner
+                        Gruppe unter „Freigaben“ für einen Ordner „Verwalten“ zu geben.
+                    </MessageBarBody></MessageBar>}
+                    <Field label="Ordner" required={!!p.managedFolders}
+                           validationState={folderDenied ? 'warning' : 'none'}
+                           validationMessage={folderDenied ? 'Bitte einen Ordner wählen, in dem du verwalten darfst.' : undefined}
+                           hint={p.managedFolders ? 'Zur Auswahl stehen die Ordner, in denen du verwalten darfst.'
+                               : `${isNew ? 'Leer lassen = ohne Ordner. ' : ''}Unterordner mit \\ oder / trennen, z. B. Server / Linux`}>
+                        <FolderCombobox value={h.folder} folders={p.managedFolders ?? p.folders} onChange={v => set({folder: v})}
+                                        placeholder={p.managedFolders ? 'Ordner wählen' : undefined}/>
                     </Field>
                     <Field label="Tags" hint="Kommagetrennt">
                         <Input value={tags} onChange={(_, d) => setTags(d.value)}/>
@@ -322,7 +338,7 @@ export default function HostEditor(p: {
                 </div>
             </DrawerBody>
             <DrawerFooter>
-                <Button appearance="primary" onClick={save} disabled={busy}
+                <Button appearance="primary" onClick={save} disabled={busy || noFolder || folderDenied}
                         icon={busy ? <Spinner size="tiny"/> : undefined}>{isNew ? 'Anlegen' : 'Speichern'}</Button>
                 <Button onClick={p.onClose} disabled={busy}>Abbrechen</Button>
             </DrawerFooter>

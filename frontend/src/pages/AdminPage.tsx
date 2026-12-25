@@ -105,7 +105,7 @@ export default function AdminPage() {
 
     return (
         <Page title={version ? `Zentrale verwalten · ${version.text}` : 'Zentrale verwalten'}
-              subtitle="Gilt für alle Benutzer der Zentrale – nur für Verwalter: Benutzer, Gruppen, AD-Gruppen und Freigaben. Die Zentrale prüft jede Änderung selbst."
+              subtitle="Gilt für alle Benutzer der Zentrale – nur für Admins der Zentrale: Benutzer, Gruppen, AD-Gruppen und Freigaben. Die Zentrale prüft jede Änderung selbst."
               scroll
               actions={<Button icon={loading ? <Spinner size="tiny"/> : <ArrowClockwise20Regular/>} onClick={load}
                                disabled={loading}>Neu laden</Button>}>
@@ -124,7 +124,7 @@ export default function AdminPage() {
             </TabList>
             {error && (
                 <MessageBar intent="error"><MessageBarBody>
-                    {error} – Verwalten geht nur mit Verbindung zur Zentrale und als Mitglied einer Verwaltergruppe.
+                    {error} – Verwalten geht nur mit Verbindung zur Zentrale und als Mitglied einer Admin-Gruppe.
                 </MessageBarBody></MessageBar>
             )}
             {!error && loading && !d.me && <Spinner label="Zentrale wird gelesen …"/>}
@@ -206,7 +206,7 @@ function GroupChecks(p: { groups: CGroup[]; value: Set<number>; onChange: (v: Se
         <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
             {p.groups.map(g => (
                 <Checkbox key={g.id} checked={p.value.has(g.id)}
-                          label={<>{g.name}{g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Verwalter</Badge>}</>}
+                          label={<>{g.name}{g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Admin der Zentrale</Badge>}</>}
                           onChange={(_, x) => {
                               const n = new Set(p.value)
                               if (x.checked) n.add(g.id)
@@ -372,7 +372,7 @@ function GroupsTab(p: { d: Data; run: Run }) {
                         <TableRow key={g.id}>
                             <TableCell>
                                 <b>{g.name}</b>
-                                {g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Verwalter</Badge>}
+                                {g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Admin der Zentrale</Badge>}
                             </TableCell>
                             <TableCell>{g.members.length ? g.members.map(name).join(', ') : <Caption1>keine eingetragen</Caption1>}</TableCell>
                             <TableCell style={{wordBreak: 'break-all'}}>{g.adGroup || <Caption1>–</Caption1>}</TableCell>
@@ -396,7 +396,7 @@ function GroupsTab(p: { d: Data; run: Run }) {
                            }} onClose={() => setDel(null)}>
                 „{del?.name}“ wird gelöscht – mit allen {del ? grants.filter(x => x.groupId === del.id).length : 0} Freigaben der Gruppe.
                 Die Benutzer bleiben erhalten. Mitglieder verlieren sofort, was sie nur über diese Gruppe sehen durften.
-                {del?.admin && <><br/><b style={red}>Das ist eine Verwaltergruppe. Gibt es keine andere, kann danach niemand mehr in Raxoon verwalten.</b></>}
+                {del?.admin && <><br/><b style={red}>Das ist eine Admin-Gruppe. Gibt es keine andere, kann danach niemand mehr die Zentrale verwalten.</b></>}
             </ConfirmDialog>
         </Section>
     )
@@ -429,7 +429,7 @@ function GroupDialog(p: { group: CGroup | 'new' | null; users: CUser[]; ldap: bo
                     disabled={!name.trim() || adBad} onConfirm={save} onClose={p.onClose}>
             <Field label="Name" required><Input value={name} onChange={(_, x) => setName(x.value)} autoFocus placeholder="z. B. Alle Kollegen"/></Field>
             <Switch checked={admin} onChange={(_, x) => setAdmin(x.checked)}
-                    label="Verwaltergruppe: Mitglieder dürfen die Zentrale verwalten (Benutzer, Gruppen, Freigaben)"/>
+                    label="Admin-Gruppe: Mitglieder verwalten die Zentrale (Benutzer, Gruppen, Freigaben) und pflegen alle Server. Verbinden braucht eine Freigabe."/>
             <Field label="Verknüpfte AD-Gruppe (vollständiger DN)"
                    validationState={adBad ? 'error' : 'none'}
                    validationMessage={adBad ? 'Bitte den vollständigen DN eintragen, z. B. CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local' : undefined}

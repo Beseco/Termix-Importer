@@ -73,7 +73,7 @@ In der `.env` unter `RAXOON_AUTH`:
 
 Die Geräteanmeldung ohne Passwort ist im Passwort- und AD-Modus abgeschaltet.
 
-## Schritt 4: Ersten Verwalter anlegen
+## Schritt 4: Ersten Admin der Zentrale anlegen
 
 Im laufenden Container:
 
@@ -83,7 +83,9 @@ docker compose exec raxoon-zentrale /server benutzer-anlegen --admin <Konto>
 
 Das Konto ohne Domäne eingeben, z. B. `Nachname`. Der Befehl legt die Gruppe „Zentrale-Betreiber“ an und nimmt das Konto auf. Im Passwortmodus zeigt er ein Startpasswort. Jeder neue Aufruf setzt ein neues Passwort; so lässt sich ein vergessenes Passwort zurücksetzen. Mit `--ohne-passwort` entfällt das Startpasswort (z. B. im AD-Modus).
 
-## Schritt 5: Verwalter in Raxoon
+## Schritt 5: Admin der Zentrale in Raxoon
+
+Ein **Admin der Zentrale** (Gruppe mit dem Merkmal „Admin-Gruppe“, z. B. „Zentrale-Betreiber“) pflegt Benutzer, Gruppen und Freigaben und darf **alle Server und Ordner anlegen, ändern und löschen**, auch ohne eigene Freigabe. **Verbinden** kann auch er nur, wenn eine seiner Gruppen eine Freigabe „Verbinden“ hat. Eine Gruppe mit der Freigabe „Verwalten“ pflegt nur die Server in ihrem Ordner, nicht die Zentrale.
 
 1. Raxoon starten, Adresse der Zentrale eingeben und den Fingerabdruck bestätigen.
 2. Mit dem Konto und dem Startpasswort anmelden. Im AD-Modus mit dem AD-Konto.

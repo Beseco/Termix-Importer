@@ -46,9 +46,9 @@ func TestVerwaltungOhneToken(t *testing.T) {
 	e.id(adminToken, "folders", `{"path":"Firma / Linux"}`)
 	hostID := e.id(adminToken, "hosts", `{"name":"web1","ip":"10.0.0.1","folder":"Firma / Linux","tags":["tier3"]}`)
 
-	// Der Verwalter sieht den Server selbst nicht, kann ihn aber für Freigaben auswählen.
-	if strings.Contains(e.must(chef, "GET", "hosts", "", 200), "web1") {
-		t.Fatal("Verwalter sieht ohne Freigabe den Server")
+	// Der Admin sieht den Server zum Pflegen, darf ihn ohne Freigabe aber nicht verbinden.
+	if h := e.hosts(chef)["web1"]; !h.Manage || h.Connect || h.Account != "" {
+		t.Fatalf("Admin ohne Freigabe: %+v", h)
 	}
 	var targets struct {
 		Folders []Folder
@@ -102,6 +102,49 @@ func TestVerwaltungOhneToken(t *testing.T) {
 	if !strings.Contains(audit, "Befehl im Container") || !strings.Contains(audit, `"actor":"chef"`) {
 		t.Fatalf("Protokoll: %s", audit)
 	}
+}
+
+// Frische Zentrale: Der erste Admin legt ohne Ordner und ohne Freigabe Server und Ordner an.
+// Ohne das Merkmal „admin“ bleibt beides gesperrt, mit Angabe des Ortes.
+func TestAdminLegtInLeererZentraleAn(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Auth = AuthPassword
+	e, s := pwEnv(t, cfg)
+	if _, err := SetupUser(context.Background(), s.db, "chef", true, false); err != nil {
+		t.Fatal(err)
+	}
+	login := func(account string) string {
+		res, err := SetupUser(context.Background(), s.db, account, false, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eigenePasswoerter(t, s.db)
+		code, tok := e.pwLogin(account, res.StartPasswd)
+		if code != 200 {
+			t.Fatalf("Anmeldung %s: %d", account, code)
+		}
+		return tok
+	}
+	chef, gast := login("chef"), login("gast")
+
+	id := e.id(chef, "hosts", `{"name":"Testserver","ip":"192.168.10.21","port":22,"tags":["tier0"]}`)
+	if h := e.hosts(chef)["Testserver"]; !h.Manage || h.Connect {
+		t.Fatalf("Rechte am neuen Server: %+v", h)
+	}
+	fid := e.id(chef, "folders", `{"path":"Computer"}`)
+	e.must(chef, "PUT", "hosts/"+itoa(id), `{"name":"Testserver","ip":"192.168.10.21","folder":"Computer"}`, 200)
+	e.must(chef, "PUT", "folders/"+itoa(fid), `{"path":"Rechner"}`, 200)
+
+	if out := e.must(gast, "POST", "hosts", `{"name":"x","ip":"10.0.0.1"}`, 403); !strings.Contains(out, "oberste Ebene") {
+		t.Fatalf("Meldung: %s", out)
+	}
+	if out := e.must(gast, "POST", "folders", `{"path":"Neu"}`, 403); !strings.Contains(out, "Neu") {
+		t.Fatalf("Meldung: %s", out)
+	}
+	if len(e.hosts(gast)) != 0 {
+		t.Fatal("Gast sieht Server")
+	}
+	e.must(chef, "DELETE", "hosts/"+itoa(id), "", 204)
 }
 
 // Eine vorhandene Gruppe „Zentrale-Betreiber“ ohne Verwalter-Merkmal wird gemeldet, wenn sie hochgestuft wird.

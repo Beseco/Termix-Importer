@@ -102,7 +102,9 @@ func (p *principal) hostAccess(c Config, h Host) Access {
 			}
 		}
 	}
-	a := Access{Manage: mg, Tier: tier}
+	// Admins der Zentrale pflegen alle Server (Konzept 3.0: „Verwalten“ auf dem obersten Ordner),
+	// auch in Tiers, die sie nicht verbinden dürfen. Verbinden gibt das Merkmal nie.
+	a := Access{Manage: mg || p.admin, Tier: tier}
 	if cg && p.tierSees(tier) {
 		if acc, ok := c.accountFor(tier, p.base); ok {
 			a.Connect, a.Account, a.Domain = true, acc, c.ConnectDomain
@@ -126,7 +128,7 @@ func (p *principal) hostAccess(c Config, h Host) Access {
 
 // manageFolder: Verwaltungsrecht gilt über eine Ordnerfreigabe für den Ordner und alles darunter.
 func (p *principal) manageFolder(path string) bool {
-	if p.all {
+	if p.all || p.admin {
 		return true
 	}
 	for _, g := range p.grants {

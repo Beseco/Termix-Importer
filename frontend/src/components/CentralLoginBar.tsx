@@ -46,7 +46,7 @@ export function CentralLoginBar(p: { changeRequired: boolean; method: string; ac
             <MessageBarBody>
                 <MessageBarTitle>Anmeldung an der Zentrale</MessageBarTitle>
                 {ad ? 'Bitte mit dem Windows-Konto (AD) anmelden. Freigaben kommen aus den AD-Gruppen.'
-                    : 'Bitte mit dem Konto und dem Passwort anmelden, das der Verwalter der Zentrale vergeben hat.'}
+                    : 'Bitte mit dem Konto und dem Passwort anmelden, das ein Admin der Zentrale vergeben hat.'}
                 <form className={s.form} onSubmit={e => {
                     e.preventDefault()
                     submit()

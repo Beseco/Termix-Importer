@@ -91,14 +91,14 @@ export default function AccountPage(p: { onSignedOut: () => void }) {
     return (
         <Page title="Mein Konto" scroll
               subtitle="Gilt für dein Konto – und für deinen Windows-Benutzer auf diesem PC (Anmeldeprofile). Einstellungen dieses Programms stehen unter „Einstellungen“.">
-            <Section title="Angemeldet als" description="Dein Konto an der Zentrale. Gruppen und Rolle legt ein Verwalter fest (nur lesen).">
+            <Section title="Angemeldet als" description="Dein Konto an der Zentrale. Gruppen und Rolle legt ein Admin der Zentrale fest (nur lesen).">
                 {state === 'loading' && <Spinner size="tiny"/>}
                 {state === 'none' && <MessageBar intent="info"><MessageBarBody>
                     Du bist an keiner Zentrale angemeldet. Konto und Passwort gibt es nur mit der Zentrale (Einstellungen → Speicherort). Deine Anmeldeprofile findest du weiter unten.
                 </MessageBarBody></MessageBar>}
                 {me && state === 'ok' && <>
                     <Row label="Konto">{me.account}</Row>
-                    <Row label="Rolle">{me.admin ? <Badge appearance="tint" color="brand">Verwalter</Badge> : 'Benutzer'}</Row>
+                    <Row label="Rolle">{me.admin ? <Badge appearance="tint" color="brand">Admin der Zentrale</Badge> : 'Benutzer'}</Row>
                     <Row label="Anmeldeweg">{ad ? 'Windows-/AD-Konto' : own ? 'Eigenes Passwort der Zentrale' : 'Geräteschlüssel dieses PCs'}</Row>
                     <Row label="Meine Gruppen">{me.groups?.length ? me.groups.join(', ') : 'keine'}</Row>
                     <div style={{display: 'flex', gap: 8}}>

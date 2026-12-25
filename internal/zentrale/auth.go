@@ -128,7 +128,7 @@ func (s *server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"challengeId": id, "nonce": base64.StdEncoding.EncodeToString(nonce)})
 }
 
-const pendingMsg = "Dieses Gerät wartet auf Freigabe durch einen Verwalter."
+const pendingMsg = "Dieses Gerät wartet auf Freigabe durch einen Admin der Zentrale."
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.DeviceLogin() {

@@ -193,7 +193,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 {s.hostSource === 'central' && (
                     <>
                         <Field label="Adresse der Zentrale" required
-                               hint="Dein Windows-Benutzername und ein Schlüssel dieses PCs werden an die Zentrale gesendet. Ein Verwalter muss diesen PC einmal freigeben. Die Zentrale speichert keine Passwörter – Zugangsdaten bleiben in deinen Anmeldeprofilen.">
+                               hint="Dein Windows-Benutzername und ein Schlüssel dieses PCs werden an die Zentrale gesendet. Ein Admin der Zentrale muss diesen PC einmal freigeben. Die Zentrale speichert keine Passwörter – Zugangsdaten bleiben in deinen Anmeldeprofilen.">
                             <Input value={s.centralUrl} placeholder="https://zentrale.example.lan:8443"
                                    onChange={(_, d) => {
                                        setProbe(null)

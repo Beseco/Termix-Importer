@@ -26,7 +26,7 @@ const ACTION_TEXT: Record<string, string> = {
 function friendly(e: unknown): string {
     const m = errMsg(e)
     if (/401|API-Key ungültig/i.test(m)) return 'Termix hat den API-Key abgelehnt. Bitte prüfen, ob er stimmt und noch gültig ist.'
-    if (/403|Verwalter/i.test(m)) return 'Dafür fehlen die Verwalterrechte in der Zentrale.'
+    if (/403|Verwalter/i.test(m)) return 'Dafür fehlen die Admin-Rechte in der Zentrale.'
     if (/nicht erreichbar|refused|timeout|Zeitüberschreitung|no such host/i.test(m)) return `Der Termix-Server ist nicht erreichbar. ${m}`
     return m
 }
@@ -142,7 +142,7 @@ export default function ImportTermixTab(p: { groups: CGroup[]; reload: () => voi
             </Section>
 
             <Section title="3. Freigaben (freiwillig)"
-                     description="Welche Gruppe soll einen Ordner sehen („Verbinden“) oder verwalten? Gilt auch für alle Unterordner. Leer lassen ist erlaubt – dann sieht niemand außer den Verwaltern die neuen Server.">
+                     description="Welche Gruppe soll einen Ordner sehen („Verbinden“) oder verwalten? Gilt auch für alle Unterordner. Leer lassen ist erlaubt – dann sehen nur Admins der Zentrale die neuen Server (pflegen ja, verbinden nein). Verbinden kann nur, wer in einer Gruppe mit „Verbinden“ ist, auch du selbst.">
                 {p.groups.length === 0
                     ? <Caption1>Es gibt noch keine Gruppen. Lege zuerst unter „Gruppen“ eine an, wenn du Freigaben setzen möchtest.</Caption1>
                     : tops.length === 0 ? <Caption1>Es gibt keine Ordner – die Server liegen ohne Ordner.</Caption1>

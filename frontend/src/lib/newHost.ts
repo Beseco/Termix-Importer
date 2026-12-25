@@ -12,3 +12,12 @@ export function newHost(folder = ''): Host {
         overrideCredentialUsername: false, protocolAuth: {}, statusCheckEnabled: true, jumpHostIds: [], webEndpoints: [],
     })
 }
+
+/** Folder as the Zentrale stores it: "A\\B" or "A/B" → "A / B". */
+export const normalizeFolder = (f: string) => f.split(/[\\/]/).map(x => x.trim()).filter(Boolean).join(' / ')
+
+/** A right on a folder covers everything below it. */
+export const folderAllowed = (folder: string, managed: string[]) => {
+    const f = normalizeFolder(folder)
+    return managed.some(m => f === m || f.startsWith(`${m} / `))
+}

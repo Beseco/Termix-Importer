@@ -48,7 +48,7 @@ export function describeConnection(src: ConnSource, server: string, me: CMe | nu
     switch (src.mode) {
         case 'central': {
             const who = me?.account ? `angemeldet als ${me.account}` : 'angemeldet'
-            return {tone: 'green', title: `Zentrale · ${host}`, detail: `${who}${me?.admin ? ' · Rolle Verwalter' : ''}`}
+            return {tone: 'green', title: `Zentrale · ${host}`, detail: `${who}${me?.admin ? ' · Admin der Zentrale' : ''}`}
         }
         case 'central-password':
             return {tone: 'yellow', title: 'Passwort ändern erforderlich', detail: host}

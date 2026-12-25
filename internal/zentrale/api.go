@@ -378,6 +378,14 @@ func decodeHost(d *json.Decoder, id int) (Host, bool) {
 	return h, true
 }
 
+// noManageIn sagt, wo das Recht „Verwalten“ fehlt ("" = ohne Ordner, also oberste Ebene).
+func noManageIn(folder string) string {
+	if folder == "" {
+		return "Ohne Ordner (oberste Ebene) darfst du nichts anlegen. Bitte einen Ordner wählen, in dem du verwalten darfst."
+	}
+	return "Im Ordner „" + folder + "“ fehlt dir das Recht „Verwalten“."
+}
+
 func (s *server) saveHost(w http.ResponseWriter, r *http.Request, p *principal) {
 	id := 0
 	var old hostOut
@@ -401,7 +409,7 @@ func (s *server) saveHost(w http.ResponseWriter, r *http.Request, p *principal) 
 	}
 	// Ein neuer oder verschobener Host muss in einem Ordner liegen, den man verwalten darf.
 	if (id == 0 || h.Folder != old.Folder) && !p.manageFolder(h.Folder) {
-		fail(w, 403)
+		failMsg(w, 403, noManageIn(h.Folder))
 		return
 	}
 	folder := h.Folder
@@ -577,8 +585,12 @@ func (s *server) saveFolder(w http.ResponseWriter, r *http.Request, p *principal
 		fail(w, 400)
 		return
 	}
-	if (old.ID != 0 && !p.manageFolder(old.Path)) || !p.manageFolder(f.Path) {
-		fail(w, 403)
+	if old.ID != 0 && !p.manageFolder(old.Path) {
+		failMsg(w, 403, noManageIn(old.Path))
+		return
+	}
+	if !p.manageFolder(f.Path) {
+		failMsg(w, 403, noManageIn(f.Path))
 		return
 	}
 	tx, err := s.db.BeginTx(r.Context(), nil)

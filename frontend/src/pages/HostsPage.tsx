@@ -877,7 +877,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <MessageBar intent="error" className={s.error} icon={<PlugDisconnected20Regular/>}>
                             <MessageBarBody>
                                 <MessageBarTitle>Zugriff abgelehnt</MessageBarTitle>
-                                {source.notice}. Bitte an den Verwalter der Zentrale wenden.
+                                {source.notice}. Bitte an einen Admin der Zentrale wenden.
                             </MessageBarBody>
                             <MessageBarActions>
                                 <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
@@ -987,16 +987,17 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (
                             <div className={s.empty}>
-                                {!hosts.length && source.mode === 'central' ? <>
+                                {!hosts.length && source.mode === 'central' && centralAdmin ? <>
+                                    <Body1 block>In der Zentrale gibt es noch keine Server. Als Admin der Zentrale kannst du sie direkt anlegen.</Body1>
+                                    <Body1 block>Damit Kollegen sie sehen und verbinden können, gib danach unter „Zentrale verwalten → Freigaben“ einen Ordner frei.</Body1>
+                                    <div style={{display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12}}>
+                                        <Button appearance="primary" icon={<Add20Regular/>} onClick={() => setEditing(newHost(''))}>Ersten Server anlegen</Button>
+                                        {p.onOpenAdmin && <Button onClick={p.onOpenAdmin}>Zentrale verwalten</Button>}
+                                    </div>
+                                </> : !hosts.length && source.mode === 'central' ? <>
                                     <Body1 block>Für dein Konto{me?.account || source.account ? ` „${me?.account || source.account}“` : ''} ist noch nichts freigegeben.
                                         {me?.groups?.length ? ` Deine Gruppen: ${me.groups.join(', ')}.` : ' Du bist in keiner Gruppe.'}</Body1>
-                                    {centralAdmin ? <>
-                                        <Body1 block>Gib dir oder einer deiner Gruppen unter „Zentrale verwalten → Freigaben“ einen Ordner frei.</Body1>
-                                        {p.onOpenAdmin && <Button appearance="primary" style={{marginTop: 12}} onClick={() => {
-                                            try { localStorage.setItem('termix-explorer.admin.tab', 'grants') } catch { /* ignore */ }
-                                            p.onOpenAdmin?.()
-                                        }}>Zu den Freigaben</Button>}
-                                    </> : <Body1 block>Bitte einen Verwalter, dir Server freizugeben.</Body1>}
+                                    <Body1 block>Bitte einen Admin der Zentrale, dir Server freizugeben.</Body1>
                                 </> : <>
                                     <Body1 block>{!hosts.length ? 'Noch keine Hosts geladen.'
                                         : `${hosts.length} Server sind durch Filter ausgeblendet.`}</Body1>
@@ -1150,7 +1151,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
             {editing && (
                 <Suspense fallback={<Spinner label="Lädt …"/>}>
-                    <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+                    <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
+                                managedFolders={source.mode === 'central' && !centralAdmin ? managedFolders : undefined} onClose={() => setEditing(null)} onSaved={hostSaved}/>
                 </Suspense>
             )}
 
