@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {Button, Field, Input, makeStyles, MessageBar, MessageBarBody, MessageBarTitle, tokens} from '@fluentui/react-components'
+import {Button, Checkbox, Field, Input, makeStyles, MessageBar, MessageBarBody, MessageBarTitle, tokens} from '@fluentui/react-components'
 import {LockClosed20Regular} from '@fluentui/react-icons'
 import {App, errMsg} from '../api'
 
@@ -8,11 +8,13 @@ const useStyles = makeStyles({
 })
 
 // Anmeldung an der Zentrale mit Konto und Passwort (eigenes Passwort oder AD).
-// Das Passwort wird nicht gespeichert; nach Ablauf der Sitzung fragt die Seite erneut.
-export function CentralLoginBar(p: { changeRequired: boolean; method: string; account: string; className?: string; onDone: () => Promise<void> }) {
+// Das Passwort wird nie gespeichert; nach Ablauf der Sitzung fragt die Seite erneut. „Angemeldet bleiben“
+// gibt es nur mit App-Sperre und wenn die Zentrale es erlaubt (rememberDays > 0).
+export function CentralLoginBar(p: { changeRequired: boolean; method: string; account: string; rememberDays: number; className?: string; onDone: () => Promise<void> }) {
     const s = useStyles()
     const [account, setAccount] = useState(p.account)
     const [password, setPassword] = useState('')
+    const [remember, setRemember] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [start, setStart] = useState('')
@@ -25,7 +27,7 @@ export function CentralLoginBar(p: { changeRequired: boolean; method: string; ac
         setBusy(true)
         setError('')
         try {
-            await App.CentralLogin(account, password)
+            await App.CentralLogin(account, password, remember && p.rememberDays > 0)
             setStart(ad ? '' : password)
             setPassword('')
             await p.onDone()
@@ -59,6 +61,10 @@ export function CentralLoginBar(p: { changeRequired: boolean; method: string; ac
                     </Field>
                     <Button type="submit" appearance="primary" disabled={busy || !account || !password}>Anmelden</Button>
                 </form>
+                {p.rememberDays > 0 && (
+                    <Checkbox checked={remember} onChange={(_, d) => setRemember(!!d.checked)}
+                              label={`Angemeldet bleiben (${p.rememberDays === 1 ? '1 Tag' : `${p.rememberDays} Tage`}): Nach einem Neustart genügt das Entsperren von Raxoon.`}/>
+                )}
             </MessageBarBody>
         </MessageBar>
     )

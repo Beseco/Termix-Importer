@@ -63,8 +63,12 @@ func TestLDAPIntegration(t *testing.T) {
 			if _, err := a.authenticate(ctx, "*", "nachname-ad-1"); err != errLDAPBadLogin {
 				t.Fatalf("Platzhalter im Namen: %v", err)
 			}
-			g, err := a.refresh(ctx, "t0-nachname")
-			if err != nil || !slices.Contains(g, "cn=raxoon-admins,ou=gruppen,dc=firma,dc=test") || slices.Contains(g, "cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test") {
+			t0, err := a.refresh(ctx, "t0-nachname")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := t0.groups
+			if !slices.Contains(g, "cn=raxoon-admins,ou=gruppen,dc=firma,dc=test") || slices.Contains(g, "cn=raxoon-verwalter,ou=gruppen,dc=firma,dc=test") {
 				t.Fatalf("T0-Nachname: %v %v", g, err)
 			}
 			// Ohne passendes Zertifikat wird nicht verbunden.

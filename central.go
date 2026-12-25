@@ -68,6 +68,7 @@ func (a *App) centralClient(s store.Settings) (*hoststore.Central, error) {
 	// Whatever call notices it (list, administration, editing): the offline copy goes.
 	dir, server := a.store.Dir, strings.TrimRight(s.CentralURL, "/")
 	c.OnRevoked = func() { hostsource.RemoveCache(dir, server) }
+	c.Remember = &centralRemember{a, server}
 	a.central = &centralHandle{key, c}
 	return c, nil
 }
@@ -113,17 +114,23 @@ func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (res HostsRes
 		return HostsResult{}, false, err
 	}
 	a.forgetHosts("central-login")
-	return loginResult(s, m), true, nil
+	return a.loginResult(s, m), true, nil
 }
 
 // loginResult is the page that asks for account and password.
-func loginResult(s store.Settings, method string) HostsResult {
+func (a *App) loginResult(s store.Settings, method string) HostsResult {
 	acc := windowsAccount()
 	if i := strings.LastIndexAny(acc, `\/`); i >= 0 {
 		acc = acc[i+1:]
 	}
+	days := 0
+	if a.canRemember() {
+		if c, err := a.centralClient(s); err == nil {
+			days = c.RememberDays()
+		}
+	}
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
-		Mode: "central-login", LoginMethod: method, Account: acc, Access: map[int]hostsource.HostAccess{}}
+		Mode: "central-login", LoginMethod: method, Account: acc, RememberDays: days, Access: map[int]hostsource.HostAccess{}}
 }
 
 // failedRemote stands in for a Zentrale whose first request already failed.
@@ -146,7 +153,7 @@ func (a *App) centralRefused(s store.Settings, err error) (HostsResult, bool) {
 	var login *hoststore.LoginNeededError
 	if errors.As(err, &login) {
 		a.forgetHosts("central-login")
-		return loginResult(s, login.Method), true
+		return a.loginResult(s, login.Method), true
 	}
 	if !errors.Is(err, hostsource.ErrDenied) {
 		return HostsResult{}, false
@@ -157,8 +164,9 @@ func (a *App) centralRefused(s store.Settings, err error) (HostsResult, bool) {
 }
 
 // CentralLogin signs in at the Zentrale with account and password (own password or AD).
-// The password is not stored; after the session ends the page asks again.
-func (a *App) CentralLogin(account, password string) error {
+// The password is never stored. With remember (only offered while the app lock is on) a token of
+// the Zentrale is kept, see central_remember.go; else the page asks again after the session ends.
+func (a *App) CentralLogin(account, password string, remember bool) error {
 	if a.locked() {
 		return errLocked
 	}
@@ -179,7 +187,7 @@ func (a *App) CentralLogin(account, password string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.bg(), 20*time.Second)
 	defer cancel()
-	if err := c.PasswordLogin(ctx, account, password); err != nil {
+	if err := c.PasswordLogin(ctx, account, password, remember && a.canRemember()); err != nil {
 		return err
 	}
 	hostsource.RemoveCacheOfOthers(a.store.Dir, strings.TrimRight(s.CentralURL, "/"), account)
@@ -233,8 +241,13 @@ func (a *App) TrustCentral(url, fingerprint string) error {
 	if err != nil {
 		return err
 	}
+	old := s
 	s.CentralURL, s.CentralPin = strings.TrimSpace(url), got
-	return a.store.SaveSettings(s)
+	if err := a.store.SaveSettings(s); err != nil {
+		return err
+	}
+	a.dropRemembered(old)
+	return nil
 }
 
 // centralAccess is what the Zentrale allows for host id (ok=false: not a Zentrale list).

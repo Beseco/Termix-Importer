@@ -18,7 +18,7 @@ export interface CSettings {
     trustTest: boolean; deviceLogin: boolean; ldapBaseDn: string
 }
 export interface CMe { account: string; admin: boolean; groups: string[]; login: string; tier?: number | null; baseName?: string; policy?: CPolicy }
-export interface CPolicy { appLockRequired: boolean; appLockMaxIdleMinutes: number }
+export interface CPolicy { appLockRequired: boolean; appLockMaxIdleMinutes: number; rememberDays?: number }
 
 export async function call<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
     const out = await App.CentralAdmin(method, path, body === undefined ? '' : JSON.stringify(body))

@@ -90,7 +90,10 @@ func initSchema(db *sql.DB) error {
  pubkey TEXT UNIQUE NOT NULL, approved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_seen TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor TEXT NOT NULL,
  action TEXT NOT NULL, detail TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS policy(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS remember(id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, token TEXT UNIQUE NOT NULL, method TEXT NOT NULL,
+ pw_key TEXT NOT NULL, computer TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);`)
 	if err == nil {
 		err = migrate(db)
 	}
@@ -158,6 +161,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST "+v+"auth/challenge", s.handleChallenge)
 	mux.HandleFunc("POST "+v+"auth/login", s.handleLogin)
 	mux.HandleFunc("POST "+v+"auth/password", s.handlePasswordLogin)
+	mux.HandleFunc("POST "+v+"auth/resume", s.handleResume)
+	mux.HandleFunc("POST "+v+"auth/forget", s.handleForget)
 	mux.HandleFunc("GET "+v+"me", s.authedStartPassword(s.handleMe))
 	mux.HandleFunc("POST "+v+"me/password", s.authedStartPassword(s.changeOwnPassword))
 

@@ -28,7 +28,7 @@ export function CentralImportPlan(arg1:string,arg2:string):Promise<string>;
 
 export function CentralImportSource():Promise<main.TermixImportSource>;
 
-export function CentralLogin(arg1:string,arg2:string):Promise<void>;
+export function CentralLogin(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CentralLogout():Promise<void>;
 

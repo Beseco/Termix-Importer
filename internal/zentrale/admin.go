@@ -26,6 +26,7 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("POST "+v+"users", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}/password", s.adminOnly(s.setPassword))
+	mux.HandleFunc("DELETE "+v+"users/{id}/sessions", s.adminOnly(s.endUserSessions))
 	mux.HandleFunc("DELETE "+v+"users/{id}", s.adminOnly(s.deleteUser))
 	mux.HandleFunc("GET "+v+"groups", s.adminOnly(s.listGroups))
 	mux.HandleFunc("POST "+v+"groups", s.adminOnly(s.saveGroup))
@@ -231,6 +232,10 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request, p *principal) 
 		}
 		_, err = s.db.ExecContext(r.Context(), `UPDATE users SET account=?, display=? WHERE id=?`, u.Account, u.Display, id)
 		if err == nil && oldAccount != u.Account {
+			if err := s.forgetUser(r.Context(), id); err != nil {
+				fail(w, 500)
+				return
+			}
 			s.endSessions(oldAccount) // Umbenennen beendet die Sitzungen unter dem alten Namen
 		}
 	} else {

@@ -397,6 +397,7 @@ export namespace main {
 	    mode: string;
 	    loginMethod: string;
 	    account: string;
+	    rememberDays: number;
 	    access: Record<number, hostsource.HostAccess>;
 	    fingerprint: string;
 	    export?: hostsource.ExportInfo;
@@ -418,6 +419,7 @@ export namespace main {
 	        this.mode = source["mode"];
 	        this.loginMethod = source["loginMethod"];
 	        this.account = source["account"];
+	        this.rememberDays = source["rememberDays"];
 	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
 	        this.fingerprint = source["fingerprint"];
 	        this.export = this.convertValues(source["export"], hostsource.ExportInfo);

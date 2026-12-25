@@ -265,10 +265,10 @@ func TestCentralPasswordLogin(t *testing.T) {
 	if !errors.As(err, &ln) {
 		t.Fatalf("ohne Anmeldung: %v", err)
 	}
-	if err := c.PasswordLogin(ctx, "Nachname", "falsch-falsch"); err == nil || !strings.Contains(err.Error(), "falsch") {
+	if err := c.PasswordLogin(ctx, "Nachname", "falsch-falsch", false); err == nil || !strings.Contains(err.Error(), "falsch") {
 		t.Fatalf("falsches Passwort: %v", err)
 	}
-	if err := c.PasswordLogin(ctx, `FIRMA\Nachname`, "nachname-passwort"); err != nil {
+	if err := c.PasswordLogin(ctx, `FIRMA\Nachname`, "nachname-passwort", false); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := c.NeedsLogin(ctx); m != "" {
@@ -322,7 +322,7 @@ func TestPasswordChangeForbiddenWithCache(t *testing.T) {
 	defer srv.Close()
 	sum := sha256.Sum256(srv.Certificate().Raw)
 	c := &hoststore.Central{URL: srv.URL, Pin: hex.EncodeToString(sum[:])}
-	if err := c.PasswordLogin(context.Background(), "Konto", "Startpasswort"); err != nil {
+	if err := c.PasswordLogin(context.Background(), "Konto", "Startpasswort", false); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()

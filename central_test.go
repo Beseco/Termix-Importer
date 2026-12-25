@@ -192,7 +192,7 @@ func jsonDecode(resp *http.Response, v any) error { return json.NewDecoder(resp.
 func TestCheckAdminCall(t *testing.T) {
 	for _, ok := range [][2]string{{"GET", "me"}, {"GET", "audit?wer=Anna&limit=2"}, {"GET", "users"}, {"PUT", "users/3"}, {"PUT", "users/3/password"},
 		{"DELETE", "groups/2/members/5"}, {"POST", "groups/2/members"}, {"POST", "devices/4/approve"},
-		{"GET", "admin/targets"}, {"GET", "admin/settings"}, {"GET", "export/key"}, {"DELETE", "grants/9"}} {
+		{"GET", "admin/targets"}, {"GET", "admin/settings"}, {"GET", "export/key"}, {"DELETE", "grants/9"}, {"DELETE", "users/3/sessions"}} {
 		if err := checkAdminCall(ok[0], ok[1]); err != nil {
 			t.Errorf("%v abgelehnt", ok)
 		}
@@ -309,7 +309,7 @@ func TestStartpasswort(t *testing.T) {
 		}
 	}
 	check("central-login", 0)
-	if err = a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+	if err = a.CentralLogin("Nachname", "Startpasswort1", false); err != nil {
 		t.Fatal(err)
 	}
 	check("central-password", 0)

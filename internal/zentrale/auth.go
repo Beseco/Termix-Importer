@@ -41,6 +41,8 @@ type session struct {
 	deviceID int    // 0: Anmeldung mit Passwort oder AD
 	method   string // geraet | passwort | ldap
 	exp      time.Time
+	// rememberID: die gemerkte Anmeldung („Angemeldet bleiben“), zu der die Sitzung gehört; 0 = keine.
+	rememberID int
 
 	adGroups  []string // nur LDAP: Gruppen aus dem AD (DN und Name, klein)
 	adChecked time.Time
@@ -231,16 +233,16 @@ func (s *server) who(r *http.Request) *principal {
 		return nil
 	}
 	if sess.method == AuthLDAP && time.Since(sess.adChecked) > adGroupRefresh && s.ldap != nil && s.ldap.canRefresh() {
-		groups, err := s.ldap.refresh(r.Context(), sess.account)
+		u, err := s.ldap.refresh(r.Context(), sess.account)
 		if err != nil {
 			s.logf("AD-Gruppen für %q nicht nachprüfbar, Sitzung beendet: %v", sess.account, err)
 			s.endSessions(sess.account)
 			return nil
 		}
-		sess.adGroups, sess.adChecked = groups, time.Now()
+		sess.adGroups, sess.adChecked = u.groups, time.Now()
 		s.mu.Lock()
 		if cur, ok := s.sessions[tokenKey(token)]; ok {
-			cur.adGroups, cur.adChecked = groups, sess.adChecked
+			cur.adGroups, cur.adChecked = u.groups, sess.adChecked
 			s.sessions[tokenKey(token)] = cur
 		}
 		s.mu.Unlock()

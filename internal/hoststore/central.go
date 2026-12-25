@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,8 +23,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"sync"
+	"syscall"
 	"time"
 
 	"termix-explorer/internal/hostsource"
@@ -170,14 +171,20 @@ type Central struct {
 	// valid: account deleted, password reset, or the Zentrale restarted. Not called when a
 	// session simply ran out.
 	OnRevoked func()
+	// Remember (optional) keeps the sign-in across restarts („Angemeldet bleiben“, remember.go).
+	Remember RememberStore
 
-	mu         sync.Mutex
-	hc         *http.Client
-	mustChange bool
-	signedIn   string // account of the running session
-	token      string
-	expiry     time.Time
-	access     map[int]hostsource.HostAccess
+	resumeMu sync.Mutex // one resume at a time
+
+	mu           sync.Mutex
+	gen          int // counts sign-ins and sign-outs by the user
+	rememberDays int
+	hc           *http.Client
+	mustChange   bool
+	signedIn     string // account of the running session
+	token        string
+	expiry       time.Time
+	access       map[int]hostsource.HostAccess
 }
 
 var _ Store = (*Central)(nil)
@@ -366,7 +373,10 @@ func (c *Central) Version(ctx context.Context) (string, error) {
 
 // methods asks how to sign in. Zentralen of the first test program know only the device key.
 func (c *Central) methods(ctx context.Context) ([]string, error) {
-	var m struct{ Methods []string }
+	var m struct {
+		Methods      []string
+		RememberDays int
+	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	err := c.raw(ctx, "GET", "auth/methods", "", nil, &m)
@@ -374,15 +384,44 @@ func (c *Central) methods(ctx context.Context) ([]string, error) {
 	if errors.As(err, &ae) && ae.Status == 404 {
 		return []string{"geraet"}, nil
 	}
+	if err == nil {
+		c.mu.Lock()
+		c.rememberDays = m.RememberDays
+		c.mu.Unlock()
+	}
 	return m.Methods, err
 }
 
+// sessionValid: a session is running (c.mu is held).
+func (c *Central) sessionValid() bool {
+	return c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
+}
+
+// loginAnswer is what the Zentrale sends after a sign-in with password or a remembered one.
+type loginAnswer struct {
+	MustChangePassword bool
+	Token              string
+	Expires            string
+	RememberToken      string
+	RememberExpires    time.Time
+}
+
+// setSession keeps the session (c.mu is held).
+func (c *Central) setSession(account string, lr loginAnswer) {
+	exp, err := time.Parse(time.RFC3339, lr.Expires)
+	if err != nil {
+		exp = time.Now().Add(time.Hour)
+	}
+	c.mustChange, c.signedIn = lr.MustChangePassword, account
+	c.token, c.expiry = lr.Token, exp
+}
+
 // NeedsLogin says which sign-in the user has to do by hand ("" = none, the device key does it
-// or a session is running). It asks the Zentrale with a short time limit, so errors show
+// or a session is running or could be resumed with a remembered sign-in). It asks the Zentrale with a short time limit, so errors show
 // within seconds that it is not reachable.
 func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
 	c.mu.Lock()
-	valid := c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
+	valid := c.sessionValid()
 	pending := c.mustChange
 	c.mu.Unlock()
 	if c.Pin == "" || valid && pending {
@@ -409,42 +448,50 @@ func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
 	if len(m) == 0 {
 		return "", errors.New("Die Zentrale bietet keinen Anmeldeweg an")
 	}
+	if ok, err := c.resume(ctx); err != nil || ok {
+		return "", err
+	}
 	return m[0], nil
 }
 
 // PasswordLogin signs in with account and password. The password is sent once over the pinned
-// TLS connection and not kept; the session token lasts until the Zentrale ends it.
-func (c *Central) PasswordLogin(ctx context.Context, account, password string) error {
+// TLS connection and not kept; the session token lasts until the Zentrale ends it. With remember
+// the Zentrale also hands out a token for the next start (kept in c.Remember); without it an
+// earlier one is given up.
+func (c *Central) PasswordLogin(ctx context.Context, account, password string, remember bool) error {
 	if c.Pin == "" {
 		return errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
 	}
-	var lr struct {
-		MustChangePassword bool
-		Token              string
-		Expires            string
+	in := map[string]any{"account": account, "password": password, "computer": c.Computer}
+	if remember && c.Remember != nil && c.RememberDays() > 0 { // an older Zentrale refuses unknown fields
+		in["remember"] = true
 	}
-	err := c.raw(ctx, "POST", "auth/password", "", map[string]string{"account": account, "password": password, "computer": c.Computer}, &lr)
-	if err != nil {
+	var lr loginAnswer
+	if err := c.raw(ctx, "POST", "auth/password", "", in, &lr); err != nil {
 		return err
 	}
-	exp, err := time.Parse(time.RFC3339, lr.Expires)
-	if err != nil {
-		exp = time.Now().Add(time.Hour)
-	}
 	c.mu.Lock()
-	c.mustChange = lr.MustChangePassword
-	c.signedIn = account
-	c.token, c.expiry = lr.Token, exp
+	c.gen++
+	c.setSession(account, lr)
 	c.mu.Unlock()
+	c.Forget()
+	if lr.RememberToken != "" && c.Remember != nil {
+		if err := c.Remember.Save(Remembered{Account: account, Token: lr.RememberToken, Expires: lr.RememberExpires}); err != nil {
+			log.Printf("Zentrale: „Angemeldet bleiben“ nicht möglich, Speichern fehlgeschlagen: %v", err)
+			c.revoke(lr.RememberToken)
+		}
+	}
 	return nil
 }
 
-// Logout forgets the session token.
+// Logout forgets the session token and the remembered sign-in.
 func (c *Central) Logout() {
 	c.mu.Lock()
+	c.gen++
 	c.token = ""
 	c.mustChange = false
 	c.mu.Unlock()
+	c.Forget()
 }
 
 // login signs in with the device key (challenge/response) and keeps the session token.
@@ -453,6 +500,12 @@ func (c *Central) login(ctx context.Context) error {
 		return err
 	} else if m != "" {
 		return &LoginNeededError{Method: m}
+	}
+	c.mu.Lock()
+	resumed := c.sessionValid()
+	c.mu.Unlock()
+	if resumed {
+		return nil
 	}
 	if c.Key == nil {
 		return errors.New("Kein Geräteschlüssel")
@@ -534,8 +587,15 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 				c.mustChange = false
 			}
 			c.mu.Unlock()
-			if current && c.OnRevoked != nil {
-				c.OnRevoked()
+			if current {
+				// After a restart of the Zentrale the remembered sign-in still counts. If the
+				// Zentrale refuses it too, resume calls OnRevoked itself.
+				_, remembered := c.remembered()
+				if ok, err := c.resume(ctx); err != nil {
+					return err
+				} else if !ok && !remembered && c.OnRevoked != nil {
+					c.OnRevoked()
+				}
 			}
 			continue
 		}

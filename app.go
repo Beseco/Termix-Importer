@@ -159,7 +159,8 @@ func (a *App) SaveSettings(s store.Settings) error {
 		return errLocked
 	}
 	// The confirmed fingerprint is only set by TrustCentral, never by the page.
-	if old, err := a.store.Settings(); err == nil {
+	old, oldErr := a.store.Settings()
+	if oldErr == nil {
 		if s.ImportLocal && s.HostSource == hostsource.ModeLocal && old.HostSource == hostsource.ModeTermix {
 			src, e := hostsource.Load(hostsource.Config{Remote: hoststore.NewTermix(clientFor(old)), CacheDir: a.store.Dir, CacheServer: strings.TrimRight(old.TermixURL, "/")})
 			if e != nil {
@@ -176,7 +177,13 @@ func (a *App) SaveSettings(s store.Settings) error {
 		}
 	}
 	s.ImportLocal = false
-	return a.store.SaveSettings(s)
+	if err := a.store.SaveSettings(s); err != nil {
+		return err
+	}
+	if oldErr == nil {
+		a.dropRemembered(old)
+	}
+	return nil
 }
 
 // TestConnection checks unsaved settings and returns the number of hosts.
@@ -215,6 +222,8 @@ type HostsResult struct {
 	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
 	LoginMethod string `json:"loginMethod"`
 	Account     string `json:"account"`
+	// RememberDays: how long „Angemeldet bleiben“ would last; 0 = do not offer it.
+	RememberDays int `json:"rememberDays"`
 	// Access is what the Zentrale allows per host ID (only with the Zentrale; offline copy too).
 	Access map[int]hostsource.HostAccess `json:"access"`
 	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).

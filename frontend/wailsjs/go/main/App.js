@@ -42,8 +42,8 @@ export function CentralImportSource() {
   return window['go']['main']['App']['CentralImportSource']();
 }
 
-export function CentralLogin(arg1, arg2) {
-  return window['go']['main']['App']['CentralLogin'](arg1, arg2);
+export function CentralLogin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralLogin'](arg1, arg2, arg3);
 }
 
 export function CentralLogout() {

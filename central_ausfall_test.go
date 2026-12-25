@@ -210,7 +210,7 @@ func TestAusfallPasswortmodus(t *testing.T) {
 	if err = hostsource.WriteCache(a.store.Dir, hostsource.Snapshot{Server: srv.URL, Account: "vorgaenger", Hosts: []termix.Host{{ID: 9, Name: "fremd"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+	if err = a.CentralLogin("Nachname", "Startpasswort1", false); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := hostsource.ReadCache(a.store.Dir); err == nil {
@@ -225,7 +225,7 @@ func TestAusfallPasswortmodus(t *testing.T) {
 	}
 	// Dasselbe Konto erneut: die Kopie bleibt.
 	a.CentralLogout()
-	if err = a.CentralLogin("nachname", "MeinPasswort2"); err != nil {
+	if err = a.CentralLogin("nachname", "MeinPasswort2", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hostsource.ReadCache(a.store.Dir); err != nil {
@@ -267,7 +267,7 @@ func TestSitzungAbgelaufenZeigtAnmeldung(t *testing.T) {
 	if err := a.TrustCentral(srv.URL, r.Fingerprint); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+	if err := a.CentralLogin("Nachname", "Startpasswort1", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.CentralChangePassword("Startpasswort1", "MeinPasswort2"); err != nil {
@@ -297,7 +297,7 @@ func passwordCentral(t *testing.T) (a *App, srv *httptest.Server, admin func(met
 	if err := a.TrustCentral(srv.URL, r.Fingerprint); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.CentralLogin("Nachname", "Startpasswort1"); err != nil {
+	if err := a.CentralLogin("Nachname", "Startpasswort1", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.CentralChangePassword("Startpasswort1", "MeinPasswort2"); err != nil {
@@ -381,7 +381,7 @@ func TestNeuesStartpasswortOhneKopie(t *testing.T) {
 	a, srv, admin := passwordCentral(t)
 	a.CentralLogout() // die alte Sitzung wird nie abgewiesen: Nur die Sperre selbst löscht die Kopie
 	admin("PUT", userPath(t, admin)+"/password", `{"password":"Startpasswort3"}`)
-	if err := a.CentralLogin("Nachname", "Startpasswort3"); err != nil {
+	if err := a.CentralLogin("Nachname", "Startpasswort3", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hostsource.ReadCache(a.store.Dir); err != nil {

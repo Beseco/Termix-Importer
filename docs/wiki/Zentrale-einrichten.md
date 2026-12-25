@@ -73,6 +73,16 @@ In der `.env` unter `RAXOON_AUTH`:
 
 Die Geräteanmeldung ohne Passwort ist im Passwort- und AD-Modus abgeschaltet.
 
+### Angemeldet bleiben
+
+Ist in Raxoon die **App-Sperre** eingeschaltet (selbst gewählt oder von der Zentrale vorgeschrieben), bietet die Anmeldung das Häkchen **„Angemeldet bleiben“** an. Nach einem Neustart genügt dann das Entsperren mit Windows-PIN oder Windows-Passwort. Ohne App-Sperre gibt es das Häkchen nicht; wird sie später abgeschaltet, löscht Raxoon die gemerkte Anmeldung.
+
+- **Das Passwort wird nie gespeichert.** Raxoon merkt sich nur einen Schlüssel der Zentrale in der Windows-Anmeldeinformationsverwaltung. Die Zentrale kann ihn jederzeit ungültig machen.
+- **Dauer:** Nach der eingestellten Zeit fragt Raxoon wieder nach dem Passwort. Standard sind 7 Tage ab der letzten Passworteingabe. Ändern unter **„Zentrale verwalten → Vorgaben“** (bis 90 Tage; 0 = nicht erlaubt).
+- **Beenden:** Ein neues Passwort durch einen Admin, Löschen oder Umbenennen des Kontos und **„Anmeldungen beenden“** in der Benutzerliste (z. B. Notebook verloren) wirken sofort auf allen PCs. Ändert jemand sein Passwort selbst, bleibt nur der PC angemeldet, an dem er es geändert hat. Auch „Abmelden“ in Raxoon beendet die gemerkte Anmeldung.
+- **Im AD-Modus** geht es nur mit eingetragenem Dienstkonto. Ein neues AD-Passwort oder ein gesperrtes AD-Konto beendet die gemerkte Anmeldung. Das Dienstkonto muss dafür das Attribut `pwdLastSet` lesen dürfen (im AD üblich); sonst bemerkt die Zentrale ein neues AD-Passwort nicht.
+- Nach dem Einspielen einer Sicherung meldet sich jeder einmal neu an.
+
 ## Schritt 4: Ersten Admin der Zentrale anlegen
 
 Im laufenden Container:
@@ -117,7 +127,7 @@ Meldet sich auf demselben PC ein anderes Konto an, wird die gemerkte Liste des v
 
 Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale eine laufende Anmeldung beendet hat (z. B. Konto gelöscht, neues Startpasswort) oder zuerst ein eigenes Passwort verlangt. Läuft eine Anmeldung nur normal ab, bleibt die Liste erhalten.
 
-- **Nach einem Neustart der Zentrale** gelten alle Anmeldungen als beendet. War Raxoon dabei angemeldet, fehlt die gemerkte Liste bis zur nächsten Anmeldung. Dasselbe gilt im AD-Modus, wenn die Zentrale die AD-Gruppen nicht nachprüfen kann.
+- **Nach einem Neustart der Zentrale** gelten alle Anmeldungen als beendet, außer mit „Angemeldet bleiben“: Dann meldet sich Raxoon von selbst wieder an. Ohne das Häkchen fehlt, wenn Raxoon dabei angemeldet war, die gemerkte Liste bis zur nächsten Anmeldung. Dasselbe gilt ohne das Häkchen im AD-Modus, wenn die Zentrale die AD-Gruppen nicht nachprüfen kann.
 - **Grenze des Schutzes:** Raxoon erfährt vom Entzug nur über die laufende Anmeldung. Wer sich danach nicht mehr mit der Zentrale verbindet oder wessen Anmeldung schon vorher abgelaufen oder beendet war (auch durch Schließen von Raxoon), kann die alte Liste ohne Netz weiter sehen. Sie enthält keine Passwörter, aber Namen, Adressen und Notizen. Scheidet jemand aus, deshalb auch den PC einziehen oder das Windows-Konto sperren und wichtige Kennwörter auf den Servern ändern.
 
 ## Typische Fehler

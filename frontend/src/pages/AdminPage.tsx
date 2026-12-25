@@ -7,6 +7,7 @@ import {
 import {
     Add20Regular, ArrowClockwise20Regular, ArrowDownload20Regular, Checkmark20Regular, Delete20Regular, Edit20Regular,
     Key20Regular,
+    SignOut20Regular,
 } from '@fluentui/react-icons'
 import {App, errMsg, formatDate} from '../api'
 import {Page, Section} from '../components/layout'
@@ -236,6 +237,7 @@ function UsersTab(p: { d: Data; run: Run }) {
     const [edit, setEdit] = useState<CUser | 'new' | null>(null)
     const [pw, setPw] = useState<CUser | null>(null)
     const [del, setDel] = useState<CUser | null>(null)
+    const [end, setEnd] = useState<CUser | null>(null)
     const groupsOf = (u: CUser) => groups.filter(g => g.members.includes(u.id))
     return (
         <Section title="Benutzer"
@@ -251,7 +253,7 @@ function UsersTab(p: { d: Data; run: Run }) {
                     <TableHeaderCell>Name</TableHeaderCell>
                     <TableHeaderCell>Gruppen</TableHeaderCell>
                     <TableHeaderCell>Anmeldung</TableHeaderCell>
-                    <TableHeaderCell style={{width: 130}}/>
+                    <TableHeaderCell style={{width: 165}}/>
                 </TableRow></TableHeader>
                 <TableBody>
                     {users.map(u => (
@@ -271,6 +273,7 @@ function UsersTab(p: { d: Data; run: Run }) {
                                 <Actions>
                                     <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title="Bearbeiten" onClick={() => setEdit(u)}/>
                                     {pwMode && <Button size="small" appearance="subtle" icon={<Key20Regular/>} title="Passwort setzen" onClick={() => setPw(u)}/>}
+                                    <Button size="small" appearance="subtle" icon={<SignOut20Regular/>} title="Anmeldungen beenden" onClick={() => setEnd(u)}/>
                                     <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Löschen" onClick={() => setDel(u)}/>
                                 </Actions>
                             </TableCell>
@@ -281,6 +284,12 @@ function UsersTab(p: { d: Data; run: Run }) {
             {users.length === 0 && <Caption1>Noch keine Benutzer.</Caption1>}
             <UserDialog user={edit} groups={groups} pwMode={pwMode} run={p.run} onClose={() => setEdit(null)}/>
             <PasswordDialog user={pw} run={p.run} onClose={() => setPw(null)}/>
+            <ConfirmDialog open={!!end} title="Anmeldungen beenden?" confirmLabel="Anmeldungen beenden"
+                           onConfirm={async () => {
+                               if (end) await p.run('Anmeldungen nicht beendet', () => call('DELETE', `users/${end.id}/sessions`), `Anmeldungen von „${end.account}“ beendet`)
+                           }} onClose={() => setEnd(null)}>
+                „{end?.account}“ wird auf allen PCs abgemeldet, auch mit „Angemeldet bleiben“, und braucht für die nächste Anmeldung wieder das Passwort. Konto, Passwort und Gruppen bleiben.
+            </ConfirmDialog>
             <ConfirmDialog open={!!del} title="Benutzer löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={async () => {
                                if (del) await p.run('Benutzer nicht gelöscht', () => call('DELETE', `users/${del.id}`), `Benutzer „${del.account}“ gelöscht`)
@@ -791,12 +800,16 @@ function AuditTab() {
 function PolicyTab({policy, run}: { policy?: CPolicy, run: (what: string, f: () => Promise<unknown>, ok?: string) => Promise<boolean> }) {
     const [on, setOn] = useState(!!policy?.appLockRequired)
     const [mins, setMins] = useState(String(policy?.appLockMaxIdleMinutes ?? 0))
+    const known = policy?.rememberDays !== undefined // eine ältere Zentrale kennt die Vorgabe nicht
+    const [days, setDays] = useState(String(policy?.rememberDays ?? 0))
     useEffect(() => {
         setOn(!!policy?.appLockRequired)
         setMins(String(policy?.appLockMaxIdleMinutes ?? 0))
-    }, [policy?.appLockRequired, policy?.appLockMaxIdleMinutes])
+        setDays(String(policy?.rememberDays ?? 0))
+    }, [policy?.appLockRequired, policy?.appLockMaxIdleMinutes, policy?.rememberDays])
+    const badDays = known && (!/^\d+$/.test(days) || Number(days) > 90)
     const bad = !/^\d+$/.test(mins) || Number(mins) > 1440
-    return <Section title="App-Sperre vorschreiben"
+    return <Section title="App-Sperre und Anmeldung"
                     description="Gilt für alle Raxoon-Programme dieser Zentrale. Die Einstellung ist am PC ausgegraut und gilt auch, wenn die Zentrale nicht erreichbar ist. Kürzere Zeiten dürfen Benutzer selbst wählen. Neue Vorgaben kommen bei der nächsten Serverliste am PC an.">
         <Switch label="App-Sperre ist Pflicht (beim Start, bei Windows-Sperre und nach Inaktivität)" checked={on}
                 onChange={(_, x) => setOn(x.checked)}/>
@@ -804,9 +817,14 @@ function PolicyTab({policy, run}: { policy?: CPolicy, run: (what: string, f: () 
                validationMessage={bad ? 'Zahl von 0 bis 1440' : undefined}>
             <Input value={mins} disabled={!on} onChange={(_, x) => setMins(x.value)} inputMode="numeric"/>
         </Field>
-        <div><Button appearance="primary" disabled={bad}
+        {known && <Field label="„Angemeldet bleiben“ höchstens (Tage, 0 = nicht erlaubt)" style={{maxWidth: 360}}
+                         hint="Nur auf PCs mit App-Sperre. Das Passwort wird nie gespeichert. Kürzen wirkt sofort auch auf bestehende Anmeldungen; 0 beendet alle gemerkten."
+                         validationMessage={badDays ? 'Zahl von 0 bis 90' : undefined}>
+            <Input value={days} onChange={(_, x) => setDays(x.value)} inputMode="numeric"/>
+        </Field>}
+        <div><Button appearance="primary" disabled={bad || badDays}
                      onClick={() => run('Vorgaben speichern', () => call('PUT', 'admin/policy',
-                         {appLockRequired: on, appLockMaxIdleMinutes: on ? Number(mins) : 0}), 'Vorgaben gespeichert')}>
+                         {appLockRequired: on, appLockMaxIdleMinutes: on ? Number(mins) : 0, ...(known ? {rememberDays: Number(days)} : {})}), 'Vorgaben gespeichert')}>
             Speichern</Button></div>
     </Section>
 }

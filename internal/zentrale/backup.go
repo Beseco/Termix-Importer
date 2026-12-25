@@ -275,7 +275,7 @@ func (s *server) restoreUpload(w http.ResponseWriter, r *http.Request, p *princi
 	}
 	s.audit(ctx, p.name, "wiederherstellung", "aus hochgeladener Sicherung; Vorsicherung: "+backupSubdir+"/"+filepath.Base(pre))
 	writeJSON(w, 200, map[string]any{"ok": true, "vorsicherung": backupSubdir + "/" + filepath.Base(pre),
-		"hinweis": "Die Sicherung ist eingespielt. Ein Neustart der Zentrale ist nicht nötig. Anmeldungen bleiben nur bestehen, wenn es das Konto in der Sicherung gibt."})
+		"hinweis": "Die Sicherung ist eingespielt. Ein Neustart der Zentrale ist nicht nötig. Anmeldungen bleiben nur bestehen, wenn es das Konto in der Sicherung gibt; „Angemeldet bleiben“ gilt erst nach der nächsten Anmeldung wieder."})
 }
 
 // replaceDB überschreibt die laufende Datenbank atomar mit dem Inhalt der Datei (SQLite-Backup-Schnittstelle auf
@@ -310,5 +310,10 @@ func (s *server) replaceDB(ctx context.Context, file string) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&res); err != nil || res != "ok" {
 		return errors.New("Integritätsprüfung nach dem Einspielen fehlgeschlagen")
 	}
-	return initSchema(s.db)
+	if err := initSchema(s.db); err != nil {
+		return err
+	}
+	// Eine alte Sicherung darf widerrufene Anmeldungen nicht zurückbringen.
+	_, err = s.db.ExecContext(ctx, `DELETE FROM remember`)
+	return err
 }
