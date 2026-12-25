@@ -43,6 +43,11 @@
 - noVNC wertet die Versionszeile nur aus, wenn sie als eigene Nachricht kommt (`Session.Run`).
 - Prüfen: `frontend/tests/vnc.cjs` (nachgebauter Server), `tools/test-vnc.sh` (TigerVNC, x11vnc und Sprung-Host im Container). Lizenzhinweis: `DRITTANBIETER.md`.
 
+### Serveransicht und Live-Zustand
+- `internal/livestate`: festes, nur lesendes Skript (`script.sh`, geht über die Eingabe an `/bin/sh`), Auswertung in `Parse`. Nie Serverdaten einsetzen; neue Befehle müssen in `TestScriptOnlyReads` erlaubt werden. Werte nie speichern, protokollieren oder an die Zentrale senden.
+- Eine Verbindung je Ansicht (`LiveOpen`/`LiveRefresh`/`LiveClose` in `hostview.go`). Prüfen: `frontend/tests/serveransicht.cjs`, `tools/test-live.sh` (echte SSH-Server).
+- Die Ansicht lässt kurz nach dem Öffnen Klicks durch (`fresh` in `HostView.tsx`), sonst träfe der zweite Klick eines Doppelklicks die Ansicht.
+
 ### Windows-Bau vorab prüfen
 Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo übersetzen (Wails nutzt WebView2). Vor jeder Veröffentlichung wiederholen; zuerst Frontend bauen (`cd frontend && npm ci --include=dev && npm run build`), damit `frontend/dist` echt eingebettet wird:
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`

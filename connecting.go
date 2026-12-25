@@ -68,6 +68,8 @@ func stepText(s sshterm.Step, addr string) string {
 		return "Angemeldet, die Konsole wird geöffnet …"
 	case sshterm.StepFiles:
 		return "Angemeldet, die Dateiübertragung wird gestartet …"
+	case sshterm.StepState:
+		return "Angemeldet, die Werte werden abgefragt …"
 	case sshterm.StepVNCHello:
 		return addr + " antwortet, die Bildschirmübertragung wird aufgebaut …"
 	case sshterm.StepVNCLogin:

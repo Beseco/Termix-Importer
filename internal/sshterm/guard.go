@@ -25,6 +25,7 @@ const (
 	StepAgentSign Step = "agent-sign" // the user confirms the use of the key in Bitwarden
 	StepShell     Step = "shell"      // the server opens the console
 	StepFiles     Step = "files"      // the server opens the file transfer
+	StepState     Step = "state"      // the server answers the query of its state
 	StepVNCHello  Step = "vnc-hello"  // a VNC server says which version and logins it offers
 	StepVNCLogin  Step = "vnc-login"  // a VNC server checks the password
 	StepVNCScreen Step = "vnc-screen" // a VNC server announces its screen
@@ -44,7 +45,7 @@ type Limits map[Step]time.Duration
 var DefaultLimits = Limits{
 	StepConnect: 20 * time.Second, StepHandshake: 20 * time.Second, StepLogin: 30 * time.Second,
 	StepAgentList: 30 * time.Second, StepAgentSign: 60 * time.Second,
-	StepShell: 20 * time.Second, StepFiles: 20 * time.Second,
+	StepShell: 20 * time.Second, StepFiles: 20 * time.Second, StepState: 20 * time.Second,
 	StepVNCHello: 20 * time.Second, StepVNCLogin: 30 * time.Second, StepVNCScreen: 20 * time.Second,
 }
 
@@ -209,6 +210,8 @@ func timeoutError(s Step, addr string, d time.Duration) *Error {
 		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server öffnet aber keine Konsole (" + sec + " gewartet)."
 	case StepFiles:
 		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server startet aber die Dateiübertragung nicht (" + sec + " gewartet)."
+	case StepState:
+		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server beantwortet die Abfrage aber nicht (" + sec + " gewartet)."
 	case StepVNCHello:
 		e.Message = addr + " nimmt die Verbindung an, meldet sich dann aber nicht (" + sec + " gewartet). Läuft dort wirklich VNC?"
 	case StepVNCScreen:

@@ -190,6 +190,18 @@ export function LoginInfo(arg1) {
   return window['go']['main']['App']['LoginInfo'](arg1);
 }
 
+export function LiveClose(arg1) {
+  return window['go']['main']['App']['LiveClose'](arg1);
+}
+
+export function LiveOpen(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['LiveOpen'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function LiveRefresh(arg1) {
+  return window['go']['main']['App']['LiveRefresh'](arg1);
+}
+
 export function LocalShellOpen(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['LocalShellOpen'](arg1, arg2, arg3, arg4);
 }

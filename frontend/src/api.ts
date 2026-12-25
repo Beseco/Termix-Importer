@@ -1,8 +1,8 @@
 import * as App from '../wailsjs/go/main/App'
-import {engine, hostsource, logins, main, sources, store, termix} from '../wailsjs/go/models'
+import {engine, hostsource, livestate, logins, main, sources, store, termix} from '../wailsjs/go/models'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 
-export {App, engine, hostsource, logins, main, sources, store, termix, EventsOn}
+export {App, engine, hostsource, livestate, logins, main, sources, store, termix, EventsOn}
 
 export type Host = termix.Host
 export type Profile = store.Profile

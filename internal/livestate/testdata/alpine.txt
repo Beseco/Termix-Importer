@@ -1,0 +1,104 @@
+@@raxoon system
+Linux
+6.12.122+deb13-amd64
+x86_64
+@@raxoon host
+alpine-01
+@@raxoon release
+NAME="Alpine Linux"
+ID=alpine
+VERSION_ID=3.25.1
+PRETTY_NAME="Alpine Linux v3.25"
+HOME_URL="https://alpinelinux.org/"
+BUG_REPORT_URL="https://gitlab.alpinelinux.org/alpine/aports/-/issues"
+@@raxoon first
+512906.69 2533402.93
+cpu  32461837 5793 14190248 253340293 3288518 0 613970 2719130 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     132       2    0    0    0     0          0         0       42       1    0    0    0     0       0          0
+@@raxoon load
+6.63 6.46 6.59 6/1401 15
+@@raxoon cores
+6
+@@raxoon memory
+MemTotal:        8137452 kB
+MemFree:         2116508 kB
+MemAvailable:    5205096 kB
+Buffers:          403572 kB
+Cached:          2472652 kB
+SwapCached:        23980 kB
+Active:          2343532 kB
+Inactive:        2661888 kB
+Active(anon):    1703992 kB
+Inactive(anon):   531308 kB
+Active(file):     639540 kB
+Inactive(file):  2130580 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       2094076 kB
+SwapFree:              4 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:               480 kB
+Writeback:             0 kB
+AnonPages:       2058868 kB
+Mapped:           738628 kB
+Shmem:            106168 kB
+KReclaimable:     623932 kB
+Slab:             827580 kB
+SReclaimable:     623932 kB
+SUnreclaim:       203648 kB
+KernelStack:       22616 kB
+PageTables:        68888 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     6162800 kB
+Committed_AS:   19399036 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       42040 kB
+VmallocChunk:          0 kB
+Percpu:             7360 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    733184 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      173928 kB
+DirectMap2M:     8214528 kB
+@@raxoon mounts
+devtmpfs /dev devtmpfs rw 0 0
+shm /dev/shm tmpfs rw 0 0
+/dev/vda3 / ext4 rw 0 0
+/dev/vda1 /boot ext4 rw 0 0
+tmpfs /run tmpfs rw 0 0
+@@raxoon disks
+Filesystem           1024-blocks    Used Available Capacity Mounted on
+devtmpfs                 10240         0     10240   0% /dev
+shm                    1008164         0   1008164   0% /dev/shm
+/dev/vda3             19479132   1102336  17361972   6% /
+/dev/vda1               285721     27310    238587  10% /boot
+tmpfs                   403268       120    403148   0% /run
+@@raxoon addresses
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever preferred_lft forever
+2: eth0@if7    inet 192.0.2.8/24 brd 192.0.2.255 scope global eth0\       valid_lft forever preferred_lft forever
+@@raxoon temperatures
+@@raxoon second
+512907.71 2533407.58
+cpu  32461934 5793 14190282 253340758 3288524 0 613978 2719131 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     350       5    0    0    0     0          0         0       84       2    0    0    0     0       0          0
+@@raxoon end

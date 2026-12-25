@@ -100,6 +100,12 @@ export function ListRoles():Promise<Array<termix.Role>>;
 
 export function LoadHosts():Promise<main.HostsResult>;
 
+export function LiveClose(arg1:string):Promise<void>;
+
+export function LiveOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<main.LiveResult>;
+
+export function LiveRefresh(arg1:string):Promise<main.LiveResult>;
+
 export function LocalShellOpen(arg1:string,arg2:string,arg3:number,arg4:number):Promise<void>;
 
 export function LocalShells():Promise<Array<localshell.Shell>>;

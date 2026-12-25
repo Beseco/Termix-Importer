@@ -31,6 +31,7 @@ type sessions struct {
 	mu      sync.Mutex
 	ssh     map[string]*sshterm.Session
 	vnc     map[string]*vnc.Session
+	live    map[string]*liveConn           // server views showing the live state
 	pending map[string]*context.CancelFunc // connection attempts still running, by tab
 	local   *localshell.Manager            // has its own lock
 	rdp     *rdpembed.Manager
@@ -40,6 +41,7 @@ func newSessions() *sessions {
 	return &sessions{
 		ssh:     map[string]*sshterm.Session{},
 		vnc:     map[string]*vnc.Session{},
+		live:    map[string]*liveConn{},
 		pending: map[string]*context.CancelFunc{},
 		local:   localshell.NewManager(),
 		rdp:     rdpembed.NewManager(func() uintptr { return rdpembed.FindWindow(uint32(os.Getpid()), "") }),
@@ -59,6 +61,10 @@ func (s *sessions) closeAll() {
 	for id, v := range s.vnc {
 		v.Close()
 		delete(s.vnc, id)
+	}
+	for id, l := range s.live {
+		go l.conn.Close()
+		delete(s.live, id)
 	}
 	s.mu.Unlock()
 	s.local.CloseAll()

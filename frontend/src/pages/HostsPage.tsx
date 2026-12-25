@@ -1074,7 +1074,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </DataGrid>
                         )}
                     </div>
-                    {view && <HostView key={view.id} host={view} status={status.get(view.id)} access={access[view.id]} central={source.mode === 'central'}
+                    {view && <HostView key={view.id} host={view} active={p.active && activeTab === 'overview'} status={status.get(view.id)} access={access[view.id]} central={source.mode === 'central'}
                                        blocked={blockedWhy(view)} canEdit={!manageOff([view.id])} editHint={readOnly ? NEEDS_TERMIX : NO_MANAGE} canCreate={!readOnly}
                                        onConnect={() => openSession(view)} onEdit={() => setEditing(view)}
                                        onShare={source.mode === 'central' ? centralAdmin ? () => setGranting({kind: 'host', ids: [view.id]}) : undefined

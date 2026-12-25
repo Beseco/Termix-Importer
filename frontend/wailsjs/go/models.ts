@@ -244,6 +244,131 @@ export namespace hostsource {
 
 }
 
+export namespace livestate {
+	
+	export class Disk {
+	    mount: string;
+	    type: string;
+	    total: number;
+	    used: number;
+	    percent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Disk(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mount = source["mount"];
+	        this.type = source["type"];
+	        this.total = source["total"];
+	        this.used = source["used"];
+	        this.percent = source["percent"];
+	    }
+	}
+	export class Network {
+	    name: string;
+	    addresses: string[];
+	    rx?: number;
+	    tx?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Network(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.addresses = source["addresses"];
+	        this.rx = source["rx"];
+	        this.tx = source["tx"];
+	    }
+	}
+	export class Temperature {
+	    name: string;
+	    celsius: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Temperature(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.celsius = source["celsius"];
+	    }
+	}
+	export class Usage {
+	    total: number;
+	    used: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Usage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.used = source["used"];
+	    }
+	}
+	export class State {
+	    os: string;
+	    kernel: string;
+	    arch: string;
+	    hostname: string;
+	    uptime: number;
+	    cpu?: number;
+	    cores: number;
+	    load: number[];
+	    memory?: Usage;
+	    swap?: Usage;
+	    disks: Disk[];
+	    networks: Network[];
+	    temperatures: Temperature[];
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.os = source["os"];
+	        this.kernel = source["kernel"];
+	        this.arch = source["arch"];
+	        this.hostname = source["hostname"];
+	        this.uptime = source["uptime"];
+	        this.cpu = source["cpu"];
+	        this.cores = source["cores"];
+	        this.load = source["load"];
+	        this.memory = this.convertValues(source["memory"], Usage);
+	        this.swap = this.convertValues(source["swap"], Usage);
+	        this.disks = this.convertValues(source["disks"], Disk);
+	        this.networks = this.convertValues(source["networks"], Network);
+	        this.temperatures = this.convertValues(source["temperatures"], Temperature);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace localshell {
 	
 	export class Shell {
@@ -514,6 +639,38 @@ export namespace main {
 	        this.canRemember = source["canRemember"];
 	        this.hint = source["hint"];
 	    }
+	}
+	export class LiveResult {
+	    login: SSHResult;
+	    state?: livestate.State;
+	
+	    static createFrom(source: any = {}) {
+	        return new LiveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.login = this.convertValues(source["login"], SSHResult);
+	        this.state = this.convertValues(source["state"], livestate.State);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class SSHResult {
 	    ok: boolean;

@@ -14,6 +14,7 @@ import {
 import {Add20Regular, Desktop20Regular, Dismiss20Regular, Edit20Regular, PeopleTeam20Regular, PlugConnected20Regular, WindowConsole20Regular} from '@fluentui/react-icons'
 import {App, CONNECTION_LABEL, formatDate, Host, hostsource, HostState, isLoginTag, loginProfileOf, main, relativeTime, STATUS_COLOR, STATUS_LABEL} from '../api'
 import {isTier} from '../lib/tiers'
+import LiveState from './LiveState'
 
 const NARROW = '@container (max-width: 780px)'
 
@@ -68,6 +69,7 @@ export default function HostView(p: {
     status?: HostState
     access?: hostsource.HostAccess
     central: boolean
+    active: boolean // visible: only then the live state is asked again
     blocked: string
     canEdit: boolean
     editHint?: string
@@ -77,7 +79,6 @@ export default function HostView(p: {
     onShare?: () => void
     onNew: () => void
     onClose: () => void
-    children?: ReactNode
 }) {
     const s = useStyles()
     const h = p.host
@@ -144,7 +145,7 @@ export default function HostView(p: {
                 ])}
             </dl>
             {p.central && <History host={h}/>}
-            {p.children}
+            {!p.blocked && (h.connectionType === 'ssh' || !h.connectionType || h.enableSsh) && <LiveState host={h} active={p.active}/>}
         </aside>
     )
 }

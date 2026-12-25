@@ -8,6 +8,7 @@ Stand Raxoon 3 (2026-12-23).
 **Funktionen**
 - [Anmeldeprofile](Anmeldeprofile)
 - [VNC-Server öffnen](VNC)
+- [Serveransicht und Live-Zustand](Serveransicht)
 
 **Zentrale (Verwalter)**
 - [Zentrale einrichten](Zentrale-einrichten)
