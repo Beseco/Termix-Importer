@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -117,6 +118,16 @@ func serve(nc net.Conn, cfg *ssh.ServerConfig) {
 					}
 				case "window-change":
 					io.WriteString(ch, "[resized]")
+				case "exec": // answers with the command
+					r.Reply(true, nil)
+					io.WriteString(ch, string(r.Payload[4:]))
+					ch.SendRequest("exit-status", false, make([]byte, 4))
+					ch.Close()
+				case "subsystem":
+					r.Reply(true, nil)
+					if srv, err := sftp.NewServer(ch, sftp.ReadOnly()); err == nil {
+						go func() { srv.Serve(); ch.Close() }()
+					}
 				default:
 					r.Reply(false, nil)
 				}

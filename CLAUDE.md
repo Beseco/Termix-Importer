@@ -34,7 +34,8 @@
 - `internal/rdphost/host.cs` übersetzt nur Windows (Release-Aktion und `pruefung-windows.yml`); die eingecheckte EXE ist älter.
 
 ### Verbindungsaufbau
-- Jeder Schritt hat eine Zeitgrenze (`internal/sshterm/guard.go`, `DefaultLimits`). Neue blockierende Aufrufe nur über `await` bzw. `guard.enter`. Der SSH-Agent (Bitwarden) antwortet gesperrt gar nicht, und ein Lesen aus der Windows-Pipe lässt sich nicht abbrechen.
+- Jeder Schritt hat eine Zeitgrenze (`internal/sshterm/guard.go`, `DefaultLimits`). Neue blockierende Aufrufe nur über `await` bzw. `guard.enter`. Der SSH-Agent (Bitwarden) antwortet gesperrt gar nicht.
+- SSH-Agent (`internal/sshterm/agent.go`): Pipe nur überlappend öffnen (`openPipe`) und `agent.NewClient` nie eine Verbindung mit `Close` geben. Sonst liest die Bibliothek im Hintergrund weiter, und Windows hält die Signieranfrage zurück, bis abgebrochen wird. Wine bildet das nicht nach, `TestAgentWriteNeverWaitsForRead` schon. Prüfen: `tools/test-bitwarden.sh`.
 - `runtime.MessageDialog` mit `QuestionDialog` liefert unter Windows immer „Yes“/„No“, eigene Knopftexte werden ignoriert.
 - Oberflächentests: `frontend/tests/*.cjs` nach `npm run build` mit dem Playwright-Image (`mcr.microsoft.com/playwright`), Verbinden: `verbinden.cjs`.
 

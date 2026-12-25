@@ -63,7 +63,9 @@ func stepText(s sshterm.Step, addr string) string {
 	case sshterm.StepAgentList:
 		return "Warte auf den SSH-Schlüssel. Ist Bitwarden gesperrt? Dann bitte dort entsperren …"
 	case sshterm.StepAgentSign:
-		return "Bitte die Verwendung des SSH-Schlüssels in Bitwarden bestätigen …"
+		return "Bitte in Bitwarden auf „Autorisieren“ klicken. Die Frage erscheint im Bitwarden-Fenster. Es kann hinter Raxoon oder im Infobereich neben der Uhr liegen …"
+	case sshterm.StepAgentTurn:
+		return "Bitwarden fragt noch für eine andere Verbindung nach. Bitte diese Frage zuerst beantworten …"
 	case sshterm.StepShell:
 		return "Angemeldet, die Konsole wird geöffnet …"
 	case sshterm.StepFiles:
@@ -100,6 +102,7 @@ func (a *App) stepConfig(ctx context.Context, sid, kind string, h termix.Host) s
 		log.Printf("%s Host %d: %s %s (höchstens %v)", kind, h.ID, s, addr, limit)
 		a.status(sid, stepText(s, addr), limit)
 	}
+	cfg.OnAgent = func(s string) { log.Printf("%s Host %d: SSH-Agent: %s", kind, h.ID, s) }
 	cfg.OnAgentSkipped = func(err error) { log.Printf("%s Host %d: SSH-Agent übersprungen: %v", kind, h.ID, err) }
 	return cfg
 }

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // Step is one part of building a connection. Each has a time limit of its own:
@@ -22,6 +20,7 @@ const (
 	StepHandshake Step = "handshake"  // SSH greeting and host key
 	StepLogin     Step = "login"      // the server checks the login
 	StepAgentList Step = "agent-list" // the SSH agent (Bitwarden) lists its keys
+	StepAgentTurn Step = "agent-turn" // Bitwarden is still asking for another connection
 	StepAgentSign Step = "agent-sign" // the user confirms the use of the key in Bitwarden
 	StepShell     Step = "shell"      // the server opens the console
 	StepFiles     Step = "files"      // the server opens the file transfer
@@ -44,7 +43,7 @@ type Limits map[Step]time.Duration
 // Bitwarden is done by a human.
 var DefaultLimits = Limits{
 	StepConnect: 20 * time.Second, StepHandshake: 20 * time.Second, StepLogin: 30 * time.Second,
-	StepAgentList: 30 * time.Second, StepAgentSign: 60 * time.Second,
+	StepAgentList: 30 * time.Second, StepAgentTurn: 2 * time.Minute, StepAgentSign: 60 * time.Second,
 	StepShell: 20 * time.Second, StepFiles: 20 * time.Second, StepState: 20 * time.Second,
 	StepVNCHello: 20 * time.Second, StepVNCLogin: 30 * time.Second, StepVNCScreen: 20 * time.Second,
 }
@@ -205,7 +204,10 @@ func timeoutError(s Step, addr string, d time.Duration) *Error {
 		e.Message = "Der SSH-Agent (z. B. Bitwarden) hat " + sec + " lang nicht geantwortet. Vermutlich ist Bitwarden gesperrt und wartet auf das Entsperren. Bitte Bitwarden öffnen, entsperren und nochmal versuchen."
 	case StepAgentSign:
 		e.Code = CodeAgentLocked
-		e.Message = "Die Verwendung des SSH-Schlüssels wurde nicht bestätigt (" + sec + " gewartet). Bitwarden fragt dafür in einem eigenen Fenster nach, das hinter Raxoon liegen kann."
+		e.Message = "Die Verwendung des SSH-Schlüssels wurde nicht bestätigt (" + sec + " gewartet). Die Frage erscheint im Bitwarden-Fenster, das hinter Raxoon oder im Infobereich neben der Uhr liegen kann. Bitte Bitwarden öffnen, dort eine noch offene Frage schließen und nochmal versuchen."
+	case StepAgentTurn:
+		e.Code = CodeAgentLocked
+		e.Message = "Bitwarden fragt noch für eine andere Verbindung nach (" + sec + " gewartet). Bitte diese Frage zuerst beantworten und nochmal versuchen."
 	case StepShell:
 		e.Message = "Die Anmeldung an " + addr + " hat geklappt, der Server öffnet aber keine Konsole (" + sec + " gewartet)."
 	case StepFiles:
@@ -238,32 +240,4 @@ func dialError(addr string, err error) error {
 // tooManyAttempts: the server hung up after refusing every login it was offered.
 func tooManyAttempts(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "too many authentication failures")
-}
-
-// agentSigner signs with a key of the agent. Bitwarden may ask the user first,
-// so signing is a step of its own.
-type agentSigner struct {
-	ssh.AlgorithmSigner
-	g    *guard
-	addr string
-	fail *error // why signing failed (refused in Bitwarden)
-}
-
-func (s agentSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
-	return s.sign(func() (*ssh.Signature, error) { return s.AlgorithmSigner.Sign(rand, data) })
-}
-
-func (s agentSigner) SignWithAlgorithm(rand io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
-	return s.sign(func() (*ssh.Signature, error) { return s.AlgorithmSigner.SignWithAlgorithm(rand, data, algorithm) })
-}
-
-func (s agentSigner) sign(f func() (*ssh.Signature, error)) (*ssh.Signature, error) {
-	s.g.enter(StepAgentSign, s.addr)
-	sig, err := await(s.g, f, nil)
-	if err != nil {
-		*s.fail = err
-		return nil, err
-	}
-	s.g.enter(StepLogin, s.addr)
-	return sig, nil
 }

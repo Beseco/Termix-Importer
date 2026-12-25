@@ -106,13 +106,13 @@ So geht's:
 1. Bitwarden-Desktop: Einstellungen → **SSH-Agent aktivieren**; Schlüssel als Eintrag „SSH-Schlüssel“ ablegen.
 2. Den Windows-Dienst **„OpenSSH Authentication Agent“** (`ssh-agent`) **beenden und auf „Deaktiviert“ stellen** (als Administrator, z. B. `services.msc`). Sonst belegt er die Pipe und Bitwarden kann sich nicht anmelden.
 3. Bitwarden neu starten. Im Anmeldeprofil „SSH-Schlüssel über den SSH-Agenten“ wählen.
-4. Beim Verbinden fragt Bitwarden ggf. nach, ob der Schlüssel benutzt werden darf – Bitwarden muss dafür entsperrt sein.
+4. Beim Verbinden fragt Bitwarden ggf. nach, ob der Schlüssel benutzt werden darf – Bitwarden muss dafür entsperrt sein. Dort auf **Autorisieren** klicken. Die Frage erscheint im Bitwarden-Fenster; liegt es hinter Raxoon oder im Infobereich neben der Uhr, bitte dort öffnen. Bei mehreren Verbindungen fragt Bitwarden nacheinander. Nach „Abbrechen“ in Raxoon kann die alte Frage in Bitwarden noch offen stehen: erst schließen, dann neu verbinden.
 
 5. **Bitwarden muss im Hintergrund laufen**, solange man sich verbindet: in den Bitwarden-Einstellungen Autostart einschalten und beim Schließen „in den Infobereich“ (Tray) minimieren statt beenden.
 
 Ist Bitwarden geschlossen oder gesperrt, zeigt Raxoon eine klare Meldung („Der SSH-Agent ist nicht erreichbar …“ bzw. „… hat keine Schlüssel freigegeben“) mit **Nochmal versuchen**. Nach dem Starten oder Entsperren genügt ein Klick darauf, Raxoon muss nicht neu gestartet werden. Das gilt für Terminal, Dateiübertragung und Sprung-Hosts; beim externen Terminal-Fenster prüft Raxoon vorher, ob der Agent erreichbar ist. Lehnt der Server den Schlüssel ab, kommt eine eigene Meldung: dann ist in Bitwarden vermutlich der falsche Schlüssel hinterlegt.
 
-Antwortet Bitwarden gar nicht (z. B. weil es gesperrt ist und auf das Entsperren wartet), zeigt Raxoon das beim Verbinden an und bricht nach 30 Sekunden mit einer Meldung ab. Für die Bestätigung in Bitwarden ist 60 Sekunden Zeit. Mit **Mit Passwort anmelden** geht es auch ohne Schlüssel weiter. Woran ein Aufbau hing, steht in `%APPDATA%\Raxoon\raxoon.log` (ohne Passwörter).
+Antwortet Bitwarden gar nicht (z. B. weil es gesperrt ist und auf das Entsperren wartet), zeigt Raxoon das beim Verbinden an und bricht nach 30 Sekunden mit einer Meldung ab. Für die Bestätigung in Bitwarden ist 60 Sekunden Zeit. Mit **Mit Passwort anmelden** geht es auch ohne Schlüssel weiter. Woran ein Aufbau hing, steht in `%APPDATA%\Raxoon\raxoon.log` (ohne Passwörter und Schlüssel), auch wann die Anfrage an Bitwarden ging und wann die Antwort kam.
 
 Prüfen in PowerShell: `ssh-add -L` listet die Schlüssel aus Bitwarden.
 

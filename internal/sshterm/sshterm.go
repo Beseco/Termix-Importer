@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -100,7 +99,8 @@ type Config struct {
 	Limits Limits                                         // longest waits, missing ones from DefaultLimits
 	OnStep func(s Step, addr string, limit time.Duration) // what the attempt is waiting for now (tab, log)
 
-	OnAgentSkipped func(error) // an agent that is not needed did not answer (log)
+	OnAgent        func(string) // what was sent to and came from the agent, never keys (log)
+	OnAgentSkipped func(error)  // an agent that is not needed did not answer (log)
 }
 
 // DefaultConfig uses the user's ~/.ssh and the Windows OpenSSH agent.
@@ -451,6 +451,9 @@ func handshake(cfg Config, g *guard, conn net.Conn, addr, user string, t Target,
 		if e := new(Error); errors.As(g.err(err), &e) { // time limit or cancelled
 			return nil, e
 		}
+		if t.NeedAgent && t.Password == "" && errors.Is(signErr, errAgentMissing) { // closed after it listed its keys
+			return nil, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+		}
 		if t.NeedAgent && t.Password == "" && signErr != nil {
 			return nil, &Error{Code: CodeAgentRejected, Message: "Der SSH-Agent hat die Verwendung des Schlüssels abgelehnt. Bitte die Rückfrage in Bitwarden bestätigen und nochmal versuchen."}
 		}
@@ -474,15 +477,6 @@ func handshake(cfg Config, g *guard, conn net.Conn, addr, user string, t Target,
 
 // ── Authentication ────────────────────────────────────────────────
 
-// openAgent connects to the SSH agent: the Windows pipe, or (for tests and
-// Unix) a socket path.
-func openAgent(pipe string) (io.ReadWriteCloser, error) {
-	if strings.HasPrefix(pipe, `\\`) {
-		return os.OpenFile(pipe, os.O_RDWR, 0)
-	}
-	return net.DialTimeout("unix", pipe, 3*time.Second)
-}
-
 // CheckAgent says why the SSH agent cannot be used: nil if it is reachable and
 // offers at least one key.
 func CheckAgent(cfg Config) *Error {
@@ -492,9 +486,9 @@ func CheckAgent(cfg Config) *Error {
 	g := newGuard(cfg)
 	defer g.stop()
 	g.enter(StepAgentList, "")
-	ss, closeAgent, err := agentSigners(cfg, g)
-	if closeAgent != nil {
-		defer closeAgent()
+	ss, link, err := agentSigners(cfg, g)
+	if link != nil {
+		defer link.Close()
 	}
 	return agentProblem(ss, err)
 }
@@ -516,31 +510,29 @@ func agentProblem(ss []ssh.Signer, err error) *Error {
 }
 
 // agentSigners asks the agent for its keys. A locked Bitwarden answers only
-// after it was unlocked and a read from the pipe cannot be interrupted, so the
-// call runs on its own and is left behind when the guard ends the attempt.
-func agentSigners(cfg Config, g *guard) ([]ssh.Signer, func(), error) {
-	type keys struct {
-		f  io.Closer
-		ss []ssh.Signer
-	}
-	// Close waits for a read still running on the pipe: never wait for it.
-	closer := func(k keys) { go k.f.Close() } //nolint:errcheck
-	k, err := await(g, func() (keys, error) {
-		f, err := openAgent(cfg.AgentPipe)
-		if err != nil {
-			return keys{}, errAgentMissing
+// after it was unlocked; when the guard ends the attempt before, the link is
+// closed. Otherwise the caller closes it when the login is over.
+func agentSigners(cfg Config, g *guard) ([]ssh.Signer, *agentLink, error) {
+	link := &agentLink{pipe: cfg.AgentPipe, note: func(s string) {
+		if cfg.OnAgent != nil {
+			cfg.OnAgent(s)
 		}
-		ss, err := agent.NewClient(f).Signers()
-		if err != nil {
-			f.Close()
-			return keys{}, err
+	}}
+	start := time.Now()
+	ss, err := await(g, func() ([]ssh.Signer, error) {
+		if err := link.open(); err != nil {
+			return nil, err
 		}
-		return keys{f, ss}, nil
-	}, closer)
+		return link.client().Signers()
+	}, nil)
+	took := time.Since(start).Round(time.Millisecond)
 	if err != nil {
+		link.note(fmt.Sprintf("Schlüsselliste nach %v nicht erhalten: %v", took, err))
+		go link.Close() //nolint:errcheck
 		return nil, nil, err
 	}
-	return k.ss, func() { closer(k) }, nil
+	link.note(fmt.Sprintf("Schlüsselliste nach %v erhalten (%d)", took, len(ss)))
+	return ss, link, nil
 }
 
 const (
@@ -552,16 +544,16 @@ const (
 // only tried in passing: these are looked up when the server still wants more, so
 // a locked Bitwarden cannot hold up a login that does not need it.
 func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([]ssh.AuthMethod, func(), *Error) {
-	var closeAgent func()
+	var link *agentLink
 	cleanup := func() {
-		if closeAgent != nil {
-			closeAgent()
+		if link != nil {
+			go link.Close() //nolint:errcheck // must never hold up the login
 		}
 	}
 	wrap := func(ss []ssh.Signer) (out []ssh.Signer) {
 		for _, s := range ss {
 			if as, ok := s.(ssh.AlgorithmSigner); ok {
-				s = agentSigner{as, g, addr, signErr}
+				s = agentSigner{as, g, link, addr, signErr}
 			}
 			out = append(out, s)
 		}
@@ -590,8 +582,8 @@ func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([
 			return nil, cleanup, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
 		}
 		g.enter(StepAgentList, addr)
-		ss, c, err := agentSigners(cfg, g)
-		closeAgent = c
+		ss, l, err := agentSigners(cfg, g)
+		link = l
 		if e := agentProblem(ss, err); e != nil {
 			return nil, cleanup, e
 		}
@@ -608,10 +600,10 @@ func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([
 			// A guard of its own: a silent agent is skipped, the attempt goes on.
 			sub := newGuard(Config{Limits: Limits{StepAgentList: optionalAgentWait}, Ctx: cfg.Ctx})
 			sub.enter(StepAgentList, addr)
-			as, c, err := agentSigners(cfg, sub)
+			as, l, err := agentSigners(cfg, sub)
 			sub.stop()
 			if err == nil {
-				closeAgent = c
+				link = l
 				ss = append(ss, wrap(as)...)
 			} else if cfg.OnAgentSkipped != nil && !errors.Is(err, errAgentMissing) {
 				cfg.OnAgentSkipped(err)
