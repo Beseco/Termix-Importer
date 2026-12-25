@@ -327,7 +327,10 @@ func latin1(s string) []byte {
 // Run passes everything from the server to out until the connection ends.
 // It returns nil when Close ended it.
 func (s *Session) Run(out func([]byte)) error {
-	out(s.hello)
+	// noVNC only looks at what follows the version when a new message arrives.
+	n := min(12, len(s.hello))
+	out(s.hello[:n])
+	out(s.hello[n:])
 	buf := make([]byte, 128<<10)
 	for {
 		n, err := s.conn.Read(buf)

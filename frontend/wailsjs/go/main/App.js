@@ -377,3 +377,15 @@ export function CentralRestore() {
 export function CentralAuditExport(query) {
   return window['go']['main']['App']['CentralAuditExport'](query);
 }
+
+export function VNCClose(arg1) {
+  return window['go']['main']['App']['VNCClose'](arg1);
+}
+
+export function VNCOpen(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['VNCOpen'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function VNCWrite(arg1, arg2) {
+  return window['go']['main']['App']['VNCWrite'](arg1, arg2);
+}

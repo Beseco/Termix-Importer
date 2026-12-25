@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {
     Button,
     Caption1,
+    Link,
     MessageBar,
     MessageBarActions,
     MessageBarBody,
@@ -12,6 +13,7 @@ import {
 import {ArrowDownload20Regular, Dismiss20Regular} from '@fluentui/react-icons'
 import {App, errMsg, EventsOn} from '../api'
 import {update} from '../../wailsjs/go/models'
+import {BrowserOpenURL} from '../../wailsjs/runtime/runtime'
 
 /** Download + restart with a progress bar. */
 export function useApplyUpdate() {
@@ -121,6 +123,10 @@ export function UpdateSettings() {
                     </Button>
                 )}
             </div>
+            <Caption1>
+                Die VNC-Anzeige nutzt noVNC (Mozilla Public License 2.0),{' '}
+                <Link inline onClick={() => BrowserOpenURL('https://github.com/novnc/noVNC/tree/v1.7.0')}>Quelltext und Lizenz</Link>.
+            </Caption1>
             {installError && <MessageBar intent="error"><MessageBarBody>{installError}</MessageBarBody></MessageBar>}
         </div>
     )

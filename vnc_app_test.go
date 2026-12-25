@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -14,8 +15,12 @@ import (
 	"time"
 
 	"termix-explorer/internal/applock"
+	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/logins"
+	"termix-explorer/internal/secrets"
+	"termix-explorer/internal/store"
 	"termix-explorer/internal/termix"
+	"termix-explorer/internal/termixmock"
 )
 
 // vncServer offers one login (1 none, 2 password: every answer except the
@@ -157,6 +162,56 @@ func TestVNCOpen(t *testing.T) {
 	}
 	if !strings.Contains(logged.String(), "VNC Host 76: verbunden") {
 		t.Fatal("Verbindung fehlt im Protokoll")
+	}
+}
+
+// With Termix the VNC password saved there is used, also for a real connection.
+func TestVNCFromTermix(t *testing.T) {
+	port, _, n := vncServer(t, 2, 0)
+	m := termixmock.New("tmx_test")
+	id := m.Add(map[string]any{"name": "Leitstand", "ip": "127.0.0.1", "port": port, "connectionType": "vnc", "vncPassword": "streng4"})
+	srv := httptest.NewServer(m)
+	defer srv.Close()
+	st := &store.Store{Dir: t.TempDir(), Secrets: secrets.NewMemory()}
+	if err := st.SaveSettings(store.Settings{TermixURL: srv.URL, APIKey: "tmx_test", HostSource: "termix"}); err != nil {
+		t.Fatal(err)
+	}
+	a := NewApp(st)
+	a.ctx = context.Background()
+	defer a.sess.closeAll()
+	if _, err := a.LoadHosts(); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := a.cached(id)
+	if pw, _ := a.vncPassword(h, "", false); pw != "streng4" {
+		t.Fatalf("Passwort aus Termix: %q", pw)
+	}
+	if r := a.VNCOpen("s", id, "", "", false, false); !r.OK || *n != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if k := a.SessionKind(id); k != "vnc" {
+		t.Fatal(k)
+	}
+}
+
+// With the Zentrale: its permission counts, and the password of the tier
+// account (a Windows account) never goes to a VNC server.
+func TestVNCWithCentral(t *testing.T) {
+	port, _, n := vncServer(t, 2, 0)
+	a := vncApp(t, &logins.Profile{Name: "T2-Muster", User: "T2-Muster", Method: logins.MethodPassword, AllowSave: true}, "", port)
+	if err := a.store.Secrets.Set(logins.SecretKey("T2-Muster"), "streng5"); err != nil {
+		t.Fatal(err)
+	}
+	a.access = map[int]hostsource.HostAccess{76: {Connect: true, Account: "T2-Muster"}}
+	if r := a.VNCOpen("s", 76, "", "", false, false); r.Code != "auth-required" || *n != 0 {
+		t.Fatalf("Passwort des Tier-Kontos verwendet: %+v", r)
+	}
+	if r := a.VNCOpen("s", 76, "eigenes", "", true, false); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	a.access[76] = hostsource.HostAccess{Reason: "nicht erlaubt"}
+	if r := a.VNCOpen("t", 76, "eigenes", "", true, false); r.OK || r.Message != "nicht erlaubt" {
+		t.Fatalf("%+v", r)
 	}
 }
 

@@ -71,6 +71,8 @@ export default function HostEditor(p: {
     host: Host | null
     folders: string[]
     onClose: () => void
+    /** Opens a VNC server, which only exists as a tab. */
+    onConnect: (h: Host) => void
     /** created: the new host when one was added ("Neuer Host"). */
     onSaved: (created?: Host) => void
     /** With the Zentrale: no passwords or Termix credentials are stored, only login profiles. */
@@ -172,7 +174,7 @@ export default function HostEditor(p: {
                     <Badge appearance="tint">ID {h.id}</Badge>
                     <Badge appearance="tint" color="informative">Anmeldung: {authLabel}</Badge>
                     <Button size="small" appearance="transparent" icon={<PlugConnected20Regular/>}
-                            onClick={() => App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
+                            onClick={() => h.connectionType === 'vnc' && p.host ? p.onConnect(p.host) : App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
                         Verbinden
                     </Button>
                     {!p.central && <Button size="small" appearance="transparent" icon={<Open20Regular/>}

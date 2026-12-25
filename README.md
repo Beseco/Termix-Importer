@@ -78,7 +78,10 @@ Alle Details stehen unten unter „Funktionen im Detail“ und im
     funktioniert auch mit **Credential Guard**, unter dem Windows gespeicherte Anmeldedaten für RDP ablehnt, und
     ohne .rdp-Datei (keine Warnung „Unbekannte Remoteverbindung“). Die Sitzung passt sich der Tab-Größe an;
     Hosts per IP werden über ihren DNS-Namen verbunden, wenn Reverse- und Forward-Lookup übereinstimmen.
-  - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; VNC/Telnet öffnen das Termix-Webterminal.
+  - **VNC** als eigener Tab (noVNC), auch ohne Termix und über Sprunghosts, mit Maus, Tastatur und Zwischenablage. Die Anmeldung
+    macht Raxoon selbst: ohne Passwort oder mit VNC-Passwort. VNC ist nicht verschlüsselt, der Tab weist darauf hin
+    (siehe `docs/wiki/VNC.md`).
+  - Sitzungen bleiben beim Wechsel zu Sync/Einstellungen offen; Telnet öffnet das Termix-Webterminal.
 - Alternativ (Einstellung): Sitzungen in eigenen Fenstern — Windows Terminal/PowerShell/cmd bzw. Remote Desktop
 - **Web-Oberflächen** aus dem Termix-Plugin „Web Endpoint“ (z. B. Switch-, iLO-, Firewall-GUI): im Baum unter dem
   Host, im Kontextmenü und im Host-Editor pflegbar (gespeichert in Termix, für alle Admins sichtbar). Seiten, die

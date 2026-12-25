@@ -192,3 +192,9 @@ export function CentralBackup():Promise<boolean>;
 
 export function CentralRestore():Promise<boolean>;
 export function CentralAuditExport(query:string):Promise<boolean>;
+
+export function VNCClose(arg1:string):Promise<void>;
+
+export function VNCOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:boolean,arg6:boolean):Promise<main.SSHResult>;
+
+export function VNCWrite(arg1:string,arg2:string):Promise<void>;

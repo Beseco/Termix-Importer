@@ -90,6 +90,7 @@ const SshTerminal = lazy(views.terminal)
 const FileBrowser = lazy(views.files)
 const WebView = lazy(views.web)
 const RdpView = lazy(views.rdp)
+const VncView = lazy(views.vnc)
 const HostEditor = lazy(() => import('../components/HostEditor'))
 const QuickOpen = lazy(() => import('../components/QuickOpen'))
 const OldFoldersDialog = lazy(() => import('../components/OldFoldersDialog'))
@@ -154,7 +155,7 @@ const useStyles = makeStyles({
 })
 
 const typeIcon = (t: string) =>
-    t === 'rdp' ? <Desktop20Regular/> : t === 'vnc' ? <Globe20Regular/> : <WindowConsole20Regular/>
+    t === 'rdp' || t === 'vnc' ? <Desktop20Regular/> : <WindowConsole20Regular/>
 
 const STATE_COLOR: Record<string, string> = {
     connecting: tokens.colorPaletteYellowForeground2,
@@ -167,7 +168,7 @@ const STATE_COLOR: Record<string, string> = {
 interface Session {
     sid: string
     host: Host
-    kind: 'ssh' | 'rdp' | 'web' | 'files' | 'local'
+    kind: 'ssh' | 'rdp' | 'vnc' | 'web' | 'files' | 'local'
     shellId?: string
     state: string
     selfTest?: boolean
@@ -232,7 +233,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         if (!p.active) return
         const onKey = (e: KeyboardEvent) => {
             if (!e.ctrlKey || (e.key !== 'k' && e.key !== 'K')) return
-            const inTerminal = (document.activeElement as HTMLElement | null)?.closest?.('.xterm')
+            const inTerminal = (document.activeElement as HTMLElement | null)?.closest?.('.xterm, [data-vnc]')
             if (inTerminal && !e.shiftKey) return
             e.preventDefault()
             e.stopPropagation() // the terminal must not see it (Ctrl+K = kill line)
@@ -464,8 +465,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             return
         }
         addRecent(h.id)
-        const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : 'web'
-        if (kind === 'web' || external || forceExternal) {
+        const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : h.connectionType === 'vnc' ? 'vnc' : 'web'
+        if (kind !== 'vnc' && (kind === 'web' || external || forceExternal)) { // VNC only exists as a tab
             try {
                 const how = await App.ConnectHost(h.id)
                 notify('info', `Verbinde mit ${h.name}`, how === 'web' ? 'Termix-Webterminal' : 'in eigenem Fenster')
@@ -816,7 +817,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                            {x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' || x.kind === 'vnc' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
                                 : <WindowConsole20Regular style={{fontSize: 16}}/>}
                             <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
@@ -1075,6 +1076,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                     ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid} panelOpen={!!editing}
                                                    onClose={() => closeSession(x.sid)}
                                                    onState={st => setSessionState(x.sid, st)}/>
+                                    : x.kind === 'vnc'
+                                    ? <VncView sid={x.sid} host={x.host} active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                               onState={st => setSessionState(x.sid, st)}/>
                                     : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
                                                visible={p.active && activeTab === x.sid && !overlayOpen}
                                                active={p.active && activeTab === x.sid} panelOpen={!!editing}
@@ -1158,7 +1162,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
 
             {editing && (
                 <Suspense fallback={<Spinner label="Lädt …"/>}>
-                    <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
+                    <HostEditor host={editing} onConnect={openSession} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
                                 managedFolders={source.mode === 'central' && !centralAdmin ? managedFolders : undefined} onClose={() => setEditing(null)} onSaved={hostSaved}/>
                 </Suspense>
             )}

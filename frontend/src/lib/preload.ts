@@ -3,6 +3,7 @@ export const views = {
     terminal: () => import('../components/SshTerminal'),
     files: () => import('../components/FileBrowser'),
     rdp: () => import('../components/RdpView'),
+    vnc: () => import('../components/VncView'),
     web: () => import('../components/WebView'),
     settings: () => import('../pages/SettingsPage'),
     account: () => import('../pages/AccountPage'),

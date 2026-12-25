@@ -37,6 +37,12 @@
 - `runtime.MessageDialog` mit `QuestionDialog` liefert unter Windows immer „Yes“/„No“, eigene Knopftexte werden ignoriert.
 - Oberflächentests: `frontend/tests/*.cjs` nach `npm run build` mit dem Playwright-Image (`mcr.microsoft.com/playwright`), Verbinden: `verbinden.cjs`.
 
+### VNC
+- `internal/vnc` meldet sich selbst am Server an (ohne Passwort oder VNC-Passwort) und reicht noVNC im Tab eine Verbindung ohne Anmeldung weiter: Das Passwort gelangt nie in die Oberfläche. Kein lokaler Port, alles über Wails-Events (`vnc:data`, `vnc:closed`) und `VNCWrite`.
+- Alles von noVNC wird Nachricht für Nachricht gelesen (`messageLen`), damit die App-Sperre nur Eingaben verwirft. Bringt ein noVNC-Update neue Nachrichtentypen, dort ergänzen, sonst endet die Sitzung mit „Unerwartete Daten der Anzeige“.
+- noVNC wertet die Versionszeile nur aus, wenn sie als eigene Nachricht kommt (`Session.Run`).
+- Prüfen: `frontend/tests/vnc.cjs` (nachgebauter Server), `tools/test-vnc.sh` (TigerVNC, x11vnc und Sprung-Host im Container). Lizenzhinweis: `DRITTANBIETER.md`.
+
 ### Windows-Bau vorab prüfen
 Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo übersetzen (Wails nutzt WebView2). Vor jeder Veröffentlichung wiederholen; zuerst Frontend bauen (`cd frontend && npm ci --include=dev && npm run build`), damit `frontend/dist` echt eingebettet wird:
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`

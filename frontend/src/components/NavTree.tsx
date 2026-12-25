@@ -365,7 +365,7 @@ export default function NavTree(p: NavTreeProps) {
                 const h = r.host
                 const sel = !selWeb && p.selectedHost === h.id
                 const st = p.status.get(h.id)
-                const icon = h.connectionType === 'rdp' ? <span className={s.rdpIcon}><Desktop16Regular/></span>
+                const icon = h.connectionType === 'rdp' || h.connectionType === 'vnc' ? <span className={s.rdpIcon}><Desktop16Regular/></span>
                     : h.connectionType === 'ssh' ? <span className={s.sshIcon}><WindowConsole20Regular style={{fontSize: 16}}/></span>
                         : <span className={s.sshIcon}><Globe16Regular/></span>
                 return (

@@ -150,7 +150,7 @@ export default function QuickOpen(p: {
                         const header = e.group !== lastGroup && e.group !== 'hit' && !(e.group === 'local' && q)
                         lastGroup = e.group
                         const st = e.shell ? 'online' : p.status.get(e.host.id)?.state ?? 'unknown'
-                        const icon = e.shell ? <Laptop20Regular/> : e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' ? <Desktop20Regular/> : <WindowConsole20Regular/>
+                        const icon = e.shell ? <Laptop20Regular/> : e.ep ? <Globe20Regular/> : e.host.connectionType === 'rdp' || e.host.connectionType === 'vnc' ? <Desktop20Regular/> : <WindowConsole20Regular/>
                         const fav = favs.has(e.host.id)
                         return (
                             <div key={e.key}>

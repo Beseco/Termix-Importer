@@ -123,7 +123,13 @@ func TestLogin(t *testing.T) {
 				t.Fatalf("%q %v: %v", v, types, err)
 			}
 			var got bytes.Buffer
-			if err := s.Run(func(b []byte) { got.Write(b) }); err != errLost {
+			parts := 0
+			if err := s.Run(func(b []byte) {
+				if got.Write(b); parts == 0 && len(b) != 12 {
+					t.Error("Die Version muss allein ankommen, sonst bleibt noVNC stehen")
+				}
+				parts++
+			}); err != errLost {
 				t.Fatalf("Ende durch den Server: %v", err)
 			}
 			if !bytes.Equal(got.Bytes(), want) {
