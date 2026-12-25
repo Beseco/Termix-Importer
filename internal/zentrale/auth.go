@@ -273,22 +273,23 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 		return nil, errors.New("Sitzung ungültig") // Konto wurde gelöscht und unter gleichem Namen neu angelegt
 	}
 	p.rule, p.base, p.hasTier = s.cfg.matchAccount(sess.account)
-	// Gruppen: eingetragene Mitgliedschaft oder (nur bei AD-Anmeldung) verknüpfte AD-Gruppe.
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.admin, g.ad_group, EXISTS(SELECT 1 FROM members m WHERE m.group_id=g.id AND m.user_id=?) FROM groups g ORDER BY g.name`, p.userID)
+	// Gruppen: eingetragene Mitgliedschaft, (nur bei AD-Anmeldung) verknüpfte AD-Gruppe oder die
+	// eingebaute Gruppe aller Benutzer.
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.admin, g.ad_group, g.all_users, EXISTS(SELECT 1 FROM members m WHERE m.group_id=g.id AND m.user_id=?) FROM groups g ORDER BY g.name`, p.userID)
 	if err != nil {
 		return nil, err
 	}
 	in := map[int]bool{}
 	for rows.Next() {
-		var id, admin, member int
+		var id, admin, everyone, member int
 		var name, link string
-		if rows.Scan(&id, &name, &admin, &link, &member) != nil {
+		if rows.Scan(&id, &name, &admin, &link, &everyone, &member) != nil {
 			continue
 		}
-		if member == 1 || (sess.method == AuthLDAP && adMatch(link, sess.adGroups)) {
+		if everyone == 1 || member == 1 || (sess.method == AuthLDAP && adMatch(link, sess.adGroups)) {
 			in[id] = true
 			p.groups = append(p.groups, name)
-			p.admin = p.admin || admin == 1
+			p.admin = p.admin || (admin == 1 && everyone == 0) // nie über die Gruppe aller
 		}
 	}
 	rows.Close()

@@ -205,8 +205,8 @@ function GroupChecks(p: { groups: CGroup[]; value: Set<number>; onChange: (v: Se
     return (
         <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
             {p.groups.map(g => (
-                <Checkbox key={g.id} checked={p.value.has(g.id)}
-                          label={<>{g.name}{g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Admin der Zentrale</Badge>}</>}
+                <Checkbox key={g.id} checked={g.builtin || p.value.has(g.id)} disabled={g.builtin}
+                          label={<>{g.name}{g.builtin && ' (automatisch – alle Benutzer)'}{g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Admin der Zentrale</Badge>}</>}
                           onChange={(_, x) => {
                               const n = new Set(p.value)
                               if (x.checked) n.add(g.id)
@@ -221,6 +221,7 @@ function GroupChecks(p: { groups: CGroup[]; value: Set<number>; onChange: (v: Se
 /** Adds and removes memberships so that user uid is in exactly the groups `want`. */
 async function syncMemberships(groups: CGroup[], uid: number, want: Set<number>) {
     for (const g of groups) {
+        if (g.builtin) continue
         const has = g.members.includes(uid)
         if (want.has(g.id) && !has) await call('POST', `groups/${g.id}/members`, {userId: uid})
         if (!want.has(g.id) && has) await call('DELETE', `groups/${g.id}/members/${uid}`)
@@ -357,7 +358,7 @@ function GroupsTab(p: { d: Data; run: Run }) {
     const name = (id: number) => users.find(u => u.id === id)?.account ?? `#${id}`
     return (
         <Section title="Gruppen"
-                 description="Gruppen bekommen Freigaben an Ordnern und Servern. Mitglieder trägst du hier ein oder verknüpfst eine AD-Gruppe – dann zählen alle ihre Mitglieder automatisch dazu.">
+                 description="Gruppen bekommen Freigaben an Ordnern und Servern. Mitglieder trägst du hier ein oder verknüpfst eine AD-Gruppe – dann zählen alle ihre Mitglieder automatisch dazu. „Alle Kollegen“ ist eingebaut und enthält jeden Benutzer; welche Server ein Konto davon sieht, richtet sich weiter nach seinem Tier.">
             <div><Button appearance="primary" icon={<Add20Regular/>} onClick={() => setEdit('new')}>Gruppe anlegen</Button></div>
             <Table size="small">
                 <TableHeader><TableRow>
@@ -374,13 +375,13 @@ function GroupsTab(p: { d: Data; run: Run }) {
                                 <b>{g.name}</b>
                                 {g.admin && <Badge size="small" appearance="tint" color="important" style={{marginLeft: 6}}>Admin der Zentrale</Badge>}
                             </TableCell>
-                            <TableCell>{g.members.length ? g.members.map(name).join(', ') : <Caption1>keine eingetragen</Caption1>}</TableCell>
+                            <TableCell>{g.builtin ? <Caption1>automatisch – alle Benutzer</Caption1> : g.members.length ? g.members.map(name).join(', ') : <Caption1>keine eingetragen</Caption1>}</TableCell>
                             <TableCell style={{wordBreak: 'break-all'}}>{g.adGroup || <Caption1>–</Caption1>}</TableCell>
                             <TableCell>{grants.filter(x => x.groupId === g.id).length}</TableCell>
                             <TableCell>
                                 <Actions>
-                                    <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title="Bearbeiten" onClick={() => setEdit(g)}/>
-                                    <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title="Löschen" onClick={() => setDel(g)}/>
+                                    <Button size="small" appearance="subtle" icon={<Edit20Regular/>} title={g.builtin ? 'Eingebaute Gruppe – nicht änderbar' : 'Bearbeiten'} disabled={g.builtin} onClick={() => setEdit(g)}/>
+                                    <Button size="small" appearance="subtle" icon={<Delete20Regular/>} title={g.builtin ? 'Eingebaute Gruppe – nicht löschbar' : 'Löschen'} disabled={g.builtin} onClick={() => setDel(g)}/>
                                 </Actions>
                             </TableCell>
                         </TableRow>
@@ -427,7 +428,7 @@ function GroupDialog(p: { group: CGroup | 'new' | null; users: CUser[]; ldap: bo
     return (
         <FormDialog open={!!p.group} title={isNew ? 'Gruppe anlegen' : 'Gruppe bearbeiten'} confirm={isNew ? 'Anlegen' : 'Speichern'}
                     disabled={!name.trim() || adBad} onConfirm={save} onClose={p.onClose}>
-            <Field label="Name" required><Input value={name} onChange={(_, x) => setName(x.value)} autoFocus placeholder="z. B. Alle Kollegen"/></Field>
+            <Field label="Name" required><Input value={name} onChange={(_, x) => setName(x.value)} autoFocus placeholder="z. B. Server-Team"/></Field>
             <Switch checked={admin} onChange={(_, x) => setAdmin(x.checked)}
                     label="Admin-Gruppe: Mitglieder verwalten die Zentrale (Benutzer, Gruppen, Freigaben) und pflegen alle Server. Verbinden braucht eine Freigabe."/>
             <Field label="Verknüpfte AD-Gruppe (vollständiger DN)"

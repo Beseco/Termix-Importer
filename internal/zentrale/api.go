@@ -107,6 +107,7 @@ func migrate(db *sql.DB) error {
 		{"users", "pwhash", "TEXT"},                            // argon2id, nur Passwortmodus
 		{"users", "must_change", "INTEGER NOT NULL DEFAULT 0"}, // 1: Startpasswort, zuerst ein eigenes setzen
 		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},     // verknüpfte AD-Gruppe (vollständiger DN)
+		{"groups", "all_users", "INTEGER NOT NULL DEFAULT 0"},  // 1: eingebaute Gruppe aller Benutzer (allusers.go)
 	}
 	for _, a := range add {
 		var n int
@@ -119,7 +120,7 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	return nil
+	return ensureAllUsersGroup(db)
 }
 
 // New liefert die komplette API. Ohne gültiges Token (Anmeldung oder Betreiber-Token) gibt es nichts.

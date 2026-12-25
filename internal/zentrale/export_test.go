@@ -2,6 +2,8 @@ package zentrale
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -61,8 +63,13 @@ func TestExportEndpoint(t *testing.T) {
 		t.Error("foreign key must refuse the export")
 	}
 	// group export
-	must(do("POST", "groups", `{"name":"Admins"}`, tok), 201)
-	must(do("POST", "grants", `{"groupId":1,"hostId":2,"perm":"connect"}`, tok), 201)
+	ng := do("POST", "groups", `{"name":"Admins"}`, tok)
+	must(ng, 201)
+	var group struct{ ID int }
+	if err := json.Unmarshal(ng.Body.Bytes(), &group); err != nil {
+		t.Fatal(err)
+	}
+	must(do("POST", "grants", fmt.Sprintf(`{"groupId":%d,"hostId":2,"perm":"connect"}`, group.ID), tok), 201)
 	g := do("GET", "export?group=Admins", "", tok)
 	must(g, 200)
 	snap, _, _ = hostsource.OpenExport(g.Body.Bytes(), []ed25519.PublicKey{pub})

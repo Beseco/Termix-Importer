@@ -4,7 +4,7 @@ import {App} from '../api'
 /** Administration of the Zentrale. The Zentrale checks the rights on every call. */
 
 export interface CUser { id: number; account: string; display: string; source: string; hasPassword: boolean }
-export interface CGroup { id: number; name: string; admin: boolean; adGroup: string; members: number[] }
+export interface CGroup { id: number; name: string; admin: boolean; adGroup: string; members: number[]; builtin?: boolean }
 export interface CGrant { id: number; groupId: number; hostId?: number; folder?: string; perm: 'connect' | 'manage' }
 export interface CDevice { id: number; account: string; computer: string; approved: boolean; fingerprint: string; created: string; lastSeen: string }
 export interface CAudit { id: number; ts: string; actor: string; action: string; detail: string }

@@ -92,6 +92,7 @@ Ein **Admin der Zentrale** (Gruppe mit dem Merkmal „Admin-Gruppe“, z. B. „
 3. Im Passwortmodus fordert Raxoon direkt zum Wechsel auf. Ein eigenes Passwort mit mindestens 10 Zeichen zweimal eingeben und **„Passwort speichern“** wählen. Danach erscheint die Serverliste.
 4. Unter **„Zentrale verwalten“** einrichten:
    - **Gruppen**, z. B. „Admins“, „Server-Team“, „Tier-0-Verwaltung“.
+   - Die Gruppe **„Alle Kollegen“** ist schon da. Sie enthält automatisch jeden Benutzer (auch neue) und lässt sich nicht ändern oder löschen. Eine Freigabe an sie gilt also für alle; die Tier-Regel bleibt: Ein Konto wie `T0-Nachname` sieht über „Verbinden“ weiterhin nur Tier 0. Vorsicht mit „Verwalten“ an „Alle Kollegen“: Dann darf jeder die Server ändern und löschen.
    - **Benutzer** und ihre Gruppen. Im AD-Modus Gruppen mit einer AD-Gruppe über den vollständigen Namen (DN) verknüpfen, z. B. `CN=Raxoon-Admins,OU=Gruppen,DC=firma,DC=local`.
    - **Freigaben** an Ordnern oder einzelnen Servern: Gruppe mit „Verbinden“ oder „Verwalten“. Auch per Rechtsklick auf Ordner oder Server → „Freigaben…“.
 5. Optional: **„Aus Termix übernehmen“** holt vorhandene Server aus Termix (siehe Seite „Termix übernehmen“).
