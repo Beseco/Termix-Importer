@@ -20,7 +20,7 @@ import {
 } from '@fluentui/react-components'
 import {useTabsterAttributes} from '@fluentui/react-tabster'
 import {ArrowSync20Regular, LockClosed20Regular, ShieldKeyhole20Regular} from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host, main} from '../api'
+import {App, errMsg, EventsOn, Host, isKeyProblem, keyProblemTitle, main} from '../api'
 import {useAttempt} from '../lib/attempt'
 import {BrowserOpenURL, ClipboardGetText, ClipboardSetText} from '../../wailsjs/runtime/runtime'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
@@ -55,11 +55,6 @@ type Phase =
     | { k: 'error'; message: string; agent?: string }
     | { k: 'connected' }
     | { k: 'closed'; message: string }
-
-function agentTitle(code?: string) {
-    if (code === 'agent-rejected') return 'SSH-Schlüssel abgelehnt'
-    return code ? 'SSH-Schlüssel nicht verfügbar' : undefined
-}
 
 function decode(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -129,14 +124,8 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
             case 'hostkey-unknown':
                 setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
                 break
-            case 'agent-missing':
-            case 'agent-locked':
-            case 'agent-rejected':
-                setPhase({k: 'error', message: r.message, agent: r.code})
-                p.onState('error')
-                break
             default:
-                setPhase({k: 'error', message: r.message})
+                setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined})
                 p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -299,7 +288,7 @@ export default function SshTerminal(p: { sid: string; host: Host; local?: { shel
                 <SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.overlay}>
                     <div className={s.card}>
                         <MessageBar intent="error" layout="multiline">
-                            <MessageBarBody><MessageBarTitle>{agentTitle(phase.agent) ?? (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
+                            <MessageBarBody><MessageBarTitle>{phase.agent ? keyProblemTitle(phase.agent) : (p.local ? 'Konsole nicht gestartet' : 'Keine Verbindung')}</MessageBarTitle>{phase.message}</MessageBarBody>
                         </MessageBar>
                         <div className={s.actions}>
                             <Button appearance="primary" icon={<ArrowSync20Regular/>}

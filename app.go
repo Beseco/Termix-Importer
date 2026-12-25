@@ -657,7 +657,12 @@ func (a *App) ConnectHost(id int) (string, error) {
 			}
 		}
 	}
-	err = connect.Session(h, a.login(h), opt)
+	lg := a.login(h)
+	if lg.KeyOnly {
+		// ssh.exe reads a key only from a plain file or the agent: neither is wanted.
+		return "", errors.New("Diese Anmeldung nutzt den in Raxoon gespeicherten SSH-Schlüssel. Er bleibt verschlüsselt und kann nicht an ein eigenes Terminal-Fenster übergeben werden. Bitte die Sitzung als Tab öffnen (Einstellungen: „Sitzungen in eigenen Fenstern öffnen“ ausschalten) oder im Anmeldeprofil den SSH-Agenten wählen.")
+	}
+	err = connect.Session(h, lg, opt)
 	if errors.Is(err, connect.ErrUnsupported) {
 		return "web", a.OpenInTermix(id)
 	}

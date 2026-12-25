@@ -16,6 +16,7 @@ import {
 } from '@fluentui/react-components'
 import {Add20Regular, Delete20Regular, Key20Regular, Save20Regular} from '@fluentui/react-icons'
 import {App, errMsg, LOGIN_METHOD_LABEL, logins, profileCanSave, sameProfileName} from '../api'
+import LoginKey from './LoginKey'
 import {useNotify} from './notify'
 
 const useStyles = makeStyles({
@@ -89,11 +90,19 @@ export default function LoginProfiles() {
         }
     }
 
+    // Only profile name changed on the PC: unsaved changes to the others stay.
+    const refresh = async (name: string) => {
+        const fresh = await App.GetLoginProfiles() ?? []
+        const one = fresh.find(x => sameProfileName(x.name, name))
+        setSaved(JSON.stringify(fresh))
+        if (one) setList(l => (l ?? []).map(x => sameProfileName(x.name, name) ? one : x))
+    }
+
     const setPassword = async (name: string, value: string) => {
         try {
             await App.SetLoginPassword(name, value)
             setPw(m => ({...m, [name]: ''}))
-            apply(await App.GetLoginProfiles() ?? [])
+            await refresh(name)
             notify('success', value ? 'Passwort im Windows-Speicher abgelegt' : 'Gespeichertes Passwort entfernt', name)
         } catch (e) {
             notify('error', 'Passwort nicht gespeichert', errMsg(e))
@@ -132,7 +141,7 @@ export default function LoginProfiles() {
                 } else {
                     apply(await App.ImportLoginProfiles(selected, replace))
                     setPw({})
-                    notify('success', 'Profile ohne Passwörter übernommen')
+                    notify('success', 'Profile übernommen, ohne Passwörter und Schlüssel')
                 }
                 setTransfer(null)
             } catch (e) {
@@ -143,16 +152,16 @@ export default function LoginProfiles() {
         }
         return <div className={s.list}>
             <strong>{exporting ? 'Profile zur Weitergabe auswählen' : 'Vorschau der Anmeldeprofile'}</strong>
-            <Caption1>Die Datei enthält Benutzernamen und Domänen. Passwörter werden nie übertragen.</Caption1>
+            <Caption1>Die Datei enthält Benutzernamen und Domänen. Passwörter und SSH-Schlüssel werden nie übertragen.</Caption1>
             {rows.map(({profile: p, conflict, action, name}, i) => <div key={i} className={s.card}>
                 <label>{!conflict && <input type="checkbox" checked={action === 'include'} disabled={busy}
                     onChange={e => update(i, {action: e.target.checked ? 'include' : 'skip'})}/>} <strong>{p.name}</strong></label>
                 <Caption1>Benutzer: {p.user || '–'} · Domäne: {p.domain || '–'} · {LOGIN_METHOD_LABEL[p.method]} ·
-                    {profileCanSave(p) ? ' Speichern erlaubt' : ' Speichern verboten'}</Caption1>
+                    {profileCanSave(p) || (p.method === 'key' && p.allowSave) ? ' Speichern erlaubt' : ' Speichern verboten'}</Caption1>
                 {conflict && <Field label="Name bereits vorhanden">
                     <select disabled={busy} value={action} onChange={e => update(i, {action: e.target.value})}>
                         <option value="skip">Überspringen</option>
-                        <option value="replace">Ersetzen und lokales Passwort entfernen</option>
+                        <option value="replace">Ersetzen, lokales Passwort und lokalen Schlüssel entfernen</option>
                         <option value="rename">Umbenennen</option>
                     </select>
                 </Field>}
@@ -189,6 +198,8 @@ export default function LoginProfiles() {
                             {profileCanSave(p)
                                 ? (p.hasSecret ? <Badge color="success" appearance="tint">Passwort gespeichert</Badge>
                                     : <Badge appearance="tint">Kein Passwort gespeichert</Badge>)
+                                : p.method === 'key' ? <Badge appearance="tint" color={!p.hasSecret ? undefined : p.keyType ? 'success' : 'danger'}>
+                                    {!p.hasSecret ? 'Kein Schlüssel gespeichert' : p.keyType ? 'Schlüssel gespeichert' : 'Schlüssel nicht lesbar'}</Badge>
                                 : p.method === 'password' && <Badge color="warning" appearance="tint">Passwort wird nie gespeichert</Badge>}
                             <Button size="small" appearance="subtle" icon={<Delete20Regular/>} aria-label="Profil löschen"
                                     onClick={() => setList(l => (l ?? []).filter((_, j) => j !== i))}/>
@@ -206,7 +217,11 @@ export default function LoginProfiles() {
                             <Field label="Anmeldeart" className={s.field}>
                                 <Dropdown style={{minWidth: 0}} value={LOGIN_METHOD_LABEL[p.method] ?? p.method}
                                           selectedOptions={[p.method]}
-                                          onOptionSelect={(_, d) => upd(i, {method: d.optionValue ?? 'password'})}>
+                                          onOptionSelect={(_, d) => upd(i, {
+                                              method: d.optionValue ?? 'password',
+                                              // Diese Arten kennen kein „Speichern verboten“, die Angabe sagt dort nichts.
+                                              ...(d.optionValue === 'key' && (p.method === 'agent' || p.method === 'ask') ? {allowSave: true} : {}),
+                                          })}>
                                     {Object.entries(LOGIN_METHOD_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
                                 </Dropdown>
                             </Field>
@@ -223,6 +238,19 @@ export default function LoginProfiles() {
                             <Caption1 className={s.dim}>
                                 Für SSH. Bei Remote Desktop wird das Passwort abgefragt (Schlüssel gehen dort nicht).
                             </Caption1>}
+                        {p.method === 'key' && <>
+                            <Caption1 className={s.dim}>
+                                Für SSH. Bitwarden wird dabei nicht gefragt. Bei Remote Desktop und VNC wird das Passwort abgefragt (Schlüssel gehen dort nicht).
+                            </Caption1>
+                            <Switch label="SSH-Schlüssel darf auf diesem PC gespeichert werden (verschlüsselt)"
+                                    checked={p.allowSave} onChange={(_, d) => upd(i, {allowSave: d.checked})}/>
+                            {!p.allowSave
+                                ? <Caption1 className={s.dim}>Ohne diese Erlaubnis kann Raxoon keinen Schlüssel hinterlegen. Für Schlüssel aus Bitwarden die Anmeldeart „über den SSH-Agenten“ wählen.</Caption1>
+                                : storedSame ? <LoginKey profile={p} onChanged={() => refresh(p.name)}/>
+                                : <Caption1 className={s.dim}>Profil erst speichern, dann kann der Schlüssel hinterlegt werden.</Caption1>}
+                        </>}
+                        {stored?.method === 'key' && stored.hasSecret && !(p.method === 'key' && p.allowSave) &&
+                            <MessageBar intent="warning" layout="multiline"><MessageBarBody>Beim Speichern der Profile wird der hinterlegte SSH-Schlüssel gelöscht.</MessageBarBody></MessageBar>}
                         {profileCanSave(p) && (storedSame ? (
                             <div className={s.pw}>
                                 <Field label="Passwort im Windows-Speicher ablegen" className={s.field}>

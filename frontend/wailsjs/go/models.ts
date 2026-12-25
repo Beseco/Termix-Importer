@@ -399,6 +399,9 @@ export namespace logins {
 	    method: string;
 	    allowSave: boolean;
 	    hasSecret: boolean;
+	    keyId?: string;
+	    keyType?: string;
+	    keyFingerprint?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -412,6 +415,9 @@ export namespace logins {
 	        this.method = source["method"];
 	        this.allowSave = source["allowSave"];
 	        this.hasSecret = source["hasSecret"];
+	        this.keyId = source["keyId"];
+	        this.keyType = source["keyType"];
+	        this.keyFingerprint = source["keyFingerprint"];
 	    }
 	}
 

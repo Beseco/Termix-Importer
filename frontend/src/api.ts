@@ -96,8 +96,14 @@ export const sameProfileName = (a: string, b: string) =>
 export const LOGIN_METHOD_LABEL: Record<string, string> = {
     password: 'Passwort',
     agent: 'SSH-Schlüssel über den SSH-Agenten (auch Bitwarden)',
+    key: 'SSH-Schlüssel (in Raxoon gespeichert)',
     ask: 'Jedes Mal fragen',
 }
 
 /** A profile may keep a password in the Windows Credential Manager. */
 export const profileCanSave = (p: logins.Profile) => p.allowSave && p.method === 'password'
+
+/** Problems with an SSH key (agent or stored in Raxoon): try again or use a password. */
+export const isKeyProblem = (code: string) => code.startsWith('agent-') || code.startsWith('key-')
+export const keyProblemTitle = (code: string) =>
+    code.endsWith('-rejected') ? 'SSH-Schlüssel abgelehnt' : 'SSH-Schlüssel nicht verfügbar'

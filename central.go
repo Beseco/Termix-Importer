@@ -298,6 +298,7 @@ func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 	if lg.Source != "profile" { // no profile at the host: a profile named like the account may bring the password
 		if r := a.resolveProfile(acc.Account, true); r.Found {
 			lg.Password, lg.Key, lg.KeyPassword, lg.Source = "", "", "", "profile"
+			a.useStoredKey(h, r, &lg)
 			if r.Password != "" && a.profileTrusted(h, r.Profile) {
 				lg.Password = r.Password
 			}

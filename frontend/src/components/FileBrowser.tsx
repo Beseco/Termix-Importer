@@ -51,7 +51,7 @@ import {
     LockClosed20Regular,
     ShieldKeyhole20Regular,
 } from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host, main} from '../api'
+import {App, errMsg, EventsOn, Host, isKeyProblem, keyProblemTitle, main} from '../api'
 import {filexfer} from '../../wailsjs/go/models'
 import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
 import {ConfirmDialog, PromptDialog} from './dialogs'
@@ -170,7 +170,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
         else if (r.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
         else {
-            setPhase({k: 'error', message: r.message, agent: r.code.startsWith('agent-') ? r.code : undefined})
+            setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined})
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -295,7 +295,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                     {phase.k === 'error' && (<SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.plain}>
                         <div className={s.card}>
                             <MessageBar intent="error" layout="multiline">
-                                <MessageBarBody><MessageBarTitle>{phase.agent === 'agent-rejected' ? 'SSH-Schlüssel abgelehnt' : phase.agent ? 'SSH-Schlüssel nicht verfügbar' : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
+                                <MessageBarBody><MessageBarTitle>{phase.agent ? keyProblemTitle(phase.agent) : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                             </MessageBar>
                             <div className={s.actions}>
                                 <Button appearance="primary" icon={<ArrowSync20Regular/>}

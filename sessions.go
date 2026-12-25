@@ -169,7 +169,7 @@ func (a *App) jumpChain(h termix.Host, typed string) ([]sshterm.Hop, error) {
 			port = j.SSHPort
 		}
 		hop := sshterm.Hop{Name: j.Name, Address: j.IP, Port: port, User: lg.User,
-			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword}
+			Password: lg.Password, Key: lg.Key, KeyPass: lg.KeyPassword, KeyOnly: lg.KeyOnly}
 		if _, r, ok := a.profileLogin(jh); ok {
 			hop.AuthHint = profileHint(r)
 			hop.NeedAgent = r.Found && r.Method == logins.MethodAgent && hop.Password == "" && hop.Key == ""
@@ -230,7 +230,7 @@ func (a *App) sshTarget(h termix.Host, user, password, trustKey string) (sshterm
 		needAgent = true
 	}
 	return sshterm.Target{Jumps: jumps, Address: t.Address, Port: t.Port, User: t.User,
-		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey, NeedAgent: needAgent}, res, true
+		Password: password, Key: key, KeyPass: keyPass, TrustKey: trustKey, NeedAgent: needAgent, KeyOnly: lg.KeyOnly}, res, true
 }
 
 func sshFailure(res SSHResult, err error) SSHResult {
@@ -403,7 +403,7 @@ func (a *App) rdpOptions(h termix.Host, user, password string) (rdphost.Options,
 		return rdphost.Options{}, "", errors.New("Host hat keine Adresse")
 	}
 	_, r, isProfile := a.profileLogin(h)
-	if isProfile && r.Method == logins.MethodAgent && typed == "" {
+	if isProfile && logins.IsKeyMethod(r.Method) && typed == "" {
 		// SSH keys do not log in to Remote Desktop: ask for the password.
 		r.Password, r.Found = "", true
 		r.Method = logins.MethodAsk

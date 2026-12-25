@@ -15,7 +15,7 @@ import {
     tokens,
 } from '@fluentui/react-components'
 import {ArrowSync20Regular, Pulse20Regular, ShieldKeyhole20Regular, Stop20Regular} from '@fluentui/react-icons'
-import {App, errMsg, Host, livestate, main} from '../api'
+import {App, errMsg, Host, isKeyProblem, livestate, main} from '../api'
 import {useAttempt} from '../lib/attempt'
 import {duration, percent, rate, size} from '../lib/units'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
@@ -80,7 +80,7 @@ export default function LiveState(p: { host: Host; active: boolean }) {
             login.refresh()
             setPhase({k: 'auth', message: l.message})
         } else if (l.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: l.fingerprint})
-        else setPhase({k: 'error', message: l.message || 'Keine Antwort vom Server.', agent: l.code.startsWith('agent-')})
+        else setPhase({k: 'error', message: l.message || 'Keine Antwort vom Server.', agent: isKeyProblem(l.code)})
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [login.refresh])
 

@@ -25,6 +25,7 @@
 - Die Profilwahl am Host steht in Termix als **Tag `anmeldung:<Name>`** (Paket `internal/logins`). Bewusst ein Tag: Termix verwirft Tags beim Speichern nie (Explorer, Weboberfläche, Sync), und sie sind kein Geheimnis. Nicht in Notizen oder `Raw`-Felder verlegen.
 - Profile selbst: `%APPDATA%\TermixExplorer\logins.json` (pro Windows-Benutzer). Passwörter nur im Secret-Store (`login/<name>`, ohne Profil `hostlogin/<proto>/<id>`), nie in Termix. Profile mit „Speichern verboten“ lesen und schreiben den Secret-Store nicht; beim Speichern der Liste werden alte Einträge gelöscht.
 - Wird am Host ein Profil gewählt, schickt `UpdatePayloadWithAuth` `authType: none` und `password: ""`, damit kein Host-Passwort in Termix bleibt. Sonst gilt weiter: Geheimnisse nur mitschicken, wenn neu eingegeben (`secretKeys`).
+- Persönliche SSH-Schlüssel (Anmeldeart `key`): je Profil eine DPAPI-Datei `keys/<KeyID>.key` (`internal/logins/keys.go`, `internal/dpapi`), nie im Secret-Store (2560-Byte-Grenze). Die `KeyID` in `logins.json` ist kein Geheimnis und bleibt beim Umbenennen; `SaveLoginProfiles` löscht Schlüssel ohne passendes Profil. Keine Funktion gibt den Schlüssel an die Oberfläche. `Target.KeyOnly`: weder SSH-Agent noch `~/.ssh` werden versucht. Prüfen: `tools/test-schluessel.sh` (echte SSH-Server), `frontend/tests/schluessel.cjs`.
 - Wiki-Vorlage: `docs/wiki/Anmeldeprofile.md` (auch Bitwarden-SSH-Agent).
 
 ### Fensterbibliothek und Protokoll

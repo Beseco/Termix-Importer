@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -24,23 +27,28 @@ func (a *App) GetLoginProfiles() ([]logins.Profile, error) {
 	if err != nil {
 		return nil, err
 	}
-	return logins.WithSecretFlags(list, a.store.Secrets), nil
+	return a.profilesForUI(list), nil
 }
 
-// SaveLoginProfiles replaces the list (saved passwords that are no longer
-// allowed are deleted).
+// profilesForUI adds what is saved for each profile, never the secrets themselves.
+func (a *App) profilesForUI(list []logins.Profile) []logins.Profile {
+	return logins.WithKeyInfo(logins.WithSecretFlags(list, a.store.Secrets), a.store.Keys())
+}
+
+// SaveLoginProfiles replaces the list (saved passwords and keys that are no
+// longer allowed are deleted).
 func (a *App) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, error) {
 	if a.locked() {
 		return nil, errLocked
 	}
 	saved, err := a.store.SaveLoginProfiles(list)
 	if err != nil {
-		if saved != nil { // saved, but an old password could not be deleted
+		if saved != nil { // saved, but an old password or key could not be deleted
 			return nil, errors.New("Die Profile sind gespeichert, aber: " + err.Error())
 		}
 		return nil, err
 	}
-	return logins.WithSecretFlags(saved, a.store.Secrets), nil
+	return a.profilesForUI(saved), nil
 }
 
 // SetLoginPassword saves (or with "" deletes) the password of a saved profile.
@@ -60,6 +68,75 @@ func (a *App) SetLoginPassword(name, password string) error {
 		return a.store.Secrets.Delete(logins.SecretKey(p.Name))
 	}
 	return logins.Remember(list, name, password, a.store.Secrets)
+}
+
+// PickLoginKeyFile asks for the file of an SSH key and returns its path ("" = cancelled).
+func (a *App) PickLoginKeyFile() (string, error) {
+	if a.locked() {
+		return "", errLocked
+	}
+	dir := ""
+	if home, err := os.UserHomeDir(); err == nil {
+		if fi, err := os.Stat(filepath.Join(home, ".ssh")); err == nil && fi.IsDir() {
+			dir = filepath.Join(home, ".ssh")
+		}
+	}
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Privaten SSH-Schlüssel wählen", DefaultDirectory: dir,
+		ShowHiddenFiles: true, Filters: []runtime.FileFilter{{DisplayName: "Alle Dateien (*.*)", Pattern: "*.*"}}})
+}
+
+// SetLoginKey checks an SSH key (pasted text, or else the file at path) and
+// stores it for a saved profile, encrypted and on this PC only. No function
+// gives the key back to the UI, it only learns type and fingerprint.
+func (a *App) SetLoginKey(name, text, path, passphrase string) error {
+	if a.locked() {
+		return errLocked
+	}
+	if text == "" && path != "" {
+		f, err := os.Open(path)
+		if err != nil {
+			return errors.New("Die Schlüsseldatei lässt sich nicht öffnen: " + err.Error())
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, logins.MaxKeySize+1))
+		if err != nil {
+			return errors.New("Die Schlüsseldatei lässt sich nicht lesen: " + err.Error())
+		}
+		text = string(b)
+	}
+	k, err := logins.CheckKey(text, passphrase)
+	if err != nil {
+		return err
+	}
+	return a.store.SaveLoginKey(name, k)
+}
+
+// DeleteLoginKey removes the stored SSH key of a profile.
+func (a *App) DeleteLoginKey(name string) error {
+	if a.locked() {
+		return errLocked
+	}
+	return a.store.DeleteLoginKey(name)
+}
+
+// useStoredKey makes lg log in with the SSH key of profile r, if that is its
+// method. A signature is worth nothing on another server, so unlike a saved
+// password the key needs no confirmation per address.
+func (a *App) useStoredKey(h termix.Host, r logins.Resolved, lg *termix.Login) {
+	if r.Method != logins.MethodKey || h.ConnectionType != termix.SSH && h.ConnectionType != "" {
+		return
+	}
+	lg.KeyOnly = true
+	list, _ := a.store.LoginProfiles()
+	p, ok := logins.Find(list, r.Profile)
+	if !ok || !p.CanSaveKey() {
+		return
+	}
+	k, _, err := a.store.Keys().Get(p.KeyID)
+	if err != nil {
+		log.Printf("Anmeldeprofil: gespeicherter SSH-Schlüssel nicht lesbar")
+	}
+	lg.Key, lg.KeyPassword = k.Key, k.Passphrase
 }
 
 // LoginPrompt tells the password prompt of a tab what to show.
@@ -114,7 +191,9 @@ func (a *App) profileLogin(h termix.Host) (termix.Login, logins.Resolved, bool) 
 			user = h.Username
 		}
 	}
-	return termix.Login{User: user, Domain: r.Domain, Password: r.Password, Source: "profile"}, r, true
+	lg := termix.Login{User: user, Domain: r.Domain, Password: r.Password, Source: "profile"}
+	a.useStoredKey(h, r, &lg)
+	return lg, r, true
 }
 
 // Confirmations of saved profile passwords, see logins.Trust. Refusals are only
@@ -203,7 +282,7 @@ func needsPassword(r logins.Resolved, user, password string) bool {
 	if !r.Found {
 		return user == ""
 	}
-	return r.Method != logins.MethodAgent && r.Password == ""
+	return !logins.IsKeyMethod(r.Method) && r.Password == ""
 }
 
 // rememberer saves a typed password after a successful login – only when the
@@ -253,6 +332,9 @@ func profileHint(r logins.Resolved) string {
 	}
 	if r.Method == logins.MethodAgent {
 		return "Profil „" + r.Profile + "“: SSH-Schlüssel im SSH-Agenten prüfen"
+	}
+	if r.Method == logins.MethodKey {
+		return "Profil „" + r.Profile + "“: gespeicherten SSH-Schlüssel und Benutzer prüfen"
 	}
 	return "Profil „" + r.Profile + "“: Passwort ist nicht gespeichert – SSH-Schlüssel nutzen oder dasselbe Profil am Ziel-Host wählen"
 }

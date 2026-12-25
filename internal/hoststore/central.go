@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"termix-explorer/internal/dpapi"
 	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/termix"
 )
@@ -138,7 +139,7 @@ func ProbeFingerprint(ctx context.Context, rawURL string) (string, error) {
 func DeviceKey(dir string) (ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, "central-device.key")
 	if b, err := os.ReadFile(path); err == nil {
-		if plain, err := hostsource.Unprotect(b); err == nil && len(plain) == ed25519.SeedSize {
+		if plain, err := dpapi.Unprotect(b); err == nil && len(plain) == ed25519.SeedSize {
 			return ed25519.NewKeyFromSeed(plain), nil
 		}
 		return nil, errors.New("Der Geräteschlüssel für die Zentrale ist nicht lesbar (anderer Windows-Benutzer oder PC?)")
@@ -147,7 +148,7 @@ func DeviceKey(dir string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	enc, err := hostsource.Protect(priv.Seed())
+	enc, err := dpapi.Protect(priv.Seed())
 	if err != nil {
 		return nil, err
 	}

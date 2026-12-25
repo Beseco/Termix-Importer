@@ -31,6 +31,15 @@ const (
 	CodeAgentMissing  = "agent-missing"  // pipe cannot be opened: Bitwarden not running
 	CodeAgentLocked   = "agent-locked"   // agent reachable but offers no keys: locked
 	CodeAgentRejected = "agent-rejected" // the server refused all keys of the agent
+
+	// SSH key stored in Raxoon (login profile), shown like the agent problems.
+	CodeKeyMissing  = "key-missing"  // no key stored, or it cannot be read
+	CodeKeyRejected = "key-rejected" // the server refused the key
+)
+
+const (
+	keyMissingMsg  = "Für diese Anmeldung ist in Raxoon kein lesbarer SSH-Schlüssel gespeichert. Bitte unter „Mein Konto → Anmeldeprofile“ einen Schlüssel hinterlegen."
+	keyRejectedMsg = "Der Server hat den in Raxoon gespeicherten SSH-Schlüssel abgelehnt. Ist der öffentliche Teil auf dem Server für diesen Benutzer eingetragen, und stimmt der Benutzername?"
 )
 
 // IsAgentCode reports whether code is one of the SSH agent problems.
@@ -59,6 +68,7 @@ type Target struct {
 	Cols, Rows int
 	Jumps      []Hop // jump hosts, closest to this PC first (like ssh -J)
 	NeedAgent  bool  // the login is "SSH key from the agent": no agent / no key = clear error
+	KeyOnly    bool  // the login is Key (or a typed Password): neither the agent nor ~/.ssh are tried
 }
 
 // Hop is one jump host with its own login.
@@ -72,6 +82,7 @@ type Hop struct {
 	KeyPass   string
 	AuthHint  string // added when the hop's login fails; default: check it in Termix
 	NeedAgent bool   // the hop logs in with a key from the SSH agent
+	KeyOnly   bool   // as in Target
 }
 
 // Config holds machine-wide settings.
@@ -176,6 +187,9 @@ func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 	if t.Port == 0 {
 		t.Port = 22
 	}
+	if t.KeyOnly && t.Key == "" && t.Password == "" { // say it before any server is bothered
+		return nil, &Error{Code: CodeKeyMissing, Message: keyMissingMsg}
+	}
 	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
 	conn, hops, err := dialRaw(cfg, g, t, addr)
 	if err != nil {
@@ -250,6 +264,10 @@ func dialRaw(cfg Config, g *guard, t Target, addr string) (net.Conn, []*ssh.Clie
 		return conn, err
 	}
 	for _, h := range t.Jumps {
+		if h.KeyOnly && h.Key == "" && h.Password == "" {
+			closeHops()
+			return nil, nil, &Error{Code: CodeKeyMissing, Message: "Sprunghost " + h.Name + ": " + keyMissingMsg}
+		}
 		if h.Port == 0 {
 			h.Port = 22
 		}
@@ -263,7 +281,7 @@ func dialRaw(cfg Config, g *guard, t Target, addr string) (net.Conn, []*ssh.Clie
 			}
 			return nil, nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
 		}
-		c, err := handshake(cfg, g, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent}, t.TrustKey)
+		c, err := handshake(cfg, g, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent, KeyOnly: h.KeyOnly}, t.TrustKey)
 		if err != nil {
 			closeHops()
 			var e *Error
@@ -436,6 +454,9 @@ func handshake(cfg Config, g *guard, conn net.Conn, addr, user string, t Target,
 			if t.NeedAgent && t.Password == "" {
 				return nil, &Error{Code: CodeAgentRejected, Message: "Der Server hat den Schlüssel abgelehnt. Ist der richtige Schlüssel in Bitwarden hinterlegt (und für diesen Benutzer auf dem Server eingetragen)?"}
 			}
+			if t.KeyOnly && t.Password == "" {
+				return nil, &Error{Code: CodeKeyRejected, Message: keyRejectedMsg}
+			}
 			msg := "Anmeldung fehlgeschlagen"
 			if t.Password != "" {
 				msg = "Benutzer oder Passwort falsch"
@@ -554,6 +575,8 @@ func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([
 		}
 		if err == nil {
 			own = append(own, s)
+		} else if t.KeyOnly && t.Password == "" {
+			return nil, cleanup, &Error{Code: CodeKeyMissing, Message: keyMissingMsg}
 		}
 	}
 
@@ -574,6 +597,9 @@ func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([
 	keys := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 		ss := append([]ssh.Signer{}, own...)
 		ss = append(ss, needed...)
+		if t.KeyOnly {
+			return ss, nil
+		}
 		if !t.NeedAgent && cfg.AgentPipe != "" {
 			// A guard of its own: a silent agent is skipped, the attempt goes on.
 			sub := newGuard(Config{Limits: Limits{StepAgentList: optionalAgentWait}, Ctx: cfg.Ctx})

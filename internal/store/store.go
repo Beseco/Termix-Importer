@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"termix-explorer/internal/dpapi"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
 	"termix-explorer/internal/termix"
@@ -555,8 +556,70 @@ func (s *Store) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, erro
 	if err := s.writeJSON("logins.json", list); err != nil {
 		return nil, err
 	}
-	if err := logins.Cleanup(old, list, s.Secrets); err != nil {
-		return list, err
+	// Both are always tried, whatever goes wrong with the other.
+	err = logins.Cleanup(old, list, s.Secrets)
+	if kerr := s.Keys().Sweep(list); err == nil {
+		err = kerr
 	}
-	return list, nil
+	return list, err
+}
+
+// Keys holds the SSH keys of the login profiles (folder "keys", encrypted with DPAPI).
+func (s *Store) Keys() *logins.KeyStore {
+	return &logins.KeyStore{Dir: s.path("keys"), Seal: dpapi.Protect, Unseal: dpapi.Unprotect}
+}
+
+// SaveLoginKey stores the SSH key of a saved profile, or replaces it.
+func (s *Store) SaveLoginKey(name string, k logins.StoredKey) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, i, err := s.keyProfile(name)
+	if err != nil {
+		return err
+	}
+	if !list[i].CanSaveKey() {
+		return errors.New("Für dieses Anmeldeprofil darf kein SSH-Schlüssel gespeichert werden")
+	}
+	if list[i].KeyID != "" {
+		return s.Keys().Put(list[i].KeyID, k)
+	}
+	// First the key, then the list: a key without profile is swept, never used.
+	list[i].KeyID = logins.NewKeyID()
+	if err := s.Keys().Put(list[i].KeyID, k); err != nil {
+		return err
+	}
+	if err := s.writeJSON("logins.json", list); err != nil {
+		list[i].KeyID = ""
+		_ = s.Keys().Sweep(list)
+		return err
+	}
+	return nil
+}
+
+// DeleteLoginKey removes the SSH key of a profile.
+func (s *Store) DeleteLoginKey(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, i, err := s.keyProfile(name)
+	if err != nil {
+		return err
+	}
+	list[i].KeyID = ""
+	if err := s.writeJSON("logins.json", list); err != nil {
+		return err
+	}
+	return s.Keys().Sweep(list)
+}
+
+func (s *Store) keyProfile(name string) ([]logins.Profile, int, error) {
+	list, err := s.loginProfiles()
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, p := range list {
+		if logins.Key(p.Name) == logins.Key(name) {
+			return list, i, nil
+		}
+	}
+	return nil, 0, errors.New("Anmeldeprofil „" + name + "“ ist noch nicht gespeichert")
 }

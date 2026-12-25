@@ -50,6 +50,9 @@ func Import(current, selected []Profile, replace []string, sec secrets.Store) ([
 	if err != nil {
 		return nil, err
 	}
+	for i := range incoming {
+		incoming[i].KeyID = "" // a key never comes with a file; replacing a profile drops the old key
+	}
 	merged := append([]Profile(nil), current...)
 	allowed := map[string]bool{}
 	for _, name := range replace {

@@ -306,6 +306,18 @@ export function ForgetRememberedHostPasswords() {
   return window['go']['main']['App']['ForgetRememberedHostPasswords']();
 }
 
+export function PickLoginKeyFile() {
+  return window['go']['main']['App']['PickLoginKeyFile']();
+}
+
+export function SetLoginKey(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetLoginKey'](arg1, arg2, arg3, arg4);
+}
+
+export function DeleteLoginKey(arg1) {
+  return window['go']['main']['App']['DeleteLoginKey'](arg1);
+}
+
 export function SetLoginPassword(arg1, arg2) {
   return window['go']['main']['App']['SetLoginPassword'](arg1, arg2);
 }

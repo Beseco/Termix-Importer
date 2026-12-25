@@ -117,7 +117,7 @@ export default function AccountPage(p: { onSignedOut: () => void }) {
                 </Section>
             )}
             <Section title="Anmeldeprofile"
-                     description="Gilt für deinen Windows-Benutzer auf diesem PC. Deine persönlichen Standard-Anmeldungen, z. B. „Tier 3“ oder „Tier 0“. Am Host wird in Termix nur der Profilname gewählt – jeder Kollege verbindet dann mit seinem eigenen Profil gleichen Namens. Profile liegen nur auf diesem PC, Passwörter nur in der Windows-Anmeldeinformationsverwaltung, nie in Termix.">
+                     description="Gilt für deinen Windows-Benutzer auf diesem PC. Deine persönlichen Standard-Anmeldungen, z. B. „Tier 3“ oder „Tier 0“. Am Host wird in Termix nur der Profilname gewählt – jeder Kollege verbindet dann mit seinem eigenen Profil gleichen Namens. Profile liegen nur auf diesem PC, Passwörter nur in der Windows-Anmeldeinformationsverwaltung, SSH-Schlüssel nur verschlüsselt in Raxoon, nie in Termix.">
                 <LoginProfiles/>
             </Section>
         </Page>

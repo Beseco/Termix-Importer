@@ -9,6 +9,7 @@ type Login struct {
 	Key         string `json:"-"` // private key (PEM/OpenSSH)
 	KeyPassword string `json:"-"`
 	Domain      string `json:"domain"`
+	KeyOnly     bool   `json:"-"`      // log in with the SSH key stored in Raxoon, never ask the agent (Key "" = none stored)
 	Source      string `json:"source"` // shared | credential | host | none
 }
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"termix-explorer/internal/dpapi"
 	"termix-explorer/internal/termix"
 )
 
@@ -111,7 +112,7 @@ func ReadCache(dir string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, ErrNoCache
 	}
-	plain, err := unprotect(b)
+	plain, err := dpapi.Unprotect(b)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("%w (nicht entschlüsselbar: %v)", ErrNoCache, err)
 	}
@@ -151,7 +152,7 @@ func writeProtected(dir, name string, s Snapshot) error {
 	if err != nil {
 		return err
 	}
-	enc, err := protect(b)
+	enc, err := dpapi.Protect(b)
 	if err != nil {
 		return err
 	}
@@ -237,7 +238,7 @@ func ReadLocal(dir string) (Snapshot, error) {
 	if e != nil {
 		return Snapshot{}, e
 	}
-	plain, e := unprotect(b)
+	plain, e := dpapi.Unprotect(b)
 	if e != nil {
 		return Snapshot{}, e
 	}

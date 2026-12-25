@@ -29,7 +29,7 @@ func (a *App) vncPassword(h termix.Host, typed string, asked bool) (string, stri
 		return lg.Password, ""
 	}
 	if isProfile && !asked {
-		if r.Found && r.Method == logins.MethodAgent {
+		if r.Found && logins.IsKeyMethod(r.Method) {
 			return "", "SSH-Schlüssel gelten nicht für VNC. Bitte das VNC-Passwort eingeben."
 		}
 		return "", r.Hint

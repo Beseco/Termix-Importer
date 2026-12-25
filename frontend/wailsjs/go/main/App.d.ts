@@ -160,6 +160,12 @@ export function CountRememberedHostPasswords():Promise<number>;
 
 export function ForgetRememberedHostPasswords():Promise<number>;
 
+export function PickLoginKeyFile():Promise<string>;
+
+export function SetLoginKey(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function DeleteLoginKey(arg1:string):Promise<void>;
+
 export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;

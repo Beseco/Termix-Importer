@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -417,5 +418,65 @@ func TestAgentJumpHost(t *testing.T) {
 	var e *Error
 	if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != CodeAgentMissing || !strings.HasPrefix(e.Message, "Sprunghost sprung:") {
 		t.Fatalf("jump: %v", err)
+	}
+}
+
+// A key stored in Raxoon: the agent is not even opened, and other keys are not tried.
+func TestKeyOnly(t *testing.T) {
+	addr, hk := testServer(t)
+	host, port := split(addr)
+	block, err := ssh.MarshalPrivateKey(clientPriv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	wrong, _ := ssh.MarshalPrivateKey(other, "")
+	good := string(pem.EncodeToMemory(block))
+
+	cfg := cfgFor(t)
+	sock := filepath.Join(t.TempDir(), "agent.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	asked := make(chan struct{}, 9)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			asked <- struct{}{}
+			c.Close()
+		}
+	}()
+	cfg.AgentPipe = sock
+	kf := filepath.Join(t.TempDir(), "id_ed25519") // would be accepted, but is not the chosen key
+	if err := os.WriteFile(kf, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.KeyFiles = []string{kf}
+	tgt := Target{Address: host, Port: port, User: "deploy", KeyOnly: true, Key: good, TrustKey: ssh.FingerprintSHA256(hk.PublicKey())}
+	c, err := Dial(cfg, tgt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	for key, code := range map[string]string{string(pem.EncodeToMemory(wrong)): CodeKeyRejected, "kaputt": CodeKeyMissing, "": CodeKeyMissing} {
+		tgt.Key = key
+		var e *Error
+		if _, err := Dial(cfg, tgt); !errors.As(err, &e) || e.Code != code {
+			t.Fatalf("want %s, got %v", code, err)
+		}
+		hop := Target{Address: host, Port: port, User: "deploy", Key: good, KeyOnly: true,
+			Jumps: []Hop{{Name: "sprung", Address: host, Port: port, User: "deploy", Key: key, KeyOnly: true}}}
+		e = nil
+		if _, err := Dial(cfg, hop); !errors.As(err, &e) || e.Code != code || !strings.HasPrefix(e.Message, "Sprunghost sprung: ") {
+			t.Fatalf("jump host: want %s, got %v", code, err)
+		}
+	}
+	if len(asked) > 0 {
+		t.Fatal("agent was asked")
 	}
 }
