@@ -67,6 +67,7 @@ drun -e CGO_ENABLED=0 $IMG sh -c '
 schritt "5/6 Windows-Programm vorab bauen und prüfen"
 # Ohne Windows-Ressource (.syso) zeigt Windows nur das Standard-Symbol (Todo #2291). „wails build“ erzeugt sie
 # in der Release-Aktion; hier ohne Wails mit go-winres: Symbol, Manifest und Versionsinfo wie bei Wails.
+# Das Symbol muss unter der Nummer 3 liegen: Nur dort sucht Wails es für die Titelleiste (Todo #2502).
 mkdir -p build/testprogramm
 name=$(sed -n 's/.*"productName": *"\([^"]*\)".*/\1/p' wails.json)
 firma=$(sed -n 's/.*"companyName": *"\([^"]*\)".*/\1/p' wails.json)
@@ -79,7 +80,7 @@ trap 'rm -f rsrc_windows_amd64.syso' EXIT
 cp build/windows/icon.ico "$res/icon.ico"
 cat > "$res/winres.json" <<JSON
 {
-  "RT_GROUP_ICON": {"APP": {"0000": "icon.ico"}},
+  "RT_GROUP_ICON": {"#3": {"0000": "icon.ico"}},
   "RT_MANIFEST": {"#1": {"0409": "manifest.xml"}},
   "RT_VERSION": {"#1": {"0000": {
     "fixed": {"file_version": "$v_app.0", "product_version": "$v_app.0"},
@@ -94,7 +95,9 @@ rm -f rsrc_windows_amd64.syso
 # Symbol-Prüfung: Die EXE muss Symbolgruppen enthalten, sonst zeigt Windows das Standard-Symbol.
 drun -u "$(id -u):$(id -g)" $IMG sh -c "$ROOT/build/testprogramm/bin/go-winres extract --dir $res/extrakt build/testprogramm/Raxoon.exe" >/dev/null || fehler "Die EXE enthält keine Windows-Ressource (Symbol fehlt)."
 { ls "$res"/extrakt/* 2>/dev/null | grep -qi '\.ico$' && grep -q 'RT_MANIFEST' "$res"/extrakt/winres.json; } || fehler "Die EXE enthält kein Programmsymbol – Windows zeigt dann das Standard-Symbol (Todo #2291)."
-echo "Symbol, Manifest und Versionsinfo sind in der EXE eingebettet"
+# Wails lädt das Symbol der Titelleiste über die Nummer 3 (winc.AppIconID); ein Name wie „APP“ reicht nicht.
+tr -d ' \n\r\t' < "$res"/extrakt/winres.json | grep -q '"RT_GROUP_ICON":{"#3":' || fehler "Das Programmsymbol liegt nicht unter der Nummer 3 – oben links in der Titelleiste bliebe es leer (Todo #2502)."
+echo "Symbol (auch für die Titelleiste), Manifest und Versionsinfo sind in der EXE eingebettet"
 
 schritt "6/6 Zentrale bauen (Linux)"
 drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && ls -l build/testprogramm/raxoon-zentrale" || fehler "Die Zentrale lässt sich nicht bauen."

@@ -126,3 +126,4 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer 3.2.0 ist bisher nur 
 - [x] [erledigt] Raxoon löscht die gemerkte Serverliste auch dann, wenn die Zentrale eine laufende Anmeldung beendet (z. B. Konto gelöscht) oder ein neues Passwort verlangt; sie erscheint dann auch ohne Netz nicht wieder (Todo #2496)
 - [x] [erledigt] Passwortwechsel an der Zentrale abgesichert: Eine Anmeldung mit dem alten Passwort, die genau während des Wechsels läuft, wird abgelehnt; falsche Eingaben beim Wechsel stehen im Protokoll (Todo #2497)
 - [x] [erledigt] Testprogramm 3.2 (Test 1) mit passender Zentrale und Anleitung steht bei den Downloads (Todo #2494)
+- [x] [erledigt] Fehler aus dem Test behoben: Im Testprogramm fehlte das Raxoon-Symbol oben links in der Titelleiste; der GitHub-Bau war nicht betroffen. Die Vorabprüfung achtet jetzt darauf; neuer Teststand 3.2.1 (Todo #2502)

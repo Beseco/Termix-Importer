@@ -1,6 +1,6 @@
 # Raxoon 3.2 – Testprogramm 1: Startpasswort, Ausfall der Zentrale, Programmstart
 
-Die Versionsnummer 3.2.0 ist nur in diesem Testbau gesetzt. Zum Testen reichen eine Test-Zentrale und ein Windows-PC.
+Die Versionsnummer (3.2.0, ab dem Fehlerstand 3.2.1) ist nur im Testbau gesetzt. Ab 3.2.1 steht oben links in der Titelleiste, vor „Raxoon“, das Raxoon-Symbol. Zum Testen reichen eine Test-Zentrale und ein Windows-PC.
 
 ## Vorbereitung: zuerst die Zentrale aktualisieren
 
