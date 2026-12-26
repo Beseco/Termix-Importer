@@ -19,6 +19,7 @@
   `docker run --rm --volumes-from klaus -w /projects/termix-explorer golang:1.26 sh -c "mkdir -p frontend/dist && touch frontend/dist/index.html && go test ./internal/..."`
   `frontend/dist` danach nicht committen (steht in `.gitignore`).
 - **Test-Zentrale nie mit `--volumes-from klaus` starten:** Sie schreibt fest nach `/data` (Datenbank, Zertifikat, Exportschlüssel) und damit in Klaus’ Datenordner. Stattdessen nur den Projektordner einbinden: `docker run --rm -v /srv/klaus/projects/termix-explorer:/src:ro -w /src golang:1.26 …` (vorher im Container `mkdir -p /data`).
+- **Testskripte mit eigenem Docker-Netz nacheinander starten** (`test-schluessel.sh`, `test-teamzugaenge.sh` …): Auf der Klaus-VM ist meist nur noch ein Netzbereich 172.x frei. Ein zweites Netz bekommt 192.168.32.x, und dort erreichen sich die Container nicht („no route to host“, Stand 2026-12-26).
 - **Tests des Hauptpakets** (`*_test.go` im Hauptordner) laufen unter Linux mit `CGO_ENABLED=0` und `go test -overlay`: im Overlay `updates.go` durch eine Kopie mit leerem `syscall.SysProcAttr{}` ersetzen (nur diese Zeile ist Windows-eigen). Sie laufen sonst erst bei der Veröffentlichung auf GitHub.
 - **Ordner in Termix** haben „ / “ als Trenner. Termix prüft beim Umbenennen nicht, ob das Ziel existiert, und legt Ordner zusammen (doppelte Einträge mit eigenen Zugangsdaten). Alte Namen mit `\` nie still umbenennen: `termix.PlanOldFolders`/`RenameOldFolders` nach Rückfrage; Entscheidungen stehen in `asked_folders.json`.
 
