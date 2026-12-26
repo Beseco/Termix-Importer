@@ -1,6 +1,6 @@
 #!/bin/sh
 # Update der Zentrale mit echten Containern prüfen: 3.2 mit Daten -> 3.3 (Konsole) -> 3.4 (Update-Paket), abgelehnte
-# Pakete, Rückkehr bei defekter Fassung und harter Abbruch mitten im Wechsel.
+# Pakete, Rückweg auf 3.2 mit einer Sicherung, Rückkehr bei defekter Fassung und harter Abbruch mitten im Wechsel.
 # Der Ablauf „raxoon“ lädt die Pakete so hoch, wie Raxoon es tut (central_update_test.go).
 # Aufruf im Projektordner:  tools/test-update-zentrale.sh   Räumt danach auf.
 # Die Abläufe laufen gleichzeitig, jeder in eigenem Container mit eigenem Unterordner im Test-Datenspeicher; zusammen knapp zwei Minuten.
@@ -150,6 +150,23 @@ ablauf_zeit() { # <Sekunden> nach der Annahme hart beendet: Es läuft immer eine
 	r=$(im_volumen 'ls update'); case "$r" in *wechsel.json*|*neu.update*) fehler "Reste: $r" ;; esac
 }
 
+ablauf_rueckweg() { # Zurück auf 3.2 mit der Sicherung, die dort vor dem Schritt auf 3.3 gespeichert wurde
+	start 3.2; laeuft 3.2.5 20; anlegen 3.2.5
+	docker exec -i $N-helfer curl -ksSf -m 20 -H "Authorization: Bearer $TOKEN" -o /v/$C/vorher.sqlite "https://$C:8443/api/v1/admin/backup"
+	start 3.3; laeuft 3.3.0 20; daten "3.3.0 über die Konsole"
+	api folders -X POST -H 'Content-Type: application/json' -d '{"path":"Nur-in-3.3"}' >/dev/null
+	docker exec -i $N-helfer curl -ksSf -m 20 -H "Authorization: Bearer $TOKEN" -o /v/$C/neu.sqlite "https://$C:8443/api/v1/admin/backup"
+	# 3.3 nimmt die Sicherung aus 3.2 an und stellt ihren Stand her
+	spiele vorher.sqlite; daten "Sicherung aus 3.2 in 3.3 eingespielt"
+	! api folders | grep -q Nur-in-3.3 || fehler "Neue Daten trotz Wiederherstellung"
+	spiele neu.sqlite; api folders | grep -q Nur-in-3.3 || fehler "Sicherung aus 3.3 nicht eingespielt"
+	docker rm -f $C >/dev/null; im_volumen 'rm -f raxoon.db raxoon.db-* && cp vorher.sqlite raxoon.db'
+	start 3.2; laeuft 3.2.5 20; daten "zurück auf 3.2.5 mit der Sicherung"
+	! api folders | grep -q Nur-in-3.3 || fehler "Stand aus 3.3 in 3.2"
+	api folders -X POST -H 'Content-Type: application/json' -d '{"path":"Wieder-3.2"}' | grep -q '"id"' || fehler "3.2.5 nimmt nichts Neues an"
+}
+spiele() { docker exec $N-helfer curl -ksSf -m 20 -H "Authorization: Bearer $TOKEN" -F bestaetigung=WIEDERHERSTELLEN -F datei=@/v/$C/$1 "https://$C:8443/api/v1/admin/restore" >/dev/null || fehler "$1 nicht eingespielt"; }
+
 ablauf_raxoon() { # Hochladen aus Raxoon mit central_update_test.go
 	start 3.3; laeuft 3.3.0 20; anlegen 3.3.0
 	json='Content-Type: application/json'
@@ -179,6 +196,7 @@ pids=
 los() { n=$1; shift; case "$n" in *"${NUR:-}"*) ;; *) return 0 ;; esac; (C=$N-$n; docker exec $N-helfer mkdir -p /v/$C; "$@") >"$B/$n.log" 2>&1 & pids="$pids $!:$n"; }
 los update ablauf_update
 los raxoon ablauf_raxoon
+los rueckweg ablauf_rueckweg
 los defekt ablauf_defekt defekt
 los haengt ablauf_defekt haengt
 for n in 1 2 3; do los abbruch-$n ablauf_abbruch; done

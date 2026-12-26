@@ -10,3 +10,4 @@ frontend/package.json.md5
 .claude/
 build/testprogramm
 /build/.cache/
+/build/durchlauf/

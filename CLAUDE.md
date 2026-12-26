@@ -63,6 +63,9 @@ Das Windows-Programm lässt sich auf der Test-VM ohne Windows und ohne cgo über
 `docker run --rm --volumes-from klaus -w /projects/termix-explorer -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 golang:1.26 sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o /tmp/te.exe . && ls -l /tmp/te.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..."`
 Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den echten Lauf auf Windows (Start, WebView2).
 
+### Testprogramm bauen
+`tools/testprogramm-paket.sh <Version> <Version des Probe-Updates>` nach dem Commit: baut aus einer Kopie des Commits samt Vorab-Prüfung, die Versionsnummer im Repo bleibt unverändert. Zentrale und Probe-Update tragen einen Wegwerfschlüssel, gehören also zusammen und gelten nur für den Test.
+
 ### Team-Zugänge (Zentrale)
 - `internal/zentrale/teamkeys.go` (Verschlüsselung) und `teamzugaenge.go` (Regeln); Schnittstelle: Konzept, Abschnitt 7. Das Geheimnis verlässt die Zentrale nur über `revealCredential`, nie in Listen, Meldungen oder Protokollen.
 - Neue Wege, die Server ändern, müssen in derselben Transaktion vorher `guardCredentials` aufrufen; neue Verbindungsfelder gehören in `sameTarget`. Sonst lässt sich ein Team-Passwort an eine fremde Adresse umleiten.

@@ -5,8 +5,9 @@ const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
+let viewport
 async function open(browser, type = 'ssh') {
-    const page = await browser.newPage({viewport: {width: 1380, height: 985}})
+    const page = await browser.newPage({viewport})
     page.setDefaultTimeout(6000)
     page.on('pageerror', e => { throw e })
     await page.clock.install()
@@ -48,7 +49,7 @@ async function open(browser, type = 'ssh') {
 }
 
 const calls = (page, n) => page.waitForFunction(n => window.calls.length === n, n)
-const shot = (page, n) => process.env.SHOTS && page.screenshot({path: path.join(process.env.SHOTS, `verbinden-${n}.png`)})
+const shot = (page, n) => process.env.SHOTS && page.screenshot({path: path.join(process.env.SHOTS, `verbinden-${viewport.width}-${n}.png`)})
 const start = page => page.getByText('termix', {exact: true}).first().dblclick()
 const ask = {ok: false, code: 'auth-required', message: 'Profil „Supertux“: Das Passwort wird bei jeder Verbindung abgefragt.', user: 'tux', fingerprint: ''}
 
@@ -143,9 +144,11 @@ const tests = {
 
 chromium.launch().then(async browser => {
     try {
-        const res = await Promise.allSettled(Object.entries(tests).map(([n, f]) => f(browser).catch(e => { throw new Error(`${n}: ${e.stack}`) })))
-        const bad = res.filter(r => r.status === 'rejected')
-        if (bad.length) throw new Error(bad.map(r => r.reason.message).join('\n\n'))
+        for (viewport of [{width: 1380, height: 985}, {width: 1000, height: 640}]) { // zweites: kleinstes Fenster von Raxoon
+            const res = await Promise.allSettled(Object.entries(tests).map(([n, f]) => f(browser).catch(e => { throw new Error(`${n}: ${e.stack}`) })))
+            const bad = res.filter(r => r.status === 'rejected')
+            if (bad.length) throw new Error(`Fenster ${viewport.width}: ` + bad.map(r => r.reason.message).join('\n\n'))
+        }
         console.log('ok')
     } finally {
         await browser.close()

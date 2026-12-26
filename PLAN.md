@@ -1,8 +1,8 @@
 # Projektplan: Termix Explorer
 
 > Termix Explorer 2 (Windows-Programm für Termix-Hosts, Sync aus VMware/Proxmox/RDM/CSV/nmap).
-> Stand: 2026-12-20. Version 2.12.0. Erledigt sind Offline-Betrieb (2.10), Tiers/Erreichbarkeit/Freigabe (2.11) und der zentrale Sync-Container (2.12).
-> Änderungen nach 2.12.0 liegen auf klaus/entwicklung, noch nicht veröffentlicht.
+> Stand: 2026-12-26. Meilenstein 3.3 ist fertig gebaut und intern geprüft, als Nächstes testet der User das Testprogramm 3.3.
+> Der Stand liegt auf klaus/entwicklung, noch nicht veröffentlicht.
 > Die alten Entwurfs- und Planungsdokumente wurden beim Aufräumen ausgewertet und entfernt (siehe Git-Verlauf vor diesem Stand).
 
 Status-Tags: `[offen]` `[läuft]` `[wartet]` (auf den User) `[erledigt]`
@@ -157,3 +157,6 @@ Der Stand liegt auf dem Arbeits-Branch. Die Versionsnummer ist nur im Testbau ge
 - [x] [erledigt] Fehler behoben: Bei der Anmeldung mit einem Schlüssel aus Bitwarden kam dessen Frage erst, wenn man in Raxoon auf „Abbrechen“ drückte. Jetzt geht die Anfrage sofort hinaus, und Raxoon sagt, wo die Frage erscheint. Geprüft mit nachgebautem Bitwarden; das echte steht ganz oben in der Testanleitung (Todo #2582)
 - [x] [erledigt] Raxoon und die Zentrale werden bei der Veröffentlichung mit der aktuellen Go-Fassung gebaut statt mit der ersten aus dieser Reihe, der viele Sicherheitskorrekturen fehlten. Die Vorab-Prüfung bricht künftig ab, wenn die Fassung veraltet ist oder ein Baustein eine bekannte, erreichbare Sicherheitslücke hat (Todo #2593)
 - [x] [erledigt] Fehler behoben: Beim Zuordnen von Gruppen und Mitgliedern traf ein Klick auf den Namen immer den ersten Eintrag der Liste statt des angeklickten (Todo #2542)
+- [x] [erledigt] Gesamtdurchlauf bestanden: alle Funktionen zusammen mit echter Test-Zentrale und echten Testservern, auch im kleinen Fenster, bei Fehlern und beim Weg von 3.2 auf 3.3 und zurück. Testprogramm 3.3 (Test 1) mit passender Zentrale, Probe-Update und Anleitung steht bei den Downloads (Todo #2546)
+- [ ] [wartet] Test am echten Windows-PC durch den User: Bitwarden, Schlüsselablage, Administrator-Nachfrage, VNC und Remote Desktop mit Team-Zugang
+- [ ] [wartet] Release-Schlüssel vom User; ohne ihn lässt sich 3.3 nicht veröffentlichen (Todos #2588, #2589)

@@ -400,6 +400,16 @@ func TestTeamLoginReal(t *testing.T) {
 		jump := w.host("sprung "+n, "ssh", jumpIP, 22, c)
 		good = append(good, target{n, w.host("direkt "+n, "ssh", server, 22, c)}, target{n + " über Sprung-Host", w.host("hinten "+n, "ssh", server, 22, c, jump)})
 	}
+	// VNC mit Team-Zugang: direkt und durch einen SSH-Sprung-Host mit eigenem Team-Zugang (Port 5905 gibt es nur dort).
+	vncIP := os.Getenv("RAXOON_TEAM_VNC")
+	vncPw := w.cred("VNC", "password", "", "geheim12", "")
+	vncJump := w.host("vnc-sprung", "ssh", vncIP, 22, w.cred("VNC-Sprung", "password", "sprung", "sprung-geheim", ""))
+	vncs := []int{w.host("vnc direkt", "vnc", vncIP, 5901, vncPw), w.host("vnc hinten", "vnc", "127.0.0.1", 5905, vncPw, vncJump)}
+	badVNC := w.host("vnc falsch", "vnc", vncIP, 5901, wrongPw)
+	openVNC := func(a *App, id int) SSHResult {
+		defer a.VNCClose("v")
+		return trusting(func(tr string) SSHResult { return a.VNCOpen("v", id, "", tr, false, false) })
+	}
 	badPw, badKey := w.host("falsch", "ssh", server, 22, wrongPw), w.host("fremd", "ssh", server, 22, wrongKey)
 	badJump := w.host("sprung falsch", "ssh", jumpIP, 22, wrongPw)
 	viaBad := w.host("hinter falsch", "ssh", server, 22, creds["Passwort"], badJump)
@@ -423,6 +433,12 @@ func TestTeamLoginReal(t *testing.T) {
 			}
 		}
 	}
+	for _, id := range vncs {
+		if r := openVNC(a, id); !r.OK {
+			t.Errorf("VNC, Host %d: %+v", id, r)
+		}
+	}
+	wantTeam(t, openVNC(a, badVNC), badVNC, "das Passwort des Team-Zugangs „Falsch“ abgelehnt")
 	wantTeam(t, terminal(a, badPw), badPw, "das Passwort des Team-Zugangs „Falsch“ abgelehnt")
 	wantTeam(t, terminal(a, badKey), badKey, "den SSH-Schlüssel des Team-Zugangs „Fremd“ abgelehnt")
 	wantTeam(t, terminal(a, viaBad), badJump, "Sprung-Host sprung falsch")
@@ -434,6 +450,11 @@ func TestTeamLoginReal(t *testing.T) {
 	nothingKept(t, a, logged, "geheim", "stimmt-nicht", "zweites-wort-4711", "PRIVATE")
 
 	a = w.app("verb")
+	for _, id := range vncs {
+		if r := openVNC(a, id); r.OK || r.Code != codeTeam || !strings.Contains(r.Message, "in keiner Gruppe") {
+			t.Errorf("nicht berechtigt, VNC, Host %d: %+v", id, r)
+		}
+	}
 	for _, h := range good {
 		for name, f := range ways {
 			if r := f(a, h.id); r.OK || r.Code != codeTeam || !strings.Contains(r.Message, "in keiner Gruppe") {
