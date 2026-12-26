@@ -34,6 +34,12 @@ export function CentralLogout():Promise<void>;
 
 export function CentralProbe(arg1:string):Promise<string>;
 
+export function CentralUpdateChoose():Promise<main.CentralUpdateOffer>;
+
+export function CentralUpdateStart(arg1:string):Promise<main.CentralUpdateResult>;
+
+export function CentralUpdateStatus():Promise<main.CentralUpdateState>;
+
 export function CheckUpdate():Promise<main.UpdateInfo>;
 
 export function ConnectHost(arg1:number):Promise<string>;

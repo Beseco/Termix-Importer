@@ -78,6 +78,7 @@ Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den 
 - `/server` im Image ist der Starter (`cmd/raxoon-starter`), `/raxoon-zentrale` das Programm. Paketformat, Schlüssel und Ablage: `internal/zentraleupdate`; Ablauf: `cmd/raxoon-zentrale/README.md`, Abschnitt „Starter und Update-Pakete“.
 - `internal/zentraleupdate/vertrag.go` nie ändern: Alte Starter starten neue Programme. Neue Tabellen in `HealthPath` (`handleHealth`) aufnehmen; Hintergrundarbeiten der Zentrale erst nach der Freigabe starten (`started` in `main.go`).
 - Der geheime Release-Schlüssel liegt nur im GitHub-Secret `RAXOON_RELEASE_KEY` und beim User. Nie in Klaus, Repo oder Protokoll. Der öffentliche steht in `release.pub`; fehlt er, bricht die Veröffentlichung ab. Tests nur mit Wegwerfschlüssel (`RAXOON_TEST_UPDATE_KEY`).
+- Hochladen aus Raxoon: `central_update.go`, `internal/hoststore/update.go` (`WaitUpdate` erkennt den Neustart daran, dass die alte Sitzung nicht mehr gilt), Oberfläche `CentralUpdateTab.tsx`, Test `frontend/tests/zentraleupdate.cjs`.
 - Prüfen: `tools/test-update-zentrale.sh` (echte Container, knapp zwei Minuten; `NUR=defekt` für einzelne Abläufe).
 
 ### Sync-Ziel

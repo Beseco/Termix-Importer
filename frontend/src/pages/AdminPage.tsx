@@ -13,12 +13,13 @@ import {App, errMsg, formatDate} from '../api'
 import {Page, Section} from '../components/layout'
 import {ConfirmDialog} from '../components/dialogs'
 import ImportTermixTab from './ImportTermixTab'
+import CentralUpdateTab from './CentralUpdateTab'
 import {useNotify} from '../components/notify'
 import {folderCovers, GrantEditor, GrantTarget, targetLabel} from '../components/CentralGrantsDialog'
 import {
     AUTH_LABEL, call, centralChanged, CAudit, CCredential, CCredentials, CDevice, CGrant, CGroup, CMe, CPolicy, CSettings, CTargets, CUser, PERM_LABEL, useCentralVersion} from '../lib/central'
 
-type Tab = 'users' | 'groups' | 'grants' | 'team' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server'
+type Tab = 'users' | 'groups' | 'grants' | 'team' | 'devices' | 'import' | 'settings' | 'policy' | 'backup' | 'audit' | 'server' | 'update'
 
 interface Data {
     me: CMe | null
@@ -52,7 +53,7 @@ function randomPassword(): string {
 const red = {color: tokens.colorPaletteRedForeground1}
 
 /** „Zentrale verwalten“: users, groups, AD links, grants, devices, tier scheme and export file. */
-export default function AdminPage() {
+export default function AdminPage(p: {onLogin: () => void}) {
     const notify = useNotify()
     const [tab, setTab] = useState<Tab>(() => {
         try {
@@ -123,6 +124,7 @@ export default function AdminPage() {
                 {d.me?.admin && <Tab value="policy">Vorgaben</Tab>}
                 {d.me?.admin && <Tab value="backup">Sicherung</Tab>}
                 <Tab value="server">Server</Tab>
+                {d.me?.admin && <Tab value="update">Aktualisieren</Tab>}
             </TabList>
             {error && (
                 <MessageBar intent="error"><MessageBarBody>
@@ -146,6 +148,7 @@ export default function AdminPage() {
                 {tab === 'settings' && <SettingsTab d={d}/>}
                 {tab === 'audit' && <AuditTab/>}
                 {tab === 'server' && <ServerTab d={d}/>}
+                {tab === 'update' && d.me.admin && <CentralUpdateTab onLogin={p.onLogin} onDone={load} onVersion={() => setRev(r => r + 1)}/>}
             </>}
         </Page>
     )

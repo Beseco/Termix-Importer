@@ -163,6 +163,9 @@ func main() {
 	if cfg.ExportKey, err = exportKey(); err != nil {
 		log.Fatal(err)
 	}
+	if cfg.UpdateKey, err = zentraleupdate.Key(); err != nil {
+		log.Printf("Hinweis: %v.", err)
+	}
 	pub := cfg.ExportKey.Public().(ed25519.PublicKey)
 	log.Printf("Schlüssel für Exportdateien (Fingerabdruck): %s", hostsource.Fingerprint(pub))
 	log.Printf("Öffentlicher Schlüssel für Exportdateien: %s", hostsource.FormatPublicKey(pub))

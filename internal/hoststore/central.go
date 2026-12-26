@@ -262,14 +262,14 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		return err
 	}
 	var body io.Reader
-	upload, restoring := in.(*restoreBody)
+	upload, uploading := in.(uploadBody)
 	dst, downloading := out.(io.Writer)
-	if restoring || downloading {
+	if uploading || downloading {
 		client := *hc
 		client.Timeout = 15 * time.Minute
 		hc = &client
 	}
-	if restoring {
+	if uploading {
 		body = upload.reader()
 	} else if in != nil {
 		b, _ := json.Marshal(in)
@@ -279,8 +279,9 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	if err != nil {
 		return err
 	}
-	if restoring {
-		req.Header.Set("Content-Type", upload.contentType)
+	if uploading {
+		req.Header.Set("Content-Type", upload.mime())
+		req.ContentLength = upload.length()
 	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

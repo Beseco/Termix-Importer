@@ -1,6 +1,7 @@
 #!/bin/sh
 # Update der Zentrale mit echten Containern prüfen: 3.2 mit Daten -> 3.3 (Konsole) -> 3.4 (Update-Paket), abgelehnte
 # Pakete, Rückkehr bei defekter Fassung und harter Abbruch mitten im Wechsel.
+# Der Ablauf „raxoon“ lädt die Pakete so hoch, wie Raxoon es tut (central_update_test.go).
 # Aufruf im Projektordner:  tools/test-update-zentrale.sh   Räumt danach auf.
 # Die Abläufe laufen gleichzeitig, jeder in eigenem Container mit eigenem Unterordner im Test-Datenspeicher; zusammen knapp zwei Minuten.
 # Die Zentralen laufen aus eigenen Images mit eigenem Datenspeicher, nie mit den Volumes von Klaus (sie schreiben nach /data).
@@ -39,6 +40,11 @@ bau 3.3.0   # füllt den Zwischenspeicher für die beiden anderen
 bau 3.4.0 & p2=$!
 bau 3.5.0 & p3=$!
 wait $p1; wait $p2; wait $p3
+# Raxoon selbst (Hauptpaket) als Testprogramm unter Linux: updates.go ohne die Windows-eigene Zeile (siehe CLAUDE.md).
+# Hier und nicht erst im Ablauf, sonst bremst das Übersetzen die übrigen Abläufe bis über ihre Zeitgrenzen.
+touch /tmp/index.html; sed "s/syscall.SysProcAttr{[^}]*}/syscall.SysProcAttr{}/" updates.go > /tmp/updates.go
+echo "{\"Replace\":{\"$PWD/updates.go\":\"/tmp/updates.go\",\"$PWD/frontend/dist/index.html\":\"/tmp/index.html\"}}" > /tmp/o.json
+CGO_ENABLED=0 go test -c -overlay /tmp/o.json -o $b/raxoon.test .
 cp $b/3.4.0/*.rxu $b/gut.rxu; cp $b/3.5.0/*.rxu $b/gut2.rxu; cp $b/3.3.0/*.rxu $b/alt.rxu
 flags="-X termix-explorer/internal/zentraleupdate.testKey=$RAXOON_TEST_UPDATE_KEY"
 go build -buildvcs=false -ldflags "$flags" -o $b/updatepaket ./tools/updatepaket
@@ -83,7 +89,7 @@ start() { # <Image>
 }
 api() { # von außen, aus einem anderen Container
 	p=$1; shift
-	docker exec $N-helfer curl -ksS -m 2 -H "Authorization: Bearer $TOKEN" "$@" "https://$C:8443/api/v1/$p"
+	docker exec $N-helfer curl -ksS -m 5 -H "Authorization: Bearer $TOKEN" "$@" "https://$C:8443/api/v1/$p"
 }
 im_volumen() { docker exec -i -w /v/$C $N-helfer sh -c "$1"; }   # Arbeitsordner ist /data des Containers
 laeuft() { # <Version> <Sekunden>
@@ -144,6 +150,22 @@ ablauf_zeit() { # <Sekunden> nach der Annahme hart beendet: Es läuft immer eine
 	r=$(im_volumen 'ls update'); case "$r" in *wechsel.json*|*neu.update*) fehler "Reste: $r" ;; esac
 }
 
+ablauf_raxoon() { # Hochladen aus Raxoon mit central_update_test.go
+	start 3.3; laeuft 3.3.0 20; anlegen 3.3.0
+	json='Content-Type: application/json'
+	api hosts -H "$json" -d '{"name":"bestand-server","ip":"192.0.2.1","folder":"Bestand"}' >/dev/null
+	docker exec $C /server benutzer-anlegen --admin --ohne-passwort chef >/dev/null
+	docker exec $C /server benutzer-anlegen --ohne-passwort kollege >/dev/null
+	for n in chef kollege; do
+		id=$(api users | grep -o "\"id\":[0-9]*,\"account\":\"$n\"" | grep -o '[0-9]*' | head -1)
+		api "users/$id/password" -X PUT -H "$json" -d '{"password":"Startpasswort-1"}' >/dev/null
+	done
+	api grants -H "$json" -d "{\"groupId\":$(api groups | grep -o '{[^}]*Zentrale-Betreiber[^}]*' | grep -o '"id":[0-9]*' | cut -d: -f2),\"folder\":\"Bestand\",\"perm\":\"connect\"}" >/dev/null
+	docker run --rm --name $C-client --network $N -e RAXOON_UPDATE_ZENTRALE=https://$C:8443 -e RAXOON_UPDATE_PAKETE="$ROOT/$B" --volumes-from klaus \
+		-w "$ROOT" golang:1.26 "$B/raxoon.test" -test.v -test.run CentralUpdate || fehler "Hochladen aus Raxoon"
+	neustarts
+}
+
 docker network create $N >/dev/null
 docker volume create $N >/dev/null
 docker run --rm -u 0 -v $N:/v --entrypoint chown $HELFER 65532 /v
@@ -156,6 +178,7 @@ pids=
 # NUR=<Teil des Namens> beschränkt auf einzelne Abläufe (zur Fehlersuche).
 los() { n=$1; shift; case "$n" in *"${NUR:-}"*) ;; *) return 0 ;; esac; (C=$N-$n; docker exec $N-helfer mkdir -p /v/$C; "$@") >"$B/$n.log" 2>&1 & pids="$pids $!:$n"; }
 los update ablauf_update
+los raxoon ablauf_raxoon
 los defekt ablauf_defekt defekt
 los haengt ablauf_defekt haengt
 for n in 1 2 3; do los abbruch-$n ablauf_abbruch; done

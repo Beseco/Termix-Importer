@@ -204,6 +204,7 @@ func (s *server) routes() http.Handler {
 	s.adminRoutes(mux, v)
 	s.exportRoutes(mux, v)
 	s.credentialRoutes(mux, v)
+	s.updateRoutes(mux, v)
 	return noStore(mux)
 }
 

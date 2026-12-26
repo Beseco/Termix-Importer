@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+
+	"termix-explorer/internal/zentraleupdate"
 )
 
 // Sichern und Wiederherstellen der Datenbank (nur Verwalter).
@@ -246,10 +248,14 @@ func (s *server) restoreUpload(w http.ResponseWriter, r *http.Request, p *princi
 		return
 	}
 	if !s.restoreMu.TryLock() {
-		failMsg(w, 409, "Es läuft bereits eine Wiederherstellung.")
+		failMsg(w, 423, msgOccupied)
 		return
 	}
 	defer s.restoreMu.Unlock()
+	if zentraleupdate.NewStore(s.cfg.DataDir).Busy() {
+		failMsg(w, 423, zentraleupdate.ErrBusy.Error()+".")
+		return
+	}
 	rc := http.NewResponseController(w)
 	rc.SetReadDeadline(time.Now().Add(30 * time.Minute))
 	rc.SetWriteDeadline(time.Now().Add(30 * time.Minute))

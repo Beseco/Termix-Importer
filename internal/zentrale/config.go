@@ -39,6 +39,9 @@ type Config struct {
 	// ExportKey unterschreibt Exportdateien (Ed25519). Liegt nur im Datenvolumen, nie in der Datenbank.
 	ExportKey ed25519.PrivateKey `json:"-"`
 
+	// UpdateKey prüft Update-Pakete (zentraleupdate.Key). Leer: Es werden keine angenommen.
+	UpdateKey ed25519.PublicKey `json:"-"`
+
 	// MasterKey verschlüsselt die Team-Zugänge (32 Byte, ReadMasterKey). Leer: Team-Zugänge sind aus.
 	MasterKey []byte `json:"-"`
 	// MasterKeyProblem: Es ist ein Hauptschlüssel eingerichtet, aber nicht lesbar. Alles andere läuft weiter.

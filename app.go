@@ -47,6 +47,8 @@ type App struct {
 	access  map[int]hostsource.HostAccess // what the Zentrale allows per host (nil without Zentrale)
 	central *centralHandle
 
+	centralUpd centralUpdate
+
 	// One instance each: their mutex guards the files behind them.
 	vault *logins.HostVault
 	trust *logins.Trust

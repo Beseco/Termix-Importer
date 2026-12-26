@@ -38,10 +38,20 @@ const TempPattern = ".eingang-*"
 // ErrBusy: Es wartet schon ein Update, oder der Wechsel läuft.
 var ErrBusy = errors.New("Es läuft bereits ein Update der Zentrale")
 
+// Check prüft Unterschrift, Version und System. Dafür genügen die ersten HeadSize Bytes eines Pakets;
+// ob das Programm dahinter unversehrt ist, stellt erst Accept fest.
+func Check(r io.Reader, key ed25519.PublicKey, current string) (Header, error) {
+	h, err := ReadHeader(r, key)
+	if err == nil {
+		err = h.Suitable(current, runtime.GOOS, runtime.GOARCH)
+	}
+	return h, err
+}
+
 // Accept prüft ein Paket vollständig und legt es für den Starter bereit, der dann von selbst wechselt.
 // Bei einem Fehler bleibt alles, wie es war. current ist die Version der laufenden Zentrale.
 func (s Store) Accept(r io.Reader, key ed25519.PublicKey, current string) (Header, error) {
-	if s.busy() {
+	if s.Busy() {
 		return Header{}, ErrBusy
 	}
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
@@ -55,11 +65,8 @@ func (s Store) Accept(r io.Reader, key ed25519.PublicKey, current string) (Heade
 	defer tmp.Close()
 	// Die Unterschrift steht am Anfang: Fremdes wird abgelehnt, bevor es Platz belegt.
 	in := io.TeeReader(r, tmp)
-	h, err := ReadHeader(in, key)
+	h, err := Check(in, key, current)
 	if err != nil {
-		return h, err
-	}
-	if err := h.Suitable(current, runtime.GOOS, runtime.GOARCH); err != nil {
 		return h, err
 	}
 	if err := Extract(io.Discard, in, h); err != nil {
@@ -68,7 +75,7 @@ func (s Store) Accept(r io.Reader, key ed25519.PublicKey, current string) (Heade
 	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		return h, err
 	}
-	if s.busy() {
+	if s.Busy() {
 		return h, ErrBusy
 	}
 	if err := os.Rename(tmp.Name(), s.Pending()); err != nil {
@@ -77,7 +84,8 @@ func (s Store) Accept(r io.Reader, key ed25519.PublicKey, current string) (Heade
 	return h, SyncDir(s.Dir)
 }
 
-func (s Store) busy() bool {
+// Busy: Ein Paket wartet auf den Wechsel, oder er läuft.
+func (s Store) Busy() bool {
 	for _, f := range []string{s.Pending(), s.Journal()} {
 		if _, err := os.Lstat(f); err == nil {
 			return true

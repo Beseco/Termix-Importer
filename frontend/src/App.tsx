@@ -218,7 +218,7 @@ export default function App() {
                                         {page === 'sync' && <SyncPage/>}
                                         {page === 'history' && <HistoryPage/>}
                                         {page === 'settings' && <SettingsPage onSaved={reloadSettings}/>}
-                                        {page === 'admin' && <AdminPage/>}
+                                        {page === 'admin' && <AdminPage onLogin={() => setPage('hosts')}/>}
                                         {page === 'account' && <AccountPage onSignedOut={() => { reloadSettings(); setPage('hosts') }}/>}
                                     </Suspense>
                                 </ErrorBoundary>

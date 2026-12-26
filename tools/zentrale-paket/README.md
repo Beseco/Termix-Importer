@@ -62,6 +62,9 @@ Programm. Die Zentrale prüft die Unterschrift, sichert die Datenbank, wechselt 
 bisherigen Version samt Daten zurück. **Von 3.2 auf 3.3 geht es noch einmal nur über den Weg oben**, 3.2 kennt
 Update-Pakete nicht.
 
+Am einfachsten in Raxoon: **Zentrale verwalten → Aktualisieren → „Update-Paket wählen…“** (nur Admins der Zentrale).
+Direkt am Server geht es so:
+
 ```bash
 docker compose cp raxoon-zentrale-update-<Version>.rxu raxoon-zentrale:/data/update.rxu
 docker compose exec raxoon-zentrale /server update-einspielen /data/update.rxu

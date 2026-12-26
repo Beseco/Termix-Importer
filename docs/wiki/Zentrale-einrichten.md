@@ -50,7 +50,15 @@ cd raxoon-zentrale && docker compose up --build -d
 
 > **Der Schritt von 3.2 auf 3.3 braucht noch einmal den Weg über die Konsole (oben).** Eine Zentrale 3.2 kennt Update-Pakete nicht. Erst ab 3.3 kann sie sich selbst aktualisieren.
 
-Ab 3.3 gibt es zu jeder Version ein **Update-Paket** `raxoon-zentrale-update-<Version>.rxu`. Es enthält nur das neue Programm, keine Daten und keine Einstellungen. Das Hochladen über Raxoon folgt; bis dahin geht es am Server mit den zwei Befehlen unter „Technische Details“.
+Ab 3.3 gibt es zu jeder Version ein **Update-Paket** `raxoon-zentrale-update-<Version>.rxu`. Es enthält nur das neue Programm, keine Daten und keine Einstellungen. So geht es in Raxoon, auch wenn der Server kein Internet hat:
+
+1. Das Update-Paket auf einem PC mit Internet von der Release-Seite herunterladen und auf den eigenen PC legen.
+2. **„Zentrale verwalten → Aktualisieren“** öffnen (nur für Admins der Zentrale) und **„Update-Paket wählen…“** drücken. Die Zentrale prüft das Paket; noch ist nichts verändert.
+3. Raxoon zeigt die alte und die neue Version. Mit **„Jetzt aktualisieren“** bestätigen.
+4. Raxoon zeigt den Fortschritt und meldet, ob die neue Version läuft oder die Zentrale zur bisherigen zurückgekehrt ist, mit dem Grund. Nach sechs Minuten ohne Antwort hört es auf zu warten; das Update auf dem Server läuft davon unabhängig weiter.
+5. Danach neu anmelden. Das gilt für alle Kollegen, außer mit „Angemeldet bleiben“. Offene Verbindungen zu Servern laufen weiter.
+
+Am besten einen Zeitpunkt wählen, zu dem niemand gerade etwas in der Zentrale ändert. Es läuft immer nur ein Update gleichzeitig. Jeder Versuch steht im Protokoll der Zentrale, auch ein abgelehnter („update-hochgeladen“, „update-abgelehnt“).
 
 Was die Zentrale dabei selbst tut:
 
@@ -181,7 +189,7 @@ Raxoon löscht die gemerkte Liste außerdem, sobald es merkt, dass die Zentrale 
 ## Technische Details
 
 - Das Paket baut `tools/zentrale-release-paket.sh` aus den Vorlagen in `tools/zentrale-paket`. Die Daten liegen im Volume `daten` unter `/data`.
-- Update-Paket am Server einspielen (ab 3.3), im Ordner `raxoon-zentrale`:
+- Update-Paket ohne Raxoon direkt am Server einspielen (ab 3.3), im Ordner `raxoon-zentrale`:
   ```bash
   docker compose cp raxoon-zentrale-update-<Version>.rxu raxoon-zentrale:/data/update.rxu
   docker compose exec raxoon-zentrale /server update-einspielen /data/update.rxu

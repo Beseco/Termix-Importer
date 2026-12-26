@@ -451,6 +451,70 @@ export namespace logins {
 
 export namespace main {
 	
+	export class CentralUpdateOffer {
+	    file: string;
+	    version: string;
+	    current: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateOffer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.version = source["version"];
+	        this.current = source["current"];
+	    }
+	}
+	export class CentralUpdateResult {
+	    ok: boolean;
+	    version: string;
+	    message: string;
+	    backup: string;
+	    loginNeeded: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.version = source["version"];
+	        this.message = source["message"];
+	        this.backup = source["backup"];
+	        this.loginNeeded = source["loginNeeded"];
+	    }
+	}
+	export class CentralUpdateState {
+	    supported: boolean;
+	    version: string;
+	    ready: boolean;
+	    busy: boolean;
+	    lastTime: string;
+	    lastFrom: string;
+	    lastTo: string;
+	    lastOk: boolean;
+	    lastMessage: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.version = source["version"];
+	        this.ready = source["ready"];
+	        this.busy = source["busy"];
+	        this.lastTime = source["lastTime"];
+	        this.lastFrom = source["lastFrom"];
+	        this.lastTo = source["lastTo"];
+	        this.lastOk = source["lastOk"];
+	        this.lastMessage = source["lastMessage"];
+	    }
+	}
 	export class CentralVersionInfo {
 	    version: string;
 	    outdated: boolean;

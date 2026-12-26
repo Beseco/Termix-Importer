@@ -24,8 +24,10 @@ const (
 	product    = "raxoon-zentrale"
 	maxHeader  = 4096
 	MaxProgram = 200 << 20
+	// HeadSize: In so vielen Bytes am Anfang steht alles außer dem Programm.
+	HeadSize = maxHeader + 128
 	// MaxPackage begrenzt eine Paketdatei als Ganzes.
-	MaxPackage = MaxProgram + maxHeader + 128
+	MaxPackage = MaxProgram + HeadSize
 )
 
 // FileName ist der Name des Pakets in einer Veröffentlichung.

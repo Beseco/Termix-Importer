@@ -54,6 +54,18 @@ export function CentralProbe(arg1) {
   return window['go']['main']['App']['CentralProbe'](arg1);
 }
 
+export function CentralUpdateChoose() {
+  return window['go']['main']['App']['CentralUpdateChoose']();
+}
+
+export function CentralUpdateStart(arg1) {
+  return window['go']['main']['App']['CentralUpdateStart'](arg1);
+}
+
+export function CentralUpdateStatus() {
+  return window['go']['main']['App']['CentralUpdateStatus']();
+}
+
 export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
