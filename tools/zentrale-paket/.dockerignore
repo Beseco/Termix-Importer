@@ -1,0 +1,3 @@
+# Geheimnisse (Betreiber-Token, Hauptschlüssel) gehören nicht in den Bau des Images.
+.env
+sync

@@ -25,7 +25,7 @@ fi
 for n in raxoon-zentrale raxoon-starter; do
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "$flags" -o "$p/$n" "./cmd/$n"
 done
-cp tools/zentrale-paket/Dockerfile tools/zentrale-paket/.env.example "$p/"
+cp tools/zentrale-paket/Dockerfile tools/zentrale-paket/.dockerignore tools/zentrale-paket/.env.example "$p/"
 cp tools/zentrale-paket/sync/* "$p/sync/"
 sed "s/@VERSION@/$v/g" tools/zentrale-paket/README.md > "$p/README.md"
 # Das Image bekommt die Version als Namen, damit man den laufenden Stand erkennt.

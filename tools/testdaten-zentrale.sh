@@ -20,7 +20,9 @@ post hosts '{"name":"Tier2-Anwendungsserver","ip":"192.0.2.12","port":22,"folder
 post hosts '{"name":"Tier1-Datenbankserver","ip":"192.0.2.11","port":22,"folder":"Firma / Server","tags":["tier1"]}' >/dev/null
 post hosts '{"name":"Tier0-Domaenencontroller","ip":"192.0.2.10","port":3389,"folder":"Firma / Server","tags":["tier0"]}' >/dev/null
 
-alle=$(post groups '{"name":"Alle Kollegen"}')
+# „Alle Kollegen“ ist seit 3.2 eingebaut und enthält jeden Benutzer von selbst.
+alle=$(curl -ksS -f -H "$T" "$api/groups" | tr '{' '\n' | grep '"name":"Alle Kollegen"' | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+[ -n "$alle" ] || { echo "Gruppe „Alle Kollegen“ nicht gefunden (Zentrale älter als 3.2?)" >&2; exit 1; }
 verw=$(post groups '{"name":"Verwalter"}')
 betr=$(post groups '{"name":"Zentrale-Betreiber","admin":true}')
 post grants "{\"groupId\":$alle,\"folder\":\"Firma\",\"perm\":\"connect\"}" >/dev/null
@@ -30,7 +32,6 @@ nach=$(post users '{"account":"Nachname"}')
 t0=$(post users '{"account":"T0-Nachname"}')
 koll=$(post users '{"account":"Kollege"}')
 vw=$(post users '{"account":"Verwalter"}')
-for u in "$nach" "$t0" "$koll" "$vw"; do post0 "groups/$alle/members" "{\"userId\":$u}"; done
 post0 "groups/$verw/members" "{\"userId\":$nach}"
 post0 "groups/$verw/members" "{\"userId\":$vw}"
 post0 "groups/$betr/members" "{\"userId\":$vw}"
