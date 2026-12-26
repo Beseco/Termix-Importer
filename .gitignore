@@ -9,3 +9,4 @@ frontend/package.json.md5
 *.log
 .claude/
 build/testprogramm
+/build/.cache/

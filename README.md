@@ -227,7 +227,7 @@ oder mit `hosts/open:<Host-ID>` direkt eine Sitzung. `RAXOON_EMBEDTEST=1` zusamm
 
 ## Entwicklung
 
-Voraussetzungen: Go ≥ 1.26, Node.js ≥ 20, Wails CLI v2 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1`).
+Voraussetzungen: Go mindestens in der Fassung aus `go.mod` (Download: go.dev/dl), Node.js ≥ 20, Wails CLI v2 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1`).
 
 ```
 wails dev                                   # Entwicklung mit Hot-Reload

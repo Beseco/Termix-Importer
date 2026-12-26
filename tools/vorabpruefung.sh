@@ -18,7 +18,12 @@ drun() { # Go-Kommando im Container, Projekt über „klaus“ eingebunden
 	docker run --rm --volumes-from klaus -v test-termix-explorer-gocache:/root/.cache/go-build -v test-termix-explorer-gomod:/go/pkg/mod -w "$ROOT" "$@"
 }
 
-schritt "0/6 Quellordner sauber (Übernahme nach main)"
+# Läufe, die Dateien im Projekt schreiben, laufen als Projekt-Benutzer. Ihr Zwischenspeicher liegt in build/.cache (nicht in Git;
+# der Punkt am Anfang hält ihn aus „./...“ heraus), sonst würde jeder dieser Schritte alles neu laden und übersetzen.
+mkdir -p build/.cache
+ALS_ICH="-u $(id -u):$(id -g) -e HOME=/tmp -e GOCACHE=$ROOT/build/.cache/go -e GOPATH=$ROOT/build/.cache/gopath -e GOFLAGS=-modcacherw"
+
+schritt "0/7 Quellordner sauber (Übernahme nach main)"
 # Dateien, die nicht dem Projekt-Benutzer gehören (z. B. von einem Docker-Lauf als root erzeugt) und noch nicht
 # in Git sind, lassen sich später nicht löschen und blockieren die Übernahme nach main
 # („untracked working tree files would be overwritten“, Fehler #2285). Ausgaben gehören nach build/.
@@ -29,7 +34,7 @@ done)
 [ -z "$fremd" ] || fehler "Unversionierte Dateien gehören einem anderen Benutzer und blockieren die Übernahme nach main: $(echo "$fremd" | head -5 | tr '\n' ' ')– Docker-Läufe, die Dateien schreiben, mit -u \$(id -u):\$(id -g) starten oder nach build/ schreiben."
 echo "Keine fremden unversionierten Dateien"
 
-schritt "1/6 Versionsnummer und Update-Adressen"
+schritt "1/7 Versionsnummer und Update-Adressen"
 v_app=$(sed -n 's/^const Version = "\(.*\)"/\1/p' app.go)
 v_wails=$(sed -n 's/.*"productVersion": *"\([^"]*\)".*/\1/p' wails.json)
 [ -n "$v_app" ] && [ -n "$v_wails" ] || fehler "Versionsnummer in app.go oder wails.json nicht gefunden."
@@ -49,24 +54,59 @@ grep -q 'tools/zentrale-release-paket.sh' .github/workflows/release-v2.yml && gr
 grep -q 'tools/zentrale-update-paket.sh' .github/workflows/release-v2.yml && grep -qF '$paket "$paket.sha256" $update' .github/workflows/release-v2.yml && grep -qF 'RAXOON_RELEASE_KEY: ${{ secrets.RAXOON_RELEASE_KEY }}' .github/workflows/release-v2.yml || fehler "Die Release-Aktion unterschreibt das Update-Paket der Zentrale nicht mehr oder hängt es nicht an."
 echo "Release hängt zusätzlich TermixExplorer.exe an und baut v2.* und v3.*"
 
-schritt "2/6 Oberfläche bauen"
+schritt "2/7 Go-Version und bekannte Sicherheitslücken"
+# Die Release-Aktion baut genau mit der Version aus der go-Zeile in go.mod. Bis 3.2 war das die alte 1.26.0 (Todo #2593).
+grep -q '^toolchain ' go.mod && fehler "go.mod hat eine toolchain-Zeile. Die Release-Aktion beachtet nur die go-Zeile; dort gehört die Version hin."
+v_go=$(sed -n 's/^go \([0-9.]*\)$/\1/p' go.mod)
+reihe=${v_go%.*}
+[ "$IMG" = "golang:$reihe" ] || fehler "go.mod verlangt Go $v_go, geprüft wird aber mit $IMG."
+stand=$(curl -fsSL --max-time 30 'https://go.dev/dl/?mode=json' | sed -n 's/^ *"version": "go\([0-9.]*\)",*$/\1/p' | sort -u) && [ -n "$stand" ] || fehler "Die aktuelle Go-Version lässt sich nicht abfragen (go.dev)."
+neu=$(echo "$stand" | grep "^$reihe\." || true)
+[ -n "$neu" ] || fehler "Go $reihe bekommt keine Sicherheitskorrekturen mehr (aktuell: $(echo $stand)). Auf eine neuere Reihe wechseln."
+[ "$v_go" = "$neu" ] || fehler "go.mod nennt Go $v_go, aktuell ist $neu. In go.mod die Zeile „go $v_go“ auf „go $neu“ ändern."
+docker pull -q $IMG >/dev/null || fehler "Das Image $IMG lässt sich nicht laden."
+ist=$(docker run --rm $IMG go env GOVERSION)
+[ "$ist" = "go$v_go" ] || fehler "Das Image $IMG enthält $ist statt go$v_go. Neue Go-Fassungen kommen dort manchmal erst nach einigen Stunden an."
+echo "Go $v_go ist die aktuelle Fassung"
+# Meldet nur Lücken, die unser Code wirklich erreicht: Server (Linux), Raxoon (Windows) und Oberfläche gleichzeitig.
+mkdir -p build frontend/dist && { [ -f frontend/dist/index.html ] || touch frontend/dist/index.html; }
+luecken() { # <GOOS> <Argumente für govulncheck>
+	os=$1; shift
+	drun -e CGO_ENABLED=0 $IMG sh -c 'os=$1; shift; GOBIN=/tmp go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && GOOS=$os GOARCH=amd64 /tmp/govulncheck "$@"' sh "$os" "$@"
+}
+luecken linux ./internal/... ./cmd/... >build/luecken-linux.log 2>&1 & p1=$!
+luecken windows -tags desktop,production ./... >build/luecken-windows.log 2>&1 & p2=$!
+(cd frontend && npm audit) >build/luecken-oberflaeche.log 2>&1 & p3=$!
+schlecht=
+wait $p1 || schlecht="$schlecht linux"
+wait $p2 || schlecht="$schlecht windows"
+wait $p3 || schlecht="$schlecht oberflaeche"
+for n in $schlecht; do printf '\n-- %s\n' "$n"; cat "build/luecken-$n.log"; done
+[ -z "$schlecht" ] || fehler "Bekannte Sicherheitslücken gefunden oder Prüfung nicht möglich:$schlecht (Ausgabe oben)."
+echo "Keine erreichbaren bekannten Lücken (Server, Windows-Programm, Oberfläche)"
+
+schritt "3/7 Oberfläche bauen"
 (cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
 echo "Oberfläche gebaut"
 
-schritt "3/6 Tests der Pakete unter internal/"
-drun $IMG sh -c "go test -count=1 ./internal/... ./cmd/... ./tools/raxoon-anmelden/... ./tools/updatepaket/..." || fehler "Tests unter internal/ fehlgeschlagen."
-
-schritt "4/6 Tests des Hauptpakets (mit Windows-freiem Ersatz für updates.go)"
-drun -e CGO_ENABLED=0 $IMG sh -c '
+schritt "4/7 und 5/7 Tests: Pakete unter internal/ und Hauptpaket (mit Windows-freiem Ersatz für updates.go)"
+# Beide Teile hängen nicht voneinander ab und laufen gleichzeitig. Testdaten liegen im Arbeitsspeicher: deutlich schneller.
+mkdir -p frontend/dist && { [ -f frontend/dist/index.html ] || touch frontend/dist/index.html; }
+drun --tmpfs /tmp:exec,mode=1777 $IMG sh -c "go test -count=1 ./internal/... ./cmd/... ./tools/raxoon-anmelden/... ./tools/updatepaket/..." >build/tests-pakete.log 2>&1 & p1=$!
+drun --tmpfs /tmp:exec,mode=1777 -e CGO_ENABLED=0 $IMG sh -c '
 	set -e
 	t=$(mktemp -d)
 	sed "s/&syscall.SysProcAttr{[^}]*}/\&syscall.SysProcAttr{}/" updates.go > $t/updates.go
 	printf "{\"Replace\":{\"%s/updates.go\":\"%s/updates.go\"}}" "$PWD" "$t" > $t/overlay.json
-	mkdir -p frontend/dist && [ -f frontend/dist/index.html ] || touch frontend/dist/index.html
 	go test -count=1 -overlay=$t/overlay.json .
-' || fehler "Tests des Hauptpakets fehlgeschlagen."
+' >build/tests-hauptpaket.log 2>&1 & p2=$!
+r1=0; wait $p1 || r1=1
+r2=0; wait $p2 || r2=1
+cat build/tests-pakete.log build/tests-hauptpaket.log
+[ $r1 = 0 ] || fehler "Tests unter internal/ fehlgeschlagen."
+[ $r2 = 0 ] || fehler "Tests des Hauptpakets fehlgeschlagen."
 
-schritt "5/6 Windows-Programm vorab bauen und prüfen"
+schritt "6/7 Windows-Programm vorab bauen und prüfen"
 # Ohne Windows-Ressource (.syso) zeigt Windows nur das Standard-Symbol (Todo #2291). „wails build“ erzeugt sie
 # in der Release-Aktion; hier ohne Wails mit go-winres: Symbol, Manifest und Versionsinfo wie bei Wails.
 # Das Symbol muss unter der Nummer 3 liegen: Nur dort sucht Wails es für die Titelleiste (Todo #2502).
@@ -90,9 +130,10 @@ cat > "$res/winres.json" <<JSON
   }}}
 }
 JSON
-drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@latest && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
+drun $ALS_ICH -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@latest && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
 [ -s rsrc_windows_amd64.syso ] || fehler "Windows-Ressource fehlt nach go-winres."
 drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/Raxoon.exe . && ls -l build/testprogramm/Raxoon.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
+drun $IMG go version build/testprogramm/Raxoon.exe | grep -q "go$v_go\$" || fehler "Raxoon.exe wurde nicht mit Go $v_go gebaut."
 rm -f rsrc_windows_amd64.syso
 # Symbol-Prüfung: Die EXE muss Symbolgruppen enthalten, sonst zeigt Windows das Standard-Symbol.
 drun -u "$(id -u):$(id -g)" $IMG sh -c "$ROOT/build/testprogramm/bin/go-winres extract --dir $res/extrakt build/testprogramm/Raxoon.exe" >/dev/null || fehler "Die EXE enthält keine Windows-Ressource (Symbol fehlt)."
@@ -101,12 +142,13 @@ drun -u "$(id -u):$(id -g)" $IMG sh -c "$ROOT/build/testprogramm/bin/go-winres e
 tr -d ' \n\r\t' < "$res"/extrakt/winres.json | grep -q '"RT_GROUP_ICON":{"#3":' || fehler "Das Programmsymbol liegt nicht unter der Nummer 3 – oben links in der Titelleiste bliebe es leer (Todo #2502)."
 echo "Symbol (auch für die Titelleiste), Manifest und Versionsinfo sind in der EXE eingebettet"
 
-schritt "6/6 Zentrale bauen (Linux)"
+schritt "7/7 Zentrale bauen (Linux)"
 drun -e GOOS=linux -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-zentrale ./cmd/raxoon-zentrale && go build -buildvcs=false -trimpath -ldflags '-s -w -X main.version=$v_app' -o build/testprogramm/raxoon-starter ./cmd/raxoon-starter && ls -l build/testprogramm/raxoon-zentrale build/testprogramm/raxoon-starter" || fehler "Die Zentrale lässt sich nicht bauen."
+[ "$(drun $IMG go version build/testprogramm/raxoon-zentrale build/testprogramm/raxoon-starter | grep -c "go$v_go\$")" = 2 ] || fehler "Die Zentrale wurde nicht mit Go $v_go gebaut."
 # Dasselbe Skript baut in der Release-Aktion das Server-Paket für GitHub.
-drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG tools/zentrale-release-paket.sh "$v_app" build/testprogramm/release-paket || fehler "Das Server-Paket der Zentrale lässt sich nicht zusammenstellen."
+drun $ALS_ICH $IMG tools/zentrale-release-paket.sh "$v_app" build/testprogramm/release-paket || fehler "Das Server-Paket der Zentrale lässt sich nicht zusammenstellen."
 # Update-Paket: derselbe Schritt wie in der Release-Aktion, mit einem Wegwerfschlüssel. Der echte liegt nur bei GitHub.
-drun -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath $IMG sh -c '
+drun $ALS_ICH $IMG sh -c '
 	set -e
 	v=$1; d=build/testprogramm/release-paket; k=$(mktemp -d)
 	go run -buildvcs=false ./tools/updatepaket erzeugen $k >/dev/null

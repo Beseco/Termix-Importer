@@ -31,8 +31,12 @@ for c in $N $N-sprung; do
 done
 docker run -d --name $N-zentrale --network $N -v $N:/k:ro -e RAXOON_TRUST=test -e RAXOON_AUTH=geraet \
 	-e RAXOON_ADMIN_TOKEN=betreiber-test-token-1234 -e RAXOON_MASTER_KEY_FILE=/k/hauptschluessel $N-zentrale >/dev/null
-sleep 2
-docker logs $N-zentrale 2>&1 | grep Team-Zug
+# Unter Last braucht der Start länger als sonst: bis zu 30 Sekunden auf die Meldung warten.
+i=0
+until docker logs $N-zentrale 2>&1 | grep Team-Zug; do
+	i=$((i+1)); [ $i -lt 60 ] || { echo "Die Zentrale startet nicht:" >&2; docker logs $N-zentrale >&2; exit 1; }
+	sleep 0.5
+done
 # Hauptpaket unter Linux: updates.go ohne die Windows-eigene Zeile (siehe CLAUDE.md).
 docker run --rm --network $N -e RAXOON_TEAM_ZENTRALE=https://$N-zentrale:8443 -e RAXOON_TEAM_SERVER=$N -e RAXOON_TEAM_SPRUNG=$N-sprung -e RAXOON_KEYS=/k \
 	-v $N:/k:ro -e CGO_ENABLED=0 --volumes-from klaus \

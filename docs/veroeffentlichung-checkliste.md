@@ -65,7 +65,7 @@ Ein Tag und ein Release sollten nur der Mensch löschen. Klaus setzt und löscht
 ### Technische Details
 
 **Vorab-Prüfung** (auf der Klaus-VM, Docker nötig):
-`tools/vorabpruefung.sh` prüft Version (`app.go` und `wails.json`), Update-Adressen, die Release-Aktion (`.github/workflows/release-v2.yml` mit `v3.*`, `TermixExplorer.exe` und dem Server-Paket der Zentrale), baut dieses Paket probeweise, Bau, Tests und den Windows-Vorabbau mit Symbol und Versionsinfo.
+`tools/vorabpruefung.sh` prüft Version (`app.go` und `wails.json`), Update-Adressen, ob `go.mod` die aktuelle Go-Fassung nennt (die Release-Aktion baut genau damit), bekannte Sicherheitslücken (`govulncheck`, `npm audit`; braucht Internet), die Release-Aktion (`.github/workflows/release-v2.yml` mit `v3.*`, `TermixExplorer.exe` und dem Server-Paket der Zentrale), baut dieses Paket probeweise, Bau, Tests und den Windows-Vorabbau mit Symbol und Versionsinfo.
 
 **Release-Schlüssel:** Werkzeug `tools/updatepaket` (`erzeugen`, `packen`, `pruefen`), öffentlicher Teil in `internal/zentraleupdate/release.pub`. `tools/zentrale-update-paket.sh` unterschreibt in der Release-Aktion und bricht ab, wenn das Secret `RAXOON_RELEASE_KEY` fehlt oder nicht zum öffentlichen Teil passt. Die Vorab-Prüfung spielt denselben Schritt mit einem Wegwerfschlüssel durch; er gilt nur in Testbauten.
 

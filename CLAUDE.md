@@ -8,6 +8,7 @@
 - Wenn ein Test durch den User nötig ist: konkrete Checkliste ausgeben und auf Antwort warten.
 
 ## Projektwissen
+- **Go-Version:** Die `go`-Zeile in `go.mod` nennt immer die neueste Fassung der Reihe (z. B. `go 1.26.12`); genau diese nimmt die Release-Aktion (`setup-go` v5 beachtet keine `toolchain`-Zeile). `tools/vorabpruefung.sh` bricht ab, wenn sie veraltet ist oder `govulncheck`/`npm audit` erreichbare Lücken melden. Meldet ein Docker-Lauf „go.mod requires go >= …“, das Image neu laden: `docker pull golang:1.26` (auch `golang:1.26-alpine`).
 - **Technik:** Go 1.26 + Wails 2.17 + React/Vite (Fluent UI 2). Windows-Programm (`TermixExplorer.exe`); Quellcode liegt im Hauptordner (`app.go`, `internal/`, `frontend/`, `cmd/termix-sync`). Versionsnummer in `app.go` und `wails.json`.
 - **Sprache:** Deutsch (Oberfläche, Doku, Commit-Nachrichten, Logbuch).
 - **Alte Version:** Termix Importer 1.x (Python) wurde entfernt, liegt im Tag `v1-final`.
