@@ -28,8 +28,8 @@ import (
 
 // schemaVersion steht als PRAGMA user_version in der Datenbank. Eine Sicherung mit höherer Version stammt von
 // einer neueren Zentrale und wird nicht eingespielt. Version 0 sind Stände vor Einführung der Zahl.
-// Version 2: Team-Zugänge.
-const schemaVersion = 2
+// Version 2: Team-Zugänge. Version 3: Tier am Team-Zugang; ein Programm, das ihn nicht kennt, würde ihn nicht prüfen.
+const schemaVersion = 3
 
 const (
 	restoreMaxBody = 1 << 30 // 1 GB; Größe der hochgeladenen Sicherungsdatei
@@ -336,6 +336,9 @@ func (s *server) replaceDB(ctx context.Context, file string) error {
 		return errors.New("Integritätsprüfung nach dem Einspielen fehlgeschlagen")
 	}
 	if err := initSchema(s.db); err != nil {
+		return err
+	}
+	if err := fillCredentialTiers(ctx, s.db, s.cfg); err != nil {
 		return err
 	}
 	// Eine alte Sicherung darf widerrufene Anmeldungen nicht zurückbringen.

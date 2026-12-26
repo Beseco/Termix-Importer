@@ -426,6 +426,11 @@ func TestTeamLoginReal(t *testing.T) {
 	wantTeam(t, terminal(a, badPw), badPw, "das Passwort des Team-Zugangs „Falsch“ abgelehnt")
 	wantTeam(t, terminal(a, badKey), badKey, "den SSH-Schlüssel des Team-Zugangs „Fremd“ abgelehnt")
 	wantTeam(t, terminal(a, viaBad), badJump, "Sprung-Host sprung falsch")
+	// Zugang der höchsten Schutzstufe an einem einfachen Server: für das normale Konto nicht nutzbar.
+	tier0 := w.id("credentials", map[string]any{"name": "Tier 0", "kind": "password", "username": "tux", "secret": "geheim", "groups": []int{w.group}, "tier": 0})
+	wrongTier := w.host("tier0-zugang", "ssh", server, 22, tier0)
+	a = w.app("netz")
+	wantTeam(t, terminal(a, wrongTier), wrongTier, "gehört zu Tier 0")
 	nothingKept(t, a, logged, "geheim", "stimmt-nicht", "zweites-wort-4711", "PRIVATE")
 
 	a = w.app("verb")

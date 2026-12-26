@@ -119,6 +119,11 @@ func (x *team) assign(user string, cred, want int) string {
 	return x.must(x.tok[user], "PUT", "hosts/"+itoa(x.sw)+"/credential", `{"credentialId":`+itoa(cred)+`}`, want)
 }
 
+func (x *team) setTier(tier int) {
+	x.t.Helper()
+	x.must(x.tok["chef"], "PUT", "credentials/"+itoa(x.cred), js(map[string]any{"name": "Switche", "kind": "password", "username": "admin", "tier": tier}), 200)
+}
+
 func (x *team) reveal(user string, want int) string {
 	x.t.Helper()
 	return x.must(x.tok[user], "POST", "hosts/"+itoa(x.sw)+"/credential/secret", "", want)
@@ -190,7 +195,10 @@ func TestTeamZugangAbrufNurBerechtigte(t *testing.T) {
 	// Entzug wirkt sofort: Tier geändert, Gruppe entzogen.
 	x.must(adminToken, "PUT", "hosts/"+itoa(x.sw), x.host(map[string]any{"tags": []string{"tier1"}}), 200)
 	x.reveal("netz", 404)
+	x.reveal("T1-netz", 403) // der Zugang selbst gehört weiter zu Tier 3
+	x.setTier(1)
 	x.reveal("T1-netz", 200)
+	x.setTier(3)
 	x.must(adminToken, "PUT", "hosts/"+itoa(x.sw), x.host(nil), 200)
 	x.must(x.tok["chef"], "PUT", "credentials/"+itoa(x.cred), `{"name":"Switche","kind":"password","username":"admin","groups":[]}`, 200)
 	x.reveal("netz", 403)
@@ -248,6 +256,8 @@ func TestTeamZugangPflegeNurAdmins(t *testing.T) {
 		{"name": "A", "kind": "key", "secret": "Geheim1"},
 		{"name": "A", "kind": "key", "secret": testKey(t, "richtig"), "passphrase": "Geheim2"},
 		{"name": "A", "kind": "password", "secret": "Geheim1", "groups": []int{999}},
+		{"name": "A", "kind": "password", "secret": "Geheim1", "tier": 9},
+		{"name": "A", "kind": "password", "secret": "Geheim1", "tier": -1},
 	} {
 		if out := x.must(x.tok["chef"], "POST", "credentials", js(in), 400); strings.Contains(out, "Geheim") {
 			t.Errorf("Meldung verrät die Eingabe: %s", out)
@@ -364,6 +374,119 @@ func TestTeamZugangZuordnen(t *testing.T) {
 	x.assign("pfleger", 0, 200)
 	if x.assigned() || len(x.audits("zugang-zuordnen")) != 1 || len(x.audits("zugang-lösen")) != 1 {
 		t.Fatal("nicht gelöst oder nicht protokolliert")
+	}
+}
+
+// Ein normales Konto kommt nicht an das Passwort eines Tier-0-Servers, auch nicht mit berechtigter Gruppe und
+// „Verbinden“ und „Verwalten“ auf allem (Todo #2592).
+func TestTeamZugangTierGiltAmZugang(t *testing.T) {
+	x := newTeam(t)
+	a := adminToken
+	both := x.id(a, "groups", `{"name":"Beide Konten"}`)
+	for _, perm := range []string{"connect", "manage"} {
+		x.id(a, "grants", js(map[string]any{"groupId": both, "folder": "Netz", "perm": perm}))
+	}
+	for _, u := range []string{"nachname", "T0-nachname"} {
+		x.must(a, "POST", "groups/"+itoa(both)+"/members", `{"userId":`+itoa(x.id(a, "users", js(map[string]string{"account": u})))+`}`, 204)
+		x.tok[u] = x.as(u)
+	}
+	x.must(x.tok["chef"], "PUT", "credentials/"+itoa(x.cred), js(map[string]any{"name": "Switche", "kind": "password", "username": "admin", "groups": []int{both}, "tier": 0}), 200)
+	tier := func(n int) string { return x.host(map[string]any{"tags": []string{"tier" + itoa(n)}}) }
+	x.must(a, "PUT", "hosts/"+itoa(x.sw), tier(0), 200)
+	x.assign("T0-nachname", x.cred, 200)
+	x.reveal("T0-nachname", 200)
+	x.reveal("nachname", 403)
+	denied := func(what, out string) {
+		t.Helper()
+		if strings.Contains(out, "Geheim") || !strings.Contains(out, "Tier 0") {
+			t.Fatalf("%s: %s", what, out)
+		}
+	}
+
+	// Weg 1: den Zugang einem eigenen Server zuordnen.
+	own := "hosts/" + itoa(x.id(x.tok["nachname"], "hosts", `{"name":"Eigener","ip":"192.0.2.66","port":22,"folder":"Netz","tags":["tier3"]}`)) + "/credential"
+	denied("Zuordnen", x.must(x.tok["nachname"], "PUT", own, `{"credentialId":`+itoa(x.cred)+`}`, 403))
+	// Selbst wenn ein Admin ihn dort zuordnet, bekommt ihn das normale Konto nicht.
+	x.must(x.tok["chef"], "PUT", own, `{"credentialId":`+itoa(x.cred)+`}`, 200)
+	denied("Abruf am eigenen Server", x.must(x.tok["nachname"], "POST", own+"/secret", "", 403))
+
+	// Weg 2: den Tier-0-Server umstufen. Auch Listen und Anzeige sagen „nicht nutzbar“.
+	out := x.must(x.tok["nachname"], "PUT", "hosts/"+itoa(x.sw), tier(3), 200)
+	if !strings.Contains(out, `"connect":true`) || !strings.Contains(out, `"usable":false`) || !x.assigned() {
+		t.Fatal(out)
+	}
+	denied("Abruf nach Umstufen", x.reveal("nachname", 403))
+	if out := x.must(x.tok["nachname"], "GET", "credentials", "", 200); strings.Contains(out, "Switche") {
+		t.Fatal(out)
+	}
+	if out := x.must(x.tok["T0-nachname"], "GET", "credentials", "", 200); !strings.Contains(out, `"tier":0,"usable":true`) {
+		t.Fatal(out)
+	}
+
+	// Auch umleiten kann das normale Konto den Zugang nicht: Ein neues Ziel löst die Zuordnung.
+	x.must(a, "PUT", "hosts/"+itoa(x.sw), tier(0), 200)
+	x.reveal("T0-nachname", 200)
+	x.must(x.tok["nachname"], "PUT", "hosts/"+itoa(x.sw), x.host(map[string]any{"tags": []string{"tier0"}, "ip": "203.0.113.66"}), 200)
+	if x.assigned() {
+		t.Fatal("normales Konto lenkt den Tier-0-Zugang um")
+	}
+
+	// Den Tier ändern nur Admins; weggelassen bleibt er. Auch ein Admin braucht zum Abruf das passende Konto.
+	x.must(x.tok["nachname"], "PUT", "credentials/"+itoa(x.cred), `{"name":"Switche","kind":"password","tier":3}`, 403)
+	x.must(x.tok["chef"], "PUT", "credentials/"+itoa(x.cred), `{"name":"Switche","kind":"password"}`, 200)
+	x.must(a, "PUT", "hosts/"+itoa(x.sw), tier(3), 200)
+	x.assign("chef", x.cred, 200)
+	x.must(a, "PUT", "groups/"+itoa(both), `{"name":"Beide Konten","admin":true}`, 200)
+	x.reveal("nachname", 403)
+	x.setTier(3)
+	x.reveal("nachname", 200)
+	if n := len(x.audits("zugang-abruf")); n != 3 {
+		t.Fatalf("%d Abrufe im Protokoll", n)
+	}
+}
+
+// Zugänge aus einem Stand ohne Tier bekommen einmalig den niedrigsten Tier ihrer Server; bis dahin gibt es nichts.
+func TestTeamZugangTierNachtragen(t *testing.T) {
+	x := newTeam(t)
+	x.assign("chef", x.cred, 200)
+	x.must(x.tok["chef"], "PUT", "hosts/"+itoa(x.sprung)+"/credential", `{"credentialId":`+itoa(x.cred)+`}`, 200)
+	free := x.id(x.tok["chef"], "credentials", `{"name":"Frei","kind":"password","secret":"x"}`)
+	x.must(adminToken, "PUT", "hosts/"+itoa(x.sprung), `{"name":"Sprung","ip":"192.0.2.1","port":22,"folder":"Netz","tags":["tier1"]}`, 200)
+	tier := func(id int) (n int) {
+		t.Helper()
+		if err := x.s.db.QueryRow(`SELECT coalesce(tier,-1) FROM credentials WHERE id=?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	old := func() {
+		t.Helper()
+		for _, q := range []string{`ALTER TABLE credentials DROP COLUMN tier`, `PRAGMA user_version = 2`} {
+			if _, err := x.s.db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	old()
+	_, backup, _ := x.download(x.tok["chef"])
+	if err := initSchema(x.s.db); err != nil {
+		t.Fatal(err)
+	}
+	x.reveal("netz", 403)
+	for range 2 { // ein zweiter Start ändert nichts mehr, auch wenn der Server inzwischen umgestuft ist
+		buildServer(x.s.db, x.s.cfg, t.Logf)
+		if tier(x.cred) != 1 || tier(free) != 3 {
+			t.Fatalf("Tier %d und %d", tier(x.cred), tier(free))
+		}
+		x.must(adminToken, "PUT", "hosts/"+itoa(x.sprung), `{"name":"Sprung","ip":"192.0.2.1","port":22,"folder":"Netz"}`, 200)
+	}
+	// Dasselbe beim Einspielen einer Sicherung aus diesem Stand.
+	x.setTier(3)
+	if code, out := x.upload(x.tok["chef"], restoreConfirm, backup); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	if tier(x.cred) != 1 || tier(free) != 3 {
+		t.Fatalf("nach Wiederherstellung: Tier %d und %d", tier(x.cred), tier(free))
 	}
 }
 

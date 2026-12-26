@@ -16,6 +16,7 @@ export interface CTierRule { tier: number; pattern: string; sees: number[] | nul
 /** A team login (shared password or SSH key); its secret never comes back from the Zentrale. */
 export interface CCredential {
     id: number; name: string; kind: 'password' | 'key'; username: string; usable: boolean
+    tier?: number | null // only accounts that may connect to this tier can use it
     keyType?: string; fingerprint?: string; groups?: number[]; hosts?: number[] // groups, hosts: only for admins
 }
 export interface CCredentials { status: { state: string; message: string }; credentials: CCredential[] }

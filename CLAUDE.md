@@ -64,6 +64,7 @@ Stand 2026-12-19: EXE ca. 25,8 MB, `go vet` ohne Meldung. Das ersetzt nicht den 
 ### Team-Zugänge (Zentrale)
 - `internal/zentrale/teamkeys.go` (Verschlüsselung) und `teamzugaenge.go` (Regeln); Schnittstelle: Konzept, Abschnitt 7. Das Geheimnis verlässt die Zentrale nur über `revealCredential`, nie in Listen, Meldungen oder Protokollen.
 - Neue Wege, die Server ändern, müssen in derselben Transaktion vorher `guardCredentials` aufrufen; neue Verbindungsfelder gehören in `sameTarget`. Sonst lässt sich ein Team-Passwort an eine fremde Adresse umleiten.
+- Ob jemand einen Zugang benutzen darf, entscheidet nur `credentialRights.denied` (Gruppe **und** Tier des Zugangs, `credentials.tier`). Nie nur die Gruppe oder den Tier-Tag des Servers prüfen: Den Tag darf jeder ändern, der den Server verwaltet.
 - Die Datenbank hat nur eine Verbindung: In einer Transaktion nie `s.db` oder `s.audit` benutzen (hängt), sondern `auditTo` und Funktionen mit `querier`.
 - `testdata/zentrale-3.2.sqlite` stammt aus einer echten Zentrale 3.2; nicht neu erzeugen.
 - Tests von `internal/zentrale` mit `--tmpfs /tmp:exec,mode=1777` starten: 15 statt 100 Sekunden (in vier Teilen gleichzeitig).

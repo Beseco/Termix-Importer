@@ -279,7 +279,7 @@ export default function HostEditor(p: {
                     {showTeam && <Field label="Team-Zugang"
                                         validationState={teamKeyWrong ? 'warning' : 'none'}
                                         validationMessage={teamKeyWrong ? 'Ein SSH-Schlüssel gilt nicht für Remote Desktop und VNC.' : undefined}
-                                        hint={!usable.length ? 'Du bist in keiner Gruppe, die einen Team-Zugang benutzen darf. Deshalb kannst du hier keinen auswählen.'
+                                        hint={!usable.length ? 'Dein Konto darf keinen Team-Zugang benutzen (keine berechtigte Gruppe oder anderer Tier). Deshalb kannst du hier keinen auswählen.'
                                             : team ? 'Gilt beim Verbinden für alle berechtigten Kollegen und geht der Anmeldung darunter vor.'
                                                 : 'Gemeinsames Passwort oder gemeinsamer Schlüssel aus der Zentrale. Ohne Auswahl gilt die Anmeldung darunter.'}>
                         <Dropdown value={chosenTeam ? teamName(chosenTeam) : 'Keiner'} selectedOptions={[String(team)]} disabled={!usable.length && !assigned}

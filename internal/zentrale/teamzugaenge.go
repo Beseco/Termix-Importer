@@ -19,8 +19,8 @@ import (
 // Regeln:
 //   - Anlegen, ändern, löschen und Gruppen zuordnen dürfen nur Admins der Zentrale.
 //   - Das Geheimnis verlässt die Zentrale nur über revealCredential: für einen Server, der auf den Zugang
-//     verweist, an jemanden, der diesen Server verbinden darf und in einer berechtigten Gruppe ist.
-//     Jeder Abruf steht im Protokoll. Listen enthalten nie Geheimnisse, auch nicht für Admins.
+//     verweist, an jemanden, der diesen Server verbinden darf, in einer berechtigten Gruppe ist und dessen Konto
+//     den Tier des Zugangs verbinden darf (credentialRights). Das gilt auch für Admins. Jeder Abruf steht im Protokoll. Listen enthalten nie Geheimnisse, auch nicht für Admins.
 //   - Wer einen Server nur verwaltet, darf ihm keinen Zugang zuordnen, für den er nicht berechtigt ist, und
 //     ändert er das Ziel der Verbindung, wird die Zuordnung gelöst. Sonst ließe sich das Geheimnis über
 //     arglose Kollegen an eine fremde Adresse schicken.
@@ -61,24 +61,78 @@ func credentialFail(w http.ResponseWriter, st CredentialStatus) {
 	writeJSON(w, 503, map[string]string{"error": st.Message, "code": "team-credentials-" + st.State})
 }
 
-// entitledCredentials: Zugänge, die eine Gruppe des Benutzers benutzen darf.
-func entitledCredentials(ctx context.Context, q querier, p *principal) (map[int]bool, error) {
-	rows, err := q.QueryContext(ctx, `SELECT credential_id, group_id FROM credential_groups`)
+// credentialRights sagt, welche Zugänge der Angemeldete benutzen darf: Eine seiner Gruppen ist berechtigt, und sein
+// Konto darf den Tier des Zugangs verbinden. Der Tier hängt am Zugang selbst. Sonst käme ein normales Konto an das
+// Passwort eines Tier-0-Servers, indem es den Zugang einem eigenen Server zuordnet oder den Tier-Tag des Servers ändert.
+type credentialRights struct {
+	p     *principal
+	tiers map[int]int // Zugänge der eigenen Gruppen; -1: Tier noch nicht festgelegt
+}
+
+func loadCredentialRights(ctx context.Context, q querier, p *principal) (credentialRights, error) {
+	r := credentialRights{p: p, tiers: map[int]int{}}
+	rows, err := q.QueryContext(ctx, `SELECT cg.credential_id, cg.group_id, coalesce(c.tier,-1) FROM credential_groups cg JOIN credentials c ON c.id=cg.credential_id`)
 	if err != nil {
-		return nil, err
+		return r, err
 	}
 	defer rows.Close()
-	out := map[int]bool{}
 	for rows.Next() {
-		var c, g int
-		if err := rows.Scan(&c, &g); err != nil {
-			return nil, err
+		var c, g, tier int
+		if err := rows.Scan(&c, &g, &tier); err != nil {
+			return r, err
 		}
 		if p.groupIDs[g] {
-			out[c] = true
+			r.tiers[c] = tier
 		}
 	}
-	return out, rows.Err()
+	return r, rows.Err()
+}
+
+// denied nennt den Grund, warum der Zugang nicht benutzt werden darf („“: er darf).
+func (r credentialRights) denied(id int) string {
+	tier, ok := r.tiers[id]
+	switch {
+	case !ok:
+		return msgNotEntitled
+	case tier < 0:
+		return "Für diesen Team-Zugang ist noch kein Tier festgelegt. Ein Admin muss ihn bearbeiten."
+	case !r.p.tierSees(tier):
+		return fmt.Sprintf("Dieser Team-Zugang gehört zu Tier %d. Mit deinem angemeldeten Konto darfst du ihn nicht benutzen.", tier)
+	}
+	return ""
+}
+
+// fillCredentialTiers legt einmalig den Tier von Zugängen fest, die noch keinen haben (Stand vor Schema 3): der
+// niedrigste Tier der zugeordneten Server, sonst der Standard-Tier. Danach zählen die Tags der Server nicht mehr.
+func fillCredentialTiers(ctx context.Context, db *sql.DB, cfg Config) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	assigned, err := pairs(ctx, tx, `SELECT c.id, coalesce(hc.host_id,0) FROM credentials c LEFT JOIN host_credentials hc ON hc.credential_id=c.id WHERE c.tier IS NULL`)
+	if err != nil || len(assigned) == 0 {
+		return err
+	}
+	hosts, err := hostRowsFrom(ctx, tx, "")
+	if err != nil {
+		return err
+	}
+	for id, ids := range assigned {
+		tier := -1
+		for _, h := range hosts {
+			if t := cfg.hostTier(h.Tags); slices.Contains(ids, h.ID) && (tier < 0 || t < tier) {
+				tier = t
+			}
+		}
+		if tier < 0 {
+			tier = cfg.DefaultTier
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET tier=? WHERE id=?`, tier, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // addCredentials ergänzt an den Servern den zugeordneten Team-Zugang.
@@ -105,7 +159,7 @@ func (s *server) addCredentials(ctx context.Context, p *principal, hosts []hostO
 	if err != nil {
 		return err
 	}
-	entitled, err := entitledCredentials(ctx, s.db, p)
+	rights, err := loadCredentialRights(ctx, s.db, p)
 	if err != nil {
 		return err
 	}
@@ -117,8 +171,8 @@ func (s *server) addCredentials(ctx context.Context, p *principal, hosts []hostO
 		switch {
 		case !hosts[i].Access.Connect:
 			c.Reason = msgNoConnect
-		case !entitled[c.ID]:
-			c.Reason = msgNotEntitled
+		case rights.denied(c.ID) != "":
+			c.Reason = rights.denied(c.ID)
 		case !st.on():
 			c.Reason = st.Message
 		default:
@@ -156,7 +210,8 @@ type credentialOut struct {
 	Username    string `json:"username"`
 	KeyType     string `json:"keyType,omitempty"`     // nur bei Schlüsseln, z. B. „Ed25519“
 	Fingerprint string `json:"fingerprint,omitempty"` // nur bei Schlüsseln (öffentlicher Teil)
-	Usable      bool   `json:"usable"`                // eine Gruppe des Angemeldeten darf ihn benutzen
+	Tier        *int   `json:"tier"`                  // nur Konten, die diesen Tier verbinden dürfen; null: noch nicht festgelegt
+	Usable      bool   `json:"usable"`                // Gruppe und Tier des Angemeldeten passen
 	Groups      []int  `json:"groups,omitempty"`      // berechtigte Gruppen, nur für Admins
 	Hosts       []int  `json:"hosts,omitempty"`       // Server mit diesem Zugang, nur für Admins
 }
@@ -180,7 +235,7 @@ func pairs(ctx context.Context, q querier, query string) (map[int][]int, error) 
 
 // credentialList: Admins sehen alle Zugänge, andere nur die, für die sie berechtigt sind (zum Zuordnen).
 func (s *server) credentialList(ctx context.Context, p *principal) ([]credentialOut, error) {
-	entitled, err := entitledCredentials(ctx, s.db, p)
+	rights, err := loadCredentialRights(ctx, s.db, p)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +247,7 @@ func (s *server) credentialList(ctx context.Context, p *principal) ([]credential
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, username, key_type, fingerprint FROM credentials ORDER BY name`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, username, key_type, fingerprint, tier FROM credentials ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -200,10 +255,10 @@ func (s *server) credentialList(ctx context.Context, p *principal) ([]credential
 	out := []credentialOut{}
 	for rows.Next() {
 		var c credentialOut
-		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Username, &c.KeyType, &c.Fingerprint); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Username, &c.KeyType, &c.Fingerprint, &c.Tier); err != nil {
 			return nil, err
 		}
-		c.Usable = entitled[c.ID]
+		c.Usable = rights.denied(c.ID) == ""
 		if p.admin {
 			c.Groups, c.Hosts = groups[c.ID], hosts[c.ID]
 		} else if !c.Usable {
@@ -235,6 +290,7 @@ type credentialIn struct {
 	Secret     string `json:"secret"`     // Passwort oder privater Schlüssel; beim Ändern leer = bleibt
 	Passphrase string `json:"passphrase"` // nur bei Schlüsseln, zusammen mit secret
 	Groups     *[]int `json:"groups"`     // beim Ändern weggelassen = bleibt
+	Tier       *int   `json:"tier"`       // weggelassen: beim Anlegen der Standard-Tier, beim Ändern bleibt er
 }
 
 func plainText(v string, max int) bool {
@@ -287,6 +343,15 @@ func (s *server) saveCredential(w http.ResponseWriter, r *http.Request, p *princ
 		failMsg(w, 400, err.Error())
 		return
 	}
+	if id == 0 && in.Tier == nil {
+		in.Tier = &s.cfg.DefaultTier
+	}
+	if in.Tier != nil {
+		if _, ok := s.cfg.rule(*in.Tier); !ok {
+			failMsg(w, 400, fmt.Sprintf("Tier %d ist in dieser Zentrale nicht eingerichtet. Bitte einen anderen Tier wählen.", *in.Tier))
+			return
+		}
+	}
 	ctx := r.Context()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -329,6 +394,13 @@ func (s *server) saveCredential(w http.ResponseWriter, r *http.Request, p *princ
 		return
 	}
 	detail := credentialLabel(id, in.Name)
+	if in.Tier != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE credentials SET tier=? WHERE id=?`, *in.Tier, id); err != nil {
+			fail(w, 500)
+			return
+		}
+		detail += fmt.Sprintf(" · Tier %d", *in.Tier)
+	}
 	if in.Secret != "" {
 		var secret, passphrase []byte
 		secret, err = sealField(s.cfg.MasterKey, id, in.Kind, in.Secret)
@@ -427,14 +499,14 @@ func (s *server) assignCredential(w http.ResponseWriter, r *http.Request, p *pri
 			return
 		}
 	} else {
-		entitled, err := entitledCredentials(ctx, tx, p)
+		rights, err := loadCredentialRights(ctx, tx, p)
 		if err != nil {
 			fail(w, 500)
 			return
 		}
 		// Auch einen Zugang, den es nicht gibt, beantwortet das ohne Unterschied.
-		if !p.admin && !entitled[id] {
-			failMsg(w, 403, msgNotEntitled+" Deshalb kannst du ihn auch keinem Server zuordnen.")
+		if why := rights.denied(id); !p.admin && why != "" {
+			failMsg(w, 403, why+" Deshalb kannst du ihn auch keinem Server zuordnen.")
 			return
 		}
 		st, err := LoadCredentialStatus(ctx, tx, s.cfg)
@@ -514,7 +586,7 @@ func (s *server) guardCredentials(ctx context.Context, q querier, p *principal, 
 	if i < 0 || sameTarget(hosts[i], changed) {
 		return false, nil
 	}
-	entitled, err := entitledCredentials(ctx, q, p)
+	rights, err := loadCredentialRights(ctx, q, p)
 	if err != nil {
 		return false, err
 	}
@@ -529,7 +601,7 @@ func (s *server) guardCredentials(ctx context.Context, q querier, p *principal, 
 	}
 	for _, h := range hosts {
 		c := assigned[h.ID]
-		if !affected[h.ID] || len(c) == 0 || entitled[c[0]] {
+		if !affected[h.ID] || len(c) == 0 || rights.denied(c[0]) == "" {
 			continue
 		}
 		why := " · Verbindungsziel geändert"
@@ -592,13 +664,13 @@ func (s *server) revealCredential(w http.ResponseWriter, r *http.Request, p *pri
 		fail(w, 500)
 		return
 	}
-	entitled, err := entitledCredentials(ctx, tx, p)
+	rights, err := loadCredentialRights(ctx, tx, p)
 	if err != nil {
 		fail(w, 500)
 		return
 	}
-	if !entitled[c.ID] {
-		failMsg(w, 403, msgNotEntitled)
+	if why := rights.denied(c.ID); why != "" {
+		failMsg(w, 403, why)
 		return
 	}
 	st, err := LoadCredentialStatus(ctx, tx, s.cfg)

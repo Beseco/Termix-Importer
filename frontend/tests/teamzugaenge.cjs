@@ -29,15 +29,15 @@ async function open(browser, {width = 1300, mode = 'central', admin = true, stat
             : {id: 5, name: 'Switche', kind: 'password', usable: false, reason: 'Du bist in keiner Gruppe, die diesen Team-Zugang benutzen darf.'}
         const access = {}
         for (const x of hosts) access[x.id] = {connect: true, manage: true, tier: 3, account: 'muster', ...(x.id < 4 ? {credential: team} : {})}
-        window.creds = [{id: 5, name: 'Switche', kind: 'password', username: 'admin', usable: o.usable, groups: [2], hosts: [1, 2, 3]},
-            {id: 6, name: 'Linux-Schlüssel', kind: 'key', username: 'root', usable: o.usable, keyType: 'Ed25519', fingerprint: 'SHA256:' + 'x'.repeat(43), groups: [], hosts: []}]
+        window.creds = [{id: 5, name: 'Switche', kind: 'password', username: 'admin', tier: 0, usable: o.usable, groups: [2], hosts: [1, 2, 3]},
+            {id: 6, name: 'Linux-Schlüssel', kind: 'key', username: 'root', tier: 3, usable: o.usable, keyType: 'Ed25519', fingerprint: 'SHA256:' + 'x'.repeat(43), groups: [], hosts: []}]
         const central = async (method, key, body) => {
             window.calls.push([method, key, body && JSON.parse(body)])
             if (key === 'me') return {account: 'muster', admin: o.admin, groups: ['Netzteam']}
             if (key === 'groups') return [{id: 1, name: 'Alle Kollegen', admin: false, adGroup: '', members: [], builtin: true}, {id: 2, name: 'Netzteam', admin: false, adGroup: '', members: []}]
             if (key === 'users') return ['erster', 'zweiter'].map((account, i) => ({id: i + 1, account, display: '', source: 'lokal', hasPassword: true}))
             if (key === 'admin/targets') return {folders: [], hosts: hosts.map(x => ({id: x.id, name: x.name, ip: x.ip, folder: 'Netz', tier: 3}))}
-            if (key === 'admin/settings') return {auth: 'passwort', tiers: [], domain: '', connectDomain: ''}
+            if (key === 'admin/settings') return {auth: 'passwort', defaultTier: 3, tiers: [{tier: 0, pattern: 'T0-{name}', sees: [0]}, {tier: 2, pattern: 'T2-{name}', sees: []}, {tier: 3, pattern: '{name}', sees: [3, 2]}], domain: '', connectDomain: ''}
             if (!key.startsWith('credentials')) return []
             if (o.old) throw 'Zentrale antwortet mit Fehler 404'
             const id = Number(key.split('/')[1])
@@ -105,6 +105,7 @@ async function pflegen(browser, width) {
     await page.getByText('Linux-Schlüssel').waitFor()
     await page.getByText('sw-01, win-01, bild-01').waitFor()
     await page.getByText('Niemand – bitte Gruppe wählen').waitFor()
+    await row(page, 'Switche').getByText('Tier 0', {exact: true}).waitFor()
     await fits(page)
     await shot(page, `liste-${width}`)
     // Anlegen: Schlüssel mit Passphrase, mit Gruppe.
@@ -118,13 +119,20 @@ async function pflegen(browser, width) {
     await dlg.getByLabel('Privater SSH-Schlüssel').fill(PEM)
     await dlg.getByLabel('Passphrase des Schlüssels').fill('phrase')
     await dlg.getByLabel('Benutzername am Gerät').fill('root')
+    // Der Tier ist sichtbar vorgewählt und bestimmt, welche Konten den Zugang benutzen können.
+    const tier = dlg.getByRole('combobox', {name: 'Tier (Schutzstufe)'})
+    assert.equal(await tier.innerText(), 'Tier 3')
+    await dlg.getByText('Nur Konten wie name können').waitFor()
+    await tier.click()
+    await page.getByRole('option', {name: 'Tier 0'}).click()
+    await dlg.getByText('Nur Konten wie T0-name können').waitFor()
     await dlg.getByText('Netzteam', {exact: true}).click()
     assert.ok(!await dlg.getByRole('checkbox', {name: 'Alle Kollegen'}).isChecked())
     await fits(page)
     await shot(page, `anlegen-${width}`)
     await button(dlg, 'Anlegen').click()
     await row(page, 'Firewalls').waitFor()
-    assert.deepEqual((await sent(page, 'POST'))[2], {name: 'Firewalls', kind: 'key', username: 'root', secret: PEM, passphrase: 'phrase', groups: [2]})
+    assert.deepEqual((await sent(page, 'POST'))[2], {name: 'Firewalls', kind: 'key', username: 'root', secret: PEM, passphrase: 'phrase', groups: [2], tier: 0})
     // Bearbeiten: Der Inhalt erscheint nie wieder; leer = bleibt.
     await row(page, 'Firewalls').getByTitle('Bearbeiten oder ersetzen').click()
     await dlg.getByText('Der Inhalt wird nie angezeigt').waitFor()
@@ -133,6 +141,7 @@ async function pflegen(browser, width) {
     await button(dlg, 'Speichern').click()
     await dlg.waitFor({state: 'detached'})
     assert.equal((await sent(page, 'PUT'))[2].secret, '')
+    assert.equal((await sent(page, 'PUT'))[2].tier, 0)
     // Von Schlüssel auf Passwort: Dann muss ein neuer Wert her.
     await row(page, 'Firewalls').getByTitle('Bearbeiten oder ersetzen').click()
     await dlg.getByRole('radio', {name: 'Passwort'}).check()

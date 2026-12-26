@@ -123,20 +123,21 @@ Umsetzung des Punkts „Passwörter“ aus Abschnitt 2. Teil 1 ist die Zentrale,
 **Regeln**
 - Verschlüsselt werden Passwort bzw. Schlüssel und Passphrase, jeweils mit eigener Nonce. Zugangsnummer und Feldname sind als Zusatzdaten gebunden. Name, Benutzername und Fingerabdruck stehen lesbar in der Datenbank.
 - Anlegen, ändern, löschen, Gruppen zuordnen: nur Admins der Zentrale. Keine Liste enthält ein Geheimnis.
-- Abruf nur für einen Server: „Verbinden“ samt Tier-Regel **und** berechtigte Gruppe **und** Zuordnung am Server. Auch Admins brauchen dafür die berechtigte Gruppe. Lässt sich der Abruf nicht protokollieren, gibt es kein Geheimnis.
-- Zuordnen: „Verwalten“ auf dem Server **und** berechtigte Gruppe. Admins der Zentrale dürfen immer zuordnen, denn sie könnten sich die Gruppe ohnehin geben. Lösen darf jeder, der den Server verwaltet.
-- Ändert ein Verwalter ohne Berechtigung für den Zugang das Ziel (Adresse, Ports, Verbindungsarten, Sprung-Hosts, „Zertifikat ignorieren“), wird die Zuordnung gelöst. Das gilt auch für Server, die über einen so geänderten Sprung-Host erreicht werden.
+- Abruf nur für einen Server: „Verbinden“ samt Tier-Regel **und** berechtigte Gruppe **und** Tier des Zugangs **und** Zuordnung am Server. Auch Admins brauchen dafür Gruppe und passendes Konto. Lässt sich der Abruf nicht protokollieren, gibt es kein Geheimnis.
+- Jeder Zugang hat einen eigenen Tier, den nur Admins ändern (Todo #2592). Benutzen und zuordnen kann ihn nur ein Konto, das diesen Tier verbinden darf (Tabelle in Abschnitt 4), egal welchen Tier-Tag der Server trägt. Sonst käme ein normales Konto an ein Tier-0-Passwort, indem es den Zugang einem eigenen Server zuordnet oder den Tag des Servers ändert. Zugänge aus Testständen ohne Tier bekommen beim ersten Start einmalig den niedrigsten Tier ihrer Server, sonst den Standard-Tier.
+- Zuordnen: „Verwalten“ auf dem Server **und** berechtigte Gruppe **und** passender Tier. Admins der Zentrale dürfen immer zuordnen, denn sie könnten Gruppe und Tier ohnehin ändern. Lösen darf jeder, der den Server verwaltet.
+- Ändert ein Verwalter, der den Zugang nicht benutzen darf (Gruppe oder Tier), das Ziel (Adresse, Ports, Verbindungsarten, Sprung-Hosts, „Zertifikat ignorieren“), wird die Zuordnung gelöst. Das gilt auch für Server, die über einen so geänderten Sprung-Host erreicht werden.
 - Der Hauptschlüssel wird an den gespeicherten Zugängen geprüft. Sind keine gespeichert, gilt jeder gültige Schlüssel.
 
 **Schnittstelle** (unter `/api/v1/`, eine Zentrale vor 3.3 antwortet auf `credentials` mit 404)
 
 | Aufruf | Wer | Inhalt |
 |---|---|---|
-| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint","usable"}]}`. `usable`: eine eigene Gruppe darf ihn benutzen. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur Zugänge ihrer Gruppen |
-| `POST credentials`, `PUT credentials/{id}` | Admins | `{"name","kind":"password"\|"key","username","secret","passphrase","groups":[…]}`. Beim Ändern: `secret` leer = bleibt, `groups` weggelassen = bleibt |
+| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint","tier","usable"}]}`. `usable`: eigene Gruppe und Tier des Kontos passen. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur für sie nutzbare Zugänge |
+| `POST credentials`, `PUT credentials/{id}` | Admins | `{"name","kind":"password"\|"key","username","secret","passphrase","groups":[…],"tier":3}`. Beim Ändern: `secret` leer = bleibt, `groups` oder `tier` weggelassen = bleibt. Beim Anlegen ohne `tier` gilt der Standard-Tier |
 | `DELETE credentials/{id}` | Admins | löst auch alle Zuordnungen; geht auch ohne passenden Hauptschlüssel |
 | `PUT hosts/{id}/credential` | Verwalter des Servers | `{"credentialId":3}`, `0` löst. Antwort: der Server |
-| `POST hosts/{id}/credential/secret` | berechtigte Gruppe mit „Verbinden“ | `{"credentialId","name","kind","username","secret","passphrase","host":{…}}` |
+| `POST hosts/{id}/credential/secret` | berechtigte Gruppe mit „Verbinden“ und passendem Tier | `{"credentialId","name","kind","username","secret","passphrase","host":{…}}` |
 
 - `GET hosts` nennt je Server `credential: {"id","name","kind","usable","reason","username"}` (`username` nur, wenn nutzbar), wenn einer zugeordnet ist. `PUT hosts/{id}` meldet `credentialReleased: true`, wenn die Zuordnung dabei gelöst wurde.
 - `state`: `an`, `aus` (kein Hauptschlüssel), `schluesseldatei` (nicht lesbar) oder `falscher-schluessel`. Sonst abgelehnte Aufrufe liefern dann 503 mit `code: "team-credentials-<state>"` und einem anzeigbaren Text.

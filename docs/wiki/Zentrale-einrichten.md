@@ -144,7 +144,7 @@ Danach geht es in Raxoon weiter: **Zentrale verwalten → Team-Zugänge** (siehe
 
 - **Ohne Hauptschlüssel** bleibt die Funktion aus. Alles andere läuft wie bisher, eine vorhandene `.env` braucht keine Änderung.
 - **Passt der Hauptschlüssel nicht** zu den gespeicherten Zugängen, meldet die Zentrale das, gibt nichts heraus und überschreibt nichts. Die übrige Zentrale läuft weiter. Abhilfe: den ursprünglichen Schlüssel wieder einsetzen. Ist er endgültig verloren, die alten Zugänge löschen und mit einem neuen Schlüssel neu anlegen.
-- **Wer darf was:** Zugänge anlegen, ändern, löschen und Gruppen zuordnen dürfen nur Admins der Zentrale. Einem Server zuordnen darf sie, wer den Server verwaltet **und** in einer berechtigten Gruppe ist. Ändert jemand ohne diese Berechtigung Adresse, Ports, Verbindungsart oder Sprung-Hosts, löst die Zentrale die Zuordnung. So kann niemand das Passwort an eine fremde Adresse umleiten.
+- **Wer darf was:** Zugänge anlegen, ändern, löschen und Gruppen zuordnen dürfen nur Admins der Zentrale. Einem Server zuordnen darf sie, wer den Server verwaltet, in einer berechtigten Gruppe ist **und** ein Konto benutzt, das zum Tier des Zugangs passt. Ändert jemand ohne diese Berechtigung Adresse, Ports, Verbindungsart oder Sprung-Hosts, löst die Zentrale die Zuordnung. So kann niemand das Passwort an eine fremde Adresse umleiten.
 - **Grenze des Schutzes:** Wer sich mit einem Team-Zugang verbinden darf, bekommt das Passwort auf seinen PC. Scheidet jemand aus der Gruppe aus, das Passwort am Gerät ändern.
 
 ## Was in der Zentrale nicht steht

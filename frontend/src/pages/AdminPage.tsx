@@ -565,7 +565,7 @@ const KIND_LABEL: Record<string, string> = {password: 'Passwort', key: 'SSH-Schl
 
 /** Shared passwords and SSH keys. What is stored is never shown again, only replaced. */
 function TeamTab(p: { d: Data; run: Run }) {
-    const {groups, targets} = p.d
+    const {groups, targets, settings} = p.d
     const [data, setData] = useState<CCredentials | null>(null)
     const [error, setError] = useState('')
     const [edit, setEdit] = useState<CCredential | 'new' | null>(null)
@@ -604,6 +604,7 @@ function TeamTab(p: { d: Data; run: Run }) {
                         <TableHeaderCell>Name</TableHeaderCell>
                         <TableHeaderCell>Art</TableHeaderCell>
                         <TableHeaderCell>Benutzer</TableHeaderCell>
+                        <TableHeaderCell style={{width: 70}}>Tier</TableHeaderCell>
                         <TableHeaderCell>Berechtigte Gruppen</TableHeaderCell>
                         <TableHeaderCell>Server</TableHeaderCell>
                         <TableHeaderCell style={{width: 90}}/>
@@ -614,6 +615,7 @@ function TeamTab(p: { d: Data; run: Run }) {
                                 <TableCell><b>{c.name}</b></TableCell>
                                 <TableCell style={{wordBreak: 'break-all'}}>{KIND_LABEL[c.kind]}{c.keyType && <Caption1 block>{c.keyType} · {c.fingerprint}</Caption1>}</TableCell>
                                 <TableCell style={{wordBreak: 'break-all'}}>{c.username || <Caption1>wie am Server</Caption1>}</TableCell>
+                                <TableCell>{c.tier == null ? '–' : `Tier ${c.tier}`}</TableCell>
                                 <TableCell>
                                     <div style={{display: 'flex', gap: 4, flexWrap: 'wrap'}}>
                                         {groups.filter(g => c.groups?.includes(g.id)).map(g => <Badge key={g.id} appearance="tint">{g.name}</Badge>)}
@@ -634,7 +636,7 @@ function TeamTab(p: { d: Data; run: Run }) {
                 </Table></div>}
                 {!list.length && <Caption1>Noch keine Team-Zugänge.</Caption1>}
             </>}
-            {edit && <TeamDialog cred={edit === 'new' ? null : edit} groups={groups} run={run} onClose={() => setEdit(null)}/>}
+            {edit && <TeamDialog cred={edit === 'new' ? null : edit} groups={groups} settings={settings} run={run} onClose={() => setEdit(null)}/>}
             <ConfirmDialog open={!!del} title="Team-Zugang löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={async () => {
                                if (del) await run('Team-Zugang nicht gelöscht', () => call('DELETE', `credentials/${del.id}`), `Team-Zugang „${del.name}“ gelöscht`)
@@ -647,7 +649,7 @@ function TeamTab(p: { d: Data; run: Run }) {
 }
 
 /** Mounted only while open, so nothing typed outlives the dialog. */
-function TeamDialog(p: { cred: CCredential | null; groups: CGroup[]; run: Run; onClose: () => void }) {
+function TeamDialog(p: { cred: CCredential | null; groups: CGroup[]; settings: CSettings | null; run: Run; onClose: () => void }) {
     const c = p.cred
     const [name, setName] = useState(c?.name ?? '')
     const [kind, setKind] = useState<string>(c?.kind ?? 'password')
@@ -655,11 +657,15 @@ function TeamDialog(p: { cred: CCredential | null; groups: CGroup[]; run: Run; o
     const [secret, setSecret] = useState('')
     const [passphrase, setPassphrase] = useState('')
     const [member, setMember] = useState<Set<number>>(new Set(c?.groups ?? []))
+    const [tier, setTier] = useState(c?.tier ?? p.settings?.defaultTier ?? 3)
+    const tiers = [...p.settings?.tiers ?? []].sort((a, b) => a.tier - b.tier)
+    // Who may use it: the accounts whose tier may connect to the chosen one.
+    const accounts = tiers.filter(t => t.sees?.includes(tier)).map(t => t.pattern.replace('{name}', 'name'))
     const keep = !!c && c.kind === kind // empty = what is stored stays
     const secretHint = keep ? 'Gespeichert. Der Inhalt wird nie angezeigt. Leer lassen = bleibt, ausfüllen = ersetzen.' : undefined
     const save = () => p.run(c ? 'Team-Zugang nicht gespeichert' : 'Team-Zugang nicht angelegt',
         () => call(c ? 'PUT' : 'POST', c ? `credentials/${c.id}` : 'credentials',
-            {name: name.trim(), kind, username: username.trim(), secret, passphrase: kind === 'key' ? passphrase : '', groups: [...member]}),
+            {name: name.trim(), kind, username: username.trim(), secret, passphrase: kind === 'key' ? passphrase : '', groups: [...member], tier}),
         c ? 'Team-Zugang gespeichert' : `Team-Zugang „${name.trim()}“ angelegt`)
     return (
         <FormDialog open title={c ? 'Team-Zugang bearbeiten' : 'Team-Zugang anlegen'} confirm={c ? 'Speichern' : 'Anlegen'}
@@ -692,8 +698,13 @@ function TeamDialog(p: { cred: CCredential | null; groups: CGroup[]; run: Run; o
                     <Input type="password" value={passphrase} onChange={(_, x) => setPassphrase(x.value)} autoComplete="new-password"/>
                 </Field>
             </>}
+            <Field label="Tier (Schutzstufe)" hint={`${accounts.length ? `Nur Konten wie ${accounts.join(', ')} können ihn benutzen` : 'Kein Konto kann ihn benutzen'}, egal an welchem Server er hängt. Wähle den Tier der Geräte, für die er gilt.`}>
+                <Dropdown value={`Tier ${tier}`} selectedOptions={[String(tier)]} onOptionSelect={(_, x) => setTier(Number(x.optionValue))}>
+                    {tiers.map(t => <Option key={t.tier} value={String(t.tier)}>{`Tier ${t.tier}`}</Option>)}
+                </Dropdown>
+            </Field>
             <Choices label="Diese Gruppen dürfen den Zugang benutzen"
-                   hint="Zusätzlich brauchen sie am Server die Freigabe „Verbinden“. Auch Admins der Zentrale brauchen dafür eine dieser Gruppen.">
+                   hint="Zusätzlich brauchen sie am Server die Freigabe „Verbinden“ und ein Konto, das zum Tier passt. Auch Admins der Zentrale brauchen dafür eine dieser Gruppen.">
                 <div style={{display: 'flex', flexDirection: 'column', maxHeight: 220, overflowY: 'auto'}}>
                     {p.groups.map(g => <Checkbox key={g.id} label={g.name} checked={member.has(g.id)} onChange={(_, x) => {
                         const n = new Set(member)

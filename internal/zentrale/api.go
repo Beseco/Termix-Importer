@@ -130,6 +130,7 @@ func migrate(db *sql.DB) error {
 		{"users", "must_change", "INTEGER NOT NULL DEFAULT 0"}, // 1: Startpasswort, zuerst ein eigenes setzen
 		{"groups", "ad_group", "TEXT NOT NULL DEFAULT ''"},     // verknüpfte AD-Gruppe (vollständiger DN)
 		{"groups", "all_users", "INTEGER NOT NULL DEFAULT 0"},  // 1: eingebaute Gruppe aller Benutzer (allusers.go)
+		{"credentials", "tier", "INTEGER"},                     // NULL: noch nicht festgelegt, bis dahin für niemanden nutzbar (fillCredentialTiers)
 	}
 	for _, a := range add {
 		var n int
@@ -164,6 +165,9 @@ func buildServer(db *sql.DB, cfg Config, logf func(string, ...any)) *server {
 		logf = func(string, ...any) {}
 	}
 	s := &server{db: db, cfg: cfg, challenges: map[string]challenge{}, sessions: map[string]session{}, failures: map[string]failState{}, logf: logf}
+	if err := fillCredentialTiers(context.Background(), db, cfg); err != nil {
+		logf("Team-Zugänge ohne Tier bleiben gesperrt: %v", err)
+	}
 	if cfg.authMode() == AuthLDAP {
 		s.ldap = newLDAPAuth(cfg.LDAP)
 	}
