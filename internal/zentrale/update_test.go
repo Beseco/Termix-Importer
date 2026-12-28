@@ -2,7 +2,9 @@ package zentrale
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -137,5 +139,58 @@ func TestUpdateOhneSchluessel(t *testing.T) {
 	e, _, chef, _, _ := backupEnv(t)
 	if c, body := e.do(chef, "POST", "admin/update", `{}`); c != 422 || !strings.Contains(string(body), "kein Release-Schlüssel") {
 		t.Errorf("%d %s", c, body)
+	}
+}
+
+// cancelBody trennt nach dem letzten Byte: Der Kontext der Anfrage ist dann abgebrochen, das Paket vollständig.
+type cancelBody struct {
+	r      *bytes.Reader
+	cancel context.CancelFunc
+}
+
+func (c cancelBody) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if c.r.Len() == 0 {
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestUpdateProtokollTrotzAbbruchUndRestAngenommen(t *testing.T) {
+	e, s, chef, _, data := backupEnv(t)
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	_, foreign, _ := ed25519.GenerateKey(nil)
+	s.cfg.UpdateKey, s.cfg.Version = pub, "3.3.0"
+	pack := func(key ed25519.PrivateKey) []byte {
+		program := make([]byte, 1<<20) // Zufall, damit das Paket deutlich größer ist als sein Kopf
+		rand.Read(program)
+		var b bytes.Buffer
+		if err := zentraleupdate.Pack(&b, key, "3.4.0", runtime.GOOS, runtime.GOARCH, program); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	send := func(ctx context.Context, body io.Reader) int {
+		req := httptest.NewRequest("POST", "/api/v1/admin/update", body).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+chef)
+		w := httptest.NewRecorder()
+		e.api.ServeHTTP(w, req)
+		return w.Code
+	}
+	// Abgelehnt nach dem Kopf: Der Rest wird noch angenommen, sonst käme die Antwort abgeschnitten an.
+	rest := bytes.NewReader(pack(foreign))
+	if c := send(t.Context(), rest); c != 422 || rest.Len() != 0 {
+		t.Errorf("abgelehnt: %d, %d Bytes nicht gelesen", c, rest.Len())
+	}
+	if left, _ := os.ReadDir(zentraleupdate.NewStore(data).Dir); len(left) != 0 {
+		t.Errorf("Reste %v", left)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if c := send(ctx, cancelBody{bytes.NewReader(pack(priv)), cancel}); c != 202 || ctx.Err() == nil {
+		t.Fatalf("angenommen: %d, %v", c, ctx.Err())
+	}
+	if !auditHas(t, s.db, "update-hochgeladen") {
+		t.Error("angenommenes Update ohne Namen im Protokoll")
 	}
 }

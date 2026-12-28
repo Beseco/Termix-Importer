@@ -81,7 +81,7 @@ func (a *App) PickLoginKeyFile() (string, error) {
 			dir = filepath.Join(home, ".ssh")
 		}
 	}
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Privaten SSH-Schlüssel wählen", DefaultDirectory: dir,
+	return a.askOpen(runtime.OpenDialogOptions{Title: "Privaten SSH-Schlüssel wählen", DefaultDirectory: dir,
 		ShowHiddenFiles: true, Filters: []runtime.FileFilter{{DisplayName: "Alle Dateien (*.*)", Pattern: "*.*"}}})
 }
 

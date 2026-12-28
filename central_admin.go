@@ -152,7 +152,7 @@ func (a *App) CentralExport(tier int, group string, days int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Exportdatei speichern",
 		DefaultFilename: name + ".json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},

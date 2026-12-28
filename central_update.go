@@ -81,7 +81,7 @@ func (a *App) CentralUpdateChoose() (CentralUpdateOffer, error) {
 	if _, err := a.centralAdminClient(); err != nil {
 		return CentralUpdateOffer{}, err
 	}
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	path, err := a.askOpen(runtime.OpenDialogOptions{
 		Title:   "Update-Paket der Zentrale wählen",
 		Filters: []runtime.FileFilter{{DisplayName: "Update-Paket der Zentrale (*.rxu)", Pattern: "*.rxu"}},
 	})

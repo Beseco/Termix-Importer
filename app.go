@@ -201,6 +201,9 @@ func (a *App) TestConnection(s store.Settings) (string, error) {
 }
 
 func (a *App) ListCredentials() ([]termix.Credential, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
 	c, err := a.extras()
 	if err != nil {
 		return nil, err
@@ -209,6 +212,9 @@ func (a *App) ListCredentials() ([]termix.Credential, error) {
 }
 
 func (a *App) ListRoles() ([]termix.Role, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
 	c, err := a.extras()
 	if err != nil {
 		return nil, err
@@ -694,7 +700,7 @@ func (a *App) OpenTermix() error {
 
 // ExportHosts saves the given hosts as Termix import JSON. Returns the path ("" if cancelled).
 func (a *App) ExportHosts(ids []int) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Hosts exportieren",
 		DefaultFilename: "termix-hosts.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
@@ -715,7 +721,7 @@ func (a *App) ExportHosts(ids []int) (string, error) {
 // ExportOffline saves the given hosts (none = all loaded) as a host file for
 // the offline/file mode, e.g. for jump hosts. Returns the path ("" if cancelled).
 func (a *App) ExportOffline(ids []int) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Als Offline-Hostliste exportieren",
 		DefaultFilename: "termix-hostliste.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
@@ -792,7 +798,7 @@ func (a *App) DeleteProfile(id string) error {
 }
 
 func (a *App) PickFile(title, pattern string) (string, error) {
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return a.askOpen(runtime.OpenDialogOptions{
 		Title:   title,
 		Filters: []runtime.FileFilter{{DisplayName: pattern, Pattern: pattern}},
 	})

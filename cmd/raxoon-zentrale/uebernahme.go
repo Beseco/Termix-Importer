@@ -26,6 +26,8 @@ func command(args []string) int {
 		return benutzerAnlegen(args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case zentraleupdate.AcceptCommand:
 		return updateEinspielen(args[1:], "/data", os.Stdout, os.Stderr)
+	case zentraleupdate.AuditCommand:
+		return updateProtokoll(args[1:], os.Getenv, os.Stderr)
 	case zentraleupdate.BackupCommand:
 		return vorUpdateSichern(args[1:], os.Getenv, os.Stderr)
 	}

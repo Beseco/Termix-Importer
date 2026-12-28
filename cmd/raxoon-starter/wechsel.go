@@ -219,6 +219,11 @@ func (s *starter) change(ctx context.Context, running *process) (*process, strin
 		if err := os.Remove(s.store.Pending()); err != nil {
 			s.logf("WARNUNG: %v", err)
 		}
+		detail := "Update abgelehnt: " + err.Error()
+		if running == nil { // die gleich startende Zentrale schreibt es selbst
+			return nil, detail
+		}
+		s.runAudit(ctx, cur, detail)
 		return running, ""
 	}
 	defer next.close()

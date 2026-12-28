@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
@@ -72,9 +73,43 @@ func updateEinspielen(args []string, dataDir string, out, errw io.Writer) int {
 	h, err := zentraleupdate.NewStore(dataDir).Accept(f, key, version)
 	if err != nil {
 		fmt.Fprintf(errw, "Abgelehnt: %v. Es wurde nichts verändert.\n", err)
+		detail := "über die Konsole abgelehnt: " + err.Error()
+		if h.Version != "" {
+			detail = "Version " + h.Version + " " + detail
+		}
+		updateProtokoll([]string{detail}, func(k string) string {
+			if k == "RAXOON_DB" {
+				return filepath.Join(dataDir, "raxoon.db")
+			}
+			return ""
+		}, errw)
 		return 1
 	}
 	fmt.Fprintf(out, "Version %s angenommen. Die Zentrale wechselt jetzt von %s; der Fortschritt steht im Protokoll (docker compose logs).\n", h.Version, version)
+	return 0
+}
+
+// updateProtokoll schreibt eine Meldung zum Update ins Protokoll. Ohne Datenbank wird keine angelegt.
+func updateProtokoll(args []string, getenv func(string) string, errw io.Writer) int {
+	if len(args) != 1 {
+		return 2
+	}
+	dbPath := getenv("RAXOON_DB")
+	if dbPath == "" {
+		dbPath = "/data/raxoon.db"
+	}
+	_, err := os.Stat(dbPath)
+	if err == nil {
+		var db *sql.DB
+		if db, err = zentrale.Open(dbPath); err == nil {
+			defer db.Close()
+			err = zentrale.AuditUpdate(context.Background(), db, args[0])
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(errw, "WARNUNG: Protokolleintrag zum Update fehlgeschlagen: %v\n", err)
+		return 1
+	}
 	return 0
 }
 

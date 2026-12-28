@@ -451,12 +451,27 @@ func (s *server) deleteCredential(w http.ResponseWriter, r *http.Request, p *pri
 	if !ok {
 		return
 	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		fail(w, 500)
+		return
+	}
+	defer tx.Rollback()
 	var name string
-	if err := s.db.QueryRowContext(r.Context(), `DELETE FROM credentials WHERE id=? RETURNING name`, id).Scan(&name); err != nil {
+	if err := tx.QueryRowContext(ctx, `DELETE FROM credentials WHERE id=? RETURNING name`, id).Scan(&name); err != nil {
 		dbFail(w, err)
 		return
 	}
-	s.audit(r.Context(), p.name, "zugang-löschen", credentialLabel(id, name))
+	// Ohne Protokolleintrag wird nicht gelöscht.
+	err = auditTo(ctx, tx, p.name, "zugang-löschen", credentialLabel(id, name))
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		fail(w, 500)
+		return
+	}
 	writeJSON(w, 204, nil)
 }
 

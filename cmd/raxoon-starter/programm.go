@@ -200,6 +200,21 @@ func (s *starter) runBackup(ctx context.Context, p program, file string) error {
 	return cmd.Run()
 }
 
+// runAudit lässt die Fassung p eine Meldung ins Protokoll der Zentrale schreiben; p ist danach verbraucht.
+// Scheitert es, etwa bei einer Fassung ohne diesen Befehl, läuft alles weiter wie bisher.
+func (s *starter) runAudit(ctx context.Context, p program, detail string) {
+	defer p.close()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, p.path)
+	cmd.Args = []string{"raxoon-zentrale", zentraleupdate.AuditCommand, detail}
+	cmd.Env = env("RAXOON_DB=" + s.db)
+	cmd.Stdout, cmd.Stderr = s.out, s.out
+	if err := cmd.Run(); err != nil {
+		s.logf("WARNUNG: Die Ablehnung steht nicht im Protokoll der Zentrale: %v", err)
+	}
+}
+
 // command ersetzt den Starter durch die laufende Fassung mit den Argumenten; zurück kommt es nur mit einem Fehler.
 func (s *starter) command(args []string) error {
 	if _, err := os.Lstat(s.store.Journal()); err == nil {

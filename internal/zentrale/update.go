@@ -28,7 +28,7 @@ func (s *server) updateRoutes(mux *http.ServeMux, v string) {
 func (s *server) updateAdmin(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, p *principal) {
 		if !p.admin {
-			s.audit(r.Context(), p.name, "update-abgelehnt", "kein Admin der Zentrale")
+			s.auditUpload(r, p, "update-abgelehnt", "kein Admin der Zentrale")
 			fail(w, 403)
 			return
 		}
@@ -71,7 +71,7 @@ func (s *server) updateCheck(w http.ResponseWriter, r *http.Request, p *principa
 
 func (s *server) updateUpload(w http.ResponseWriter, r *http.Request, p *principal) {
 	if !s.restoreMu.TryLock() {
-		s.audit(r.Context(), p.name, "update-abgelehnt", "es läuft schon etwas anderes")
+		s.auditUpload(r, p, "update-abgelehnt", "es läuft schon etwas anderes")
 		failMsg(w, 423, msgOccupied)
 		return
 	}
@@ -83,13 +83,23 @@ func (s *server) updateUpload(w http.ResponseWriter, r *http.Request, p *princip
 	body := &notedReader{r: http.MaxBytesReader(w, r.Body, zentraleupdate.MaxPackage)}
 	h, err := zentraleupdate.NewStore(s.cfg.DataDir).Accept(body, s.cfg.UpdateKey, s.cfg.Version)
 	if err != nil {
+		if body.err == nil {
+			// Den Rest noch annehmen (durch MaxBytesReader begrenzt): Sonst schließt die Verbindung,
+			// während der Client noch sendet, und die Antwort kommt abgeschnitten an.
+			io.Copy(io.Discard, body.r)
+		}
 		s.refuseUpdate(w, r, p, h, body.err, err)
 		return
 	}
 	// Ab jetzt hält der Starter diese Zentrale jeden Moment an; die Antwort geht dabei noch hinaus.
-	s.audit(r.Context(), p.name, "update-hochgeladen", s.version()+" → "+h.Version)
+	s.auditUpload(r, p, "update-hochgeladen", s.version()+" → "+h.Version)
 	s.logf("Update-Paket %s von %s angenommen", h.Version, p.name)
 	writeJSON(w, 202, map[string]string{"version": h.Version, "current": s.version()})
+}
+
+// auditUpload protokolliert ohne Abbruch durch den Client, sonst fehlte gerade bei getrennter Verbindung der Eintrag.
+func (s *server) auditUpload(r *http.Request, p *principal, action, detail string) {
+	s.audit(context.WithoutCancel(r.Context()), p.name, action, detail)
 }
 
 // refuseUpdate antwortet mit dem Grund und hält den Versuch fest. broken ist ein Fehler beim Empfangen.
@@ -113,8 +123,7 @@ func (s *server) refuseUpdate(w http.ResponseWriter, r *http.Request, p *princip
 	if h.Version != "" {
 		detail = "Version " + h.Version + ": " + msg
 	}
-	// Ohne Abbruch durch den Client, sonst fehlte gerade bei getrennter Verbindung der Eintrag.
-	s.audit(context.WithoutCancel(r.Context()), p.name, "update-abgelehnt", detail)
+	s.auditUpload(r, p, "update-abgelehnt", detail)
 	failMsg(w, code, msg+" Es wurde nichts verändert.")
 }
 

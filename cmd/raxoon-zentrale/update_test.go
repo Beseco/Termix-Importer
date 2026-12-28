@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -90,5 +91,28 @@ func TestSicherungVorUpdateUndNeuereDatenbank(t *testing.T) {
 	if db, err := zentrale.Open(target); err == nil {
 		db.Close()
 		t.Error("Datenbank einer neueren Zentrale wird geöffnet")
+	}
+}
+
+func TestUpdateProtokoll(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "raxoon.db")
+	env := func(string) string { return file }
+	if c := updateProtokoll([]string{"x"}, env, io.Discard); c == 0 {
+		t.Error("ohne Datenbank gemeldet")
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("leere Datenbank angelegt")
+	}
+	db, err := zentrale.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if c := updateProtokoll([]string{"über die Konsole abgelehnt: kein Paket"}, env, io.Discard); c != 0 {
+		t.Fatal("nicht geschrieben")
+	}
+	var n int
+	if db.QueryRow(`SELECT count(*) FROM audit WHERE action='update' AND detail LIKE '%Konsole abgelehnt%'`).Scan(&n); n != 1 {
+		t.Fatal("fehlt im Protokoll")
 	}
 }

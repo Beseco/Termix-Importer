@@ -19,7 +19,7 @@ import (
 
 func (a *App) SaveErrorReport() (bool, error) {
 	return a.saveReport(func() (string, error) {
-		return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		return a.askSave(runtime.SaveDialogOptions{
 			Title:           "Fehlerbericht speichern",
 			DefaultFilename: "Raxoon-Fehlerbericht-" + time.Now().Format("2006-01-02-150405") + ".zip",
 			Filters:         []runtime.FileFilter{{DisplayName: "ZIP-Datei", Pattern: "*.zip"}},

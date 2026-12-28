@@ -14,6 +14,7 @@
 - **Alte Version:** Termix Importer 1.x (Python) wurde entfernt, liegt im Tag `v1-final`.
 - **Releases** nur durch den Menschen: Tag `v2.*` pushen → GitHub-Action baut die EXE. Die Update-Adressen (`git.lrafs.net/beubl/Termix-Explorer`, GitHub `Beseco/Termix-Importer`) und die Versionsnummer nicht eigenmächtig ändern – laufende Explorer suchen dort. Tags nie selbst pushen. Freigabe nur per Klaus-Knopf „Version veröffentlichen“ (Code-Reiter; Versionsquelle `app.go`, Abgleich `wails.json`; Aktion „Raxoon – Release (v2.* und v3.*)“); Hochladen zu GitHub nur per `git_push_request` – nie selbst pushen oder Tags setzen.
 - **git.lrafs.net** ist intern und von der Klaus-VM aus nicht erreichbar.
+- **Speichern- und Auswahlfenster** nur über `askSave`/`askOpen`/`askOpenFiles`/`askFolder` (`dialogs.go`): Die App-Sperre verdeckt Windows-Fenster nicht.
 - **Frontend bauen:** `cd frontend && npm ci && npm run build`.
 - **Go-Tests nur per Docker** (das Hauptpaket braucht Windows/WebKit und baut unter Linux nicht, nur `./internal/...`):
   `docker run --rm --volumes-from klaus -w /projects/termix-explorer golang:1.26 sh -c "mkdir -p frontend/dist && touch frontend/dist/index.html && go test ./internal/..."`

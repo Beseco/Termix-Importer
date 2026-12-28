@@ -14,7 +14,7 @@ import (
 var backupFilters = []runtime.FileFilter{{DisplayName: "Sicherung der Zentrale (*.sqlite)", Pattern: "*.sqlite"}}
 
 func (a *App) CentralBackup() (bool, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Sicherung speichern",
 		DefaultFilename: "raxoon-zentrale-" + time.Now().Format("2006-01-02-150405") + ".sqlite",
 		Filters:         backupFilters,
@@ -35,7 +35,7 @@ func (a *App) CentralAuditExport(query string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title: "Protokoll speichern", DefaultFilename: "protokoll.csv",
 		Filters: []runtime.FileFilter{{DisplayName: "Excel-Tabelle (*.csv)", Pattern: "*.csv"}},
 	})
@@ -72,7 +72,7 @@ func (a *App) saveCentralFile(path string, audit url.Values) error {
 }
 
 func (a *App) CentralRestore() (bool, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	path, err := a.askOpen(runtime.OpenDialogOptions{
 		Title:   "Aus Sicherung wiederherstellen",
 		Filters: backupFilters,
 	})

@@ -118,6 +118,11 @@ ablauf_update() {
 	abgelehnt fremd.rxu "stammt nicht von uns"
 	abgelehnt alt.rxu "nimmt nur neuere an"
 	[ "$lief" = "$(docker inspect -f '{{.State.StartedAt}}' $C)" ] || fehler "Neustart trotz Ablehnung"
+	audit 'über die Konsole abgelehnt'
+	# Ein Paket, das erst der Starter ablehnt (an der Prüfung der Zentrale vorbei), steht auch im Protokoll.
+	im_volumen 'cat > update/x && mv update/x update/neu.update' < "$B/fremd.rxu"
+	i=0; until api "audit?limit=5" | grep -q 'Update abgelehnt: '; do i=$((i+1)); [ $i -lt 20 ] || fehler "Ablehnung des Starters fehlt im Protokoll"; sleep 1; done
+	echo "   Ablehnungen stehen im Protokoll"
 	laeuft 3.3.0 1
 	einspielen gut.rxu; laeuft 3.4.0 60; daten "3.4.0 über das Update-Paket"
 	audit '3.3.0 → 3.4.0, erfolgreich'; neustarts

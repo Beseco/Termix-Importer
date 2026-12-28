@@ -56,6 +56,10 @@ func fake(version, mode string) {
 		os.WriteFile(os.Args[2], b, 0600)
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == zentraleupdate.AuditCommand {
+		line("protokoll " + os.Args[2])
+		return
+	}
 	line("start " + version + " " + os.Getenv(zentraleupdate.EnvOutcome))
 	if os.Getenv(zentraleupdate.EnvTrial) != "" {
 		os.WriteFile(db, []byte("umgebaut von "+version), 0600)
@@ -253,13 +257,25 @@ func TestAblehnungOhneAusfall(t *testing.T) {
 	good := b.pack("3.5.0", "ok")
 	good[len(good)-1] ^= 1
 	for _, p := range [][]byte{good, b.pack("3.3.0", "ok"), b.pack("3.4.0", "ok"), []byte("unsinn")} {
+		n := strings.Count(b.log(), "protokoll ")
 		b.write(b.s.store.Pending(), p)
-		b.wait("Ablehnung", func() bool { return !b.s.pending() })
+		b.wait("Ablehnung im Protokoll", func() bool { return !b.s.pending() && strings.Count(b.log(), "protokoll ") == n+1 })
 	}
 	time.Sleep(100 * time.Millisecond)
+	if !strings.Contains(b.log(), "protokoll Update abgelehnt: Das Update-Paket enthält Version 3.3.0.") {
+		t.Errorf("Grund fehlt:\n%s", b.log())
+	}
 	if strings.Count(b.log(), "start") != 1 {
 		t.Errorf("Zentrale wurde neu gestartet:\n%s", b.log())
 	}
+	b.stop()
+}
+
+func TestAblehnungBeimStart(t *testing.T) {
+	b := newBench(t, "3.4.0", "ok")
+	b.write(b.s.store.Pending(), []byte("unsinn"))
+	b.run()
+	b.waitLog("start 3.4.0 Update abgelehnt: ") // die Zentrale schreibt die Meldung beim Start selbst ins Protokoll
 	b.stop()
 }
 

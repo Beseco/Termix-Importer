@@ -215,6 +215,25 @@ func TestTeamZugangOhneProtokollKeineHerausgabe(t *testing.T) {
 	}
 }
 
+func TestTeamZugangOhneProtokollKeinLoeschen(t *testing.T) {
+	x := newTeam(t)
+	if _, err := x.s.db.Exec(`CREATE TRIGGER kaputt BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'voll'); END`); err != nil {
+		t.Fatal(err)
+	}
+	x.must(x.tok["chef"], "DELETE", "credentials/"+itoa(x.cred), "", 500)
+	var n int
+	if x.s.db.QueryRow(`SELECT count(*) FROM credentials WHERE id=?`, x.cred).Scan(&n); n != 1 {
+		t.Fatal("ohne Protokolleintrag gelöscht")
+	}
+	if _, err := x.s.db.Exec(`DROP TRIGGER kaputt`); err != nil {
+		t.Fatal(err)
+	}
+	x.must(x.tok["chef"], "DELETE", "credentials/"+itoa(x.cred), "", 204)
+	if a := x.audits("zugang-löschen"); len(a) != 1 {
+		t.Fatalf("Protokoll: %q", a)
+	}
+}
+
 func TestTeamZugangPflegeNurAdmins(t *testing.T) {
 	x := newTeam(t)
 	body := js(map[string]any{"name": "Neu", "kind": "password", "secret": "abc"})

@@ -117,13 +117,13 @@ func (a *App) FilesDownload(sid string, remotes []string) (string, error) {
 	var targets []string
 	var shown string
 	if len(remotes) == 1 {
-		p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Datei speichern", DefaultFilename: path.Base(remotes[0])})
+		p, err := a.askSave(runtime.SaveDialogOptions{Title: "Datei speichern", DefaultFilename: path.Base(remotes[0])})
 		if err != nil || p == "" {
 			return "", err
 		}
 		targets, shown = []string{p}, p
 	} else {
-		dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Zielordner für den Download"})
+		dir, err := a.askFolder(runtime.OpenDialogOptions{Title: "Zielordner für den Download"})
 		if err != nil || dir == "" {
 			return "", err
 		}
@@ -150,13 +150,13 @@ func (a *App) FilesUpload(sid, dir string, folder bool) (int, error) {
 	}
 	var locals []string
 	if folder {
-		d, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Ordner hochladen"})
+		d, err := a.askFolder(runtime.OpenDialogOptions{Title: "Ordner hochladen"})
 		if err != nil || d == "" {
 			return 0, err
 		}
 		locals = []string{d}
 	} else {
-		locals, err = runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Dateien hochladen"})
+		locals, err = a.askOpenFiles(runtime.OpenDialogOptions{Title: "Dateien hochladen"})
 		if err != nil || len(locals) == 0 {
 			return 0, err
 		}
@@ -176,6 +176,9 @@ func (a *App) FilesUploadPaths(sid, dir string, locals []string) (int, error) {
 func (a *App) upload(sid string, f *fileSession, dir string, locals []string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if a.locked() { // während einer anderen Übertragung gesperrt
+		return 0, errLocked
+	}
 	for i, l := range locals {
 		if err := f.fs.Upload(l, dir, a.progress2(sid)); err != nil {
 			return i, err

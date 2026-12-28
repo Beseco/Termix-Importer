@@ -85,6 +85,33 @@ for n in $schlecht; do printf '\n-- %s\n' "$n"; cat "build/luecken-$n.log"; done
 [ -z "$schlecht" ] || fehler "Bekannte Sicherheitslücken gefunden oder Prüfung nicht möglich:$schlecht (Ausgabe oben)."
 echo "Keine erreichbaren bekannten Lücken (Server, Windows-Programm, Oberfläche)"
 
+schritt "Kopie der Fensterbibliothek gegen das Original"
+# third_party/go-webview2 ersetzt das Original (go.mod, replace); go.sum prüft die Kopie deshalb nicht mehr.
+# Erlaubt sind nur die Abweichungen aus RAXOON.md, die beiden Code-Dateien mit genau diesem Inhalt.
+WV2_VERSION=v1.0.22
+WV2_SUMME='h1:YT61F5lj+GGaat5OB96Aa3b4QA+mybD0Ggq6NZijQ58='
+grep -q "github.com/wailsapp/go-webview2 $WV2_VERSION" go.mod || fehler "go.mod verlangt nicht mehr go-webview2 $WV2_VERSION. Kopie in third_party erneuern (siehe RAXOON.md) und hier Version und Prüfsummen anpassen."
+drun $IMG sh -c '
+	set -e
+	cd "$(mktemp -d)"
+	printf "module pruefung\n\ngo 1.26\n" > go.mod
+	info=$(go mod download -json "github.com/wailsapp/go-webview2@$1")
+	echo "$info" | grep -qF "\"Sum\": \"$2\"" || { echo "Das Original hat eine andere Prüfsumme."; exit 1; }
+	original=$(echo "$info" | sed -n "s/.*\"Dir\": \"\(.*\)\",/\1/p")
+	LC_ALL=C diff -rq "$original" "$3" | sed "s|$original|ORIGINAL|g; s|$3|KOPIE|g" | LC_ALL=C sort > ist || true
+	printf "%s\n" \
+		"Files ORIGINAL/pkg/edge/chromium.go and KOPIE/pkg/edge/chromium.go differ" \
+		"Only in KOPIE/pkg/edge: raxoon_focus_test.go" \
+		"Only in KOPIE: RAXOON.md" \
+		"Only in ORIGINAL/pkg: webview2" | LC_ALL=C sort > soll
+	diff soll ist
+	cd "$3/pkg/edge"
+	printf "%s  %s\n" \
+		e2ac230b9c9342088b9c4acc0569d509690aaad7bf8de1bcc4942f81fb2fce09 chromium.go \
+		1395e03a45c358435c2a3b90b35577d455207a0355b891a299884bcee2858d8c raxoon_focus_test.go | sha256sum -c --quiet
+' sh $WV2_VERSION "$WV2_SUMME" "$ROOT/third_party/go-webview2" || fehler "Die Kopie in third_party/go-webview2 weicht anders vom Original ab als in RAXOON.md beschrieben (oder das Original war nicht ladbar)."
+echo "Kopie weicht nur an den beschriebenen Stellen ab"
+
 schritt "3/7 Oberfläche bauen"
 (cd frontend && npm ci --include=dev --no-audit --no-fund >/dev/null && npm run build >/dev/null) || fehler "Die Oberfläche (frontend) lässt sich nicht bauen."
 echo "Oberfläche gebaut"
@@ -130,7 +157,7 @@ cat > "$res/winres.json" <<JSON
   }}}
 }
 JSON
-drun $ALS_ICH -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@latest && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
+drun $ALS_ICH -e GOBIN=$ROOT/build/testprogramm/bin $IMG sh -c "go install github.com/tc-hib/go-winres@v0.3.3 && $ROOT/build/testprogramm/bin/go-winres make --in $res/winres.json --arch amd64 --out rsrc" || fehler "Windows-Ressource (Symbol, Manifest, Versionsinfo) konnte nicht erzeugt werden."
 [ -s rsrc_windows_amd64.syso ] || fehler "Windows-Ressource fehlt nach go-winres."
 drun -e GOOS=windows -e GOARCH=amd64 -e CGO_ENABLED=0 $IMG sh -c "go build -buildvcs=false -trimpath -ldflags '-s -w -H windowsgui' -tags desktop,production -o build/testprogramm/Raxoon.exe . && ls -l build/testprogramm/Raxoon.exe && go vet -buildvcs=false -tags desktop,production ./... && go test -c -o /dev/null ./internal/..." || fehler "Windows-Bau, go vet oder Testübersetzung fehlgeschlagen."
 drun $IMG go version build/testprogramm/Raxoon.exe | grep -q "go$v_go\$" || fehler "Raxoon.exe wurde nicht mit Go $v_go gebaut."

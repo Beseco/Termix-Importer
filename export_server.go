@@ -34,7 +34,7 @@ func (a *App) ExportServerProfiles() (ServerExport, error) {
 	if err != nil {
 		return ServerExport{}, err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Profile für den Server-Sync exportieren",
 		DefaultFilename: "profiles.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
