@@ -40,7 +40,7 @@ type Access struct{ Connect, Manage bool; Account, Reason string } // Reason: wa
 
 - **HTTP-API** `/api/v1/…` mit JSON, **nur über TLS**. Zertifikat und Schlüssel kommen als Dateien über Umgebungsvariablen. Fehlen sie, erzeugt die Zentrale beim ersten Start ein eigenes Zertifikat und schreibt dessen Fingerabdruck (SHA-256) ins Log. Der Explorer zeigt den Fingerabdruck bei der ersten Verbindung, merkt ihn sich nach Bestätigung und lehnt danach jedes andere Zertifikat ab.
 - **Datenmodell:** `hosts` (wie `termix.Host`, ohne Geheimnisse), `folders` (Pfad mit „ / “), `users` (Konto, Basisname, eigener Tier, Quelle: lokal/AD), `groups` (Name, optional AD-Gruppe als SID), `members`, `grants` (Gruppe → Host **oder** Ordner, Recht `connect` oder `manage`), `devices` (Geräteschlüssel, siehe 3), `audit` (wer hat was geändert).
-- **Rechte:** Eine Freigabe an einem Ordner gilt für alle Unterordner und Hosts darin. `manage` schließt `connect` **nicht** ein, weil der Tier zusätzlich entscheidet (siehe 4). Verwalter sind Mitglieder einer Gruppe mit `manage` auf dem obersten Ordner. Die Zentrale filtert immer auf dem Server: Hosts ohne Freigabe schickt sie gar nicht erst.
+- **Rechte:** Eine Freigabe an einem Ordner gilt für alle Unterordner und Hosts darin. `manage` schließt `connect` **nicht** ein, weil der Tier zusätzlich entscheidet (siehe 4). Verwalter sind Mitglieder einer Gruppe mit `manage` auf dem obersten Ordner. In der Oberfläche heißen sie „Admin der Zentrale“: Das Merkmal `admin` einer Gruppe zählt wie `manage` auf alles (auch Hosts ohne Ordner), gibt aber nie `connect`. Die Zentrale filtert immer auf dem Server: Hosts ohne Freigabe schickt sie gar nicht erst.
 - **Passwörter:** Standardmäßig speichert die Zentrale **keine**. Gemeinsame Zugänge (z. B. ein lokales Notfallkonto) kommen frühestens nach dem ersten Testprogramm und nur, wenn sie eingeschaltet werden. Dann sind sie mit **AES-256-GCM** verschlüsselt, mit einem Hauptschlüssel aus einem Docker-Secret (`RAXOON_MASTER_KEY_FILE`), der nicht in der Datenbank liegt. Sie werden nur an Benutzer mit „Verbinden“ ausgeliefert, und jeder Abruf wird protokolliert.
 
 ## 3. Erkennung über die Windows-Anmeldung
@@ -72,6 +72,8 @@ Einstellbar in der Zentrale (Standardwerte):
 | 3 | `{name}` | 3, 2 |
 
 Die Domäne des Verbindungskontos ist ebenfalls einstellbar. Kontonamen werden ohne Rücksicht auf Groß-/Kleinschreibung verglichen. Das spezifischste Muster gewinnt, also `T0-{name}` vor `{name}`.
+
+**Vorrang beim Benutzernamen:** Nennt das Anmeldeprofil oder der Host selbst einen Benutzer (bei RDP zuerst der RDP-Benutzer), gilt dieser. Das Konto aus der Tabelle wird nur eingesetzt, wenn dort nichts steht (Stand 3.2, Todo #2512).
 
 **Rechte je Host:**
 - **sichtbar** = Freigabe `connect` oder `manage`
@@ -113,6 +115,37 @@ Hosts, die man weder verbinden noch verwalten darf, werden gar nicht angezeigt. 
   - Die Releases 3.x werden weiter dort veröffentlicht und hängen **dieselbe Datei zusätzlich als `TermixExplorer.exe`** an. Die 2.x-Version aktualisiert sich damit.
   - Beim ersten Start legt 3.0 die Verknüpfung „Raxoon“ an und benennt sich in `Raxoon.exe` um.
   - Ein Umbenennen der Repos entscheidet der User später, in Schritt 7. GitHub und Gitea leiten umbenannte Repos weiter, das wird vorher getestet.
+
+## 7. Team-Zugänge (3.3, Todo #2541)
+
+Umsetzung des Punkts „Passwörter“ aus Abschnitt 2. Teil 1 ist die Zentrale, Teil 2 (#2542) die Bedienung in Raxoon.
+
+**Regeln**
+- Verschlüsselt werden Passwort bzw. Schlüssel und Passphrase, jeweils mit eigener Nonce. Zugangsnummer und Feldname sind als Zusatzdaten gebunden. Name, Benutzername und Fingerabdruck stehen lesbar in der Datenbank.
+- Anlegen, ändern, löschen, Gruppen zuordnen: nur Admins der Zentrale. Keine Liste enthält ein Geheimnis.
+- Abruf nur für einen Server: „Verbinden“ samt Tier-Regel **und** berechtigte Gruppe **und** Tier des Zugangs **und** Zuordnung am Server. Auch Admins brauchen dafür Gruppe und passendes Konto. Lässt sich der Abruf nicht protokollieren, gibt es kein Geheimnis.
+- Jeder Zugang hat einen eigenen Tier, den nur Admins ändern (Todo #2592). Benutzen und zuordnen kann ihn nur ein Konto, das diesen Tier verbinden darf (Tabelle in Abschnitt 4), egal welchen Tier-Tag der Server trägt. Sonst käme ein normales Konto an ein Tier-0-Passwort, indem es den Zugang einem eigenen Server zuordnet oder den Tag des Servers ändert. Zugänge aus Testständen ohne Tier bekommen beim ersten Start einmalig den niedrigsten Tier ihrer Server, sonst den Standard-Tier.
+- Zuordnen: „Verwalten“ auf dem Server **und** berechtigte Gruppe **und** passender Tier. Admins der Zentrale dürfen immer zuordnen, denn sie könnten Gruppe und Tier ohnehin ändern. Lösen darf jeder, der den Server verwaltet.
+- Ändert ein Verwalter, der den Zugang nicht benutzen darf (Gruppe oder Tier), das Ziel (Adresse, Ports, Verbindungsarten, Sprung-Hosts, „Zertifikat ignorieren“), wird die Zuordnung gelöst. Das gilt auch für Server, die über einen so geänderten Sprung-Host erreicht werden.
+- Der Hauptschlüssel wird an den gespeicherten Zugängen geprüft. Sind keine gespeichert, gilt jeder gültige Schlüssel.
+
+**Schnittstelle** (unter `/api/v1/`, eine Zentrale vor 3.3 antwortet auf `credentials` mit 404)
+
+| Aufruf | Wer | Inhalt |
+|---|---|---|
+| `GET credentials` | alle Angemeldeten | `{"status":{"state","message"},"credentials":[{"id","name","kind","username","keyType","fingerprint","tier","usable"}]}`. `usable`: eigene Gruppe und Tier des Kontos passen. Admins sehen alle, dazu `groups` und `hosts` (Nummern); andere nur für sie nutzbare Zugänge |
+| `POST credentials`, `PUT credentials/{id}` | Admins | `{"name","kind":"password"\|"key","username","secret","passphrase","groups":[…],"tier":3}`. Beim Ändern: `secret` leer = bleibt, `groups` oder `tier` weggelassen = bleibt. Beim Anlegen ohne `tier` gilt der Standard-Tier |
+| `DELETE credentials/{id}` | Admins | löst auch alle Zuordnungen; geht auch ohne passenden Hauptschlüssel |
+| `PUT hosts/{id}/credential` | Verwalter des Servers | `{"credentialId":3}`, `0` löst. Antwort: der Server |
+| `POST hosts/{id}/credential/secret` | berechtigte Gruppe mit „Verbinden“ und passendem Tier | `{"credentialId","name","kind","username","secret","passphrase","host":{…}}` |
+
+- `GET hosts` nennt je Server `credential: {"id","name","kind","usable","reason","username"}` (`username` nur, wenn nutzbar), wenn einer zugeordnet ist. `PUT hosts/{id}` meldet `credentialReleased: true`, wenn die Zuordnung dabei gelöst wurde.
+- `state`: `an`, `aus` (kein Hauptschlüssel), `schluesseldatei` (nicht lesbar) oder `falscher-schluessel`. Sonst abgelehnte Aufrufe liefern dann 503 mit `code: "team-credentials-<state>"` und einem anzeigbaren Text.
+- Protokoll: `zugang-anlegen`, `zugang-ändern`, `zugang-löschen`, `zugang-zuordnen`, `zugang-lösen`, `zugang-abruf`.
+
+**Pflichten für Teil 2:** Das Geheimnis erst beim Verbinden holen, nur im Speicher halten, nie speichern, protokollieren oder an die Oberfläche geben. Verbinden nur zu dem Server aus `host` der Antwort, nicht zur Adresse aus einer älteren Liste. Bei Verbindungen über einen Sprung-Host dessen Zugang getrennt abrufen.
+
+**Umsetzung in Raxoon (Teil 2):** Vorrang Team-Zugang, dann Anmeldeprofil, dann eigenes Konto. Scheitert der Team-Zugang, wechselt Raxoon nie still, sondern nur auf „Mit eigener Anmeldung“ (gilt je Tab und Server). Anzeigen oder Kopieren des Passworts ist nicht eingebaut (Frage #2547). Anleitung: `docs/wiki/Team-Zugaenge.md`.
 
 ## Reihenfolge der folgenden Todos
 

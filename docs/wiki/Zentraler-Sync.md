@@ -16,6 +16,8 @@ Diese Seite richtet sich an Admins. Die Einrichtung in Raxoon selbst steht unter
 
 > **Hinweis Raxoon 3:** Die Server aus Termix in die neue Zentrale zu übernehmen geht jetzt direkt in Raxoon unter „Zentrale verwalten → Aus Termix übernehmen“ (mit Vorschau und Freigaben für Gruppen), ohne Befehl am Server. Der Befehl `uebernahme` der Zentrale bleibt als Alternative. Siehe `cmd/raxoon-zentrale/README.md`.
 
+> **Mit der Zentrale** (Datenquelle „Zentrale“ in den Einstellungen) schreibt der Sync am PC in die Zentrale, nicht nach Termix. Du brauchst dort das Recht „Verwalten“ im Zielordner. Für den regelmäßigen Abgleich läuft der Server-Sync in der Zentrale mit: Exportdatei als `raxoon-zentrale/sync/profiles.json` ablegen und in der `.env` `RAXOON_SYNC_CONFIG=/config/profiles.json` setzen. Passwörter und Tokens der Quellen kommen in die `.env` und als Eintrag unter `environment:` in die `compose.yaml` (Raxoon zeigt die Zeilen beim Export). Die folgenden Schritte gelten für Termix.
+
 ## Voraussetzungen
 
 - Termix läuft als Docker-Container mit einer `docker-compose.yml`.

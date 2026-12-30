@@ -53,25 +53,42 @@ func TargetFolder(p store.Profile, sourceFolder string) string {
 	return NormalizeFolder(sourceFolder)
 }
 
-// BuildHost converts one device into the Termix host the profile wants.
-func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host {
-	osTag := "unknown-os"
+// LoginProfileFor is the login profile for new hosts in a folder:
+// rule of the folder → default of the sync profile ("" = none).
+func LoginProfileFor(folder string, p store.Profile) string {
+	if n := strings.TrimSpace(p.ProfileByFolder[NormalizeFolder(folder)]); n != "" {
+		return n
+	}
+	return strings.TrimSpace(p.LoginProfile)
+}
+
+func osTagOf(d sources.Device) string {
 	switch {
 	case d.IsWindows():
-		osTag = "windows"
+		return "windows"
 	case d.IsLinux():
-		osTag = "linux"
+		return "linux"
 	}
+	return "unknown-os"
+}
+
+// hostTags are the tags a device gets as host in folder.
+func hostTags(d sources.Device, p store.Profile, folder string) []string {
 	desired := append(append([]string{}, p.Tags...), d.Tags...)
-	if p.LoginProfile != "" {
-		desired = append(desired, logins.Tag(p.LoginProfile))
+	if n := LoginProfileFor(folder, p); n != "" {
+		desired = append(desired, logins.Tag(n))
 	}
-	tags := wantTags(uniq([]string{p.SourceType, osTag}), desired, d.Tags)
+	return wantTags(uniq([]string{p.SourceType, osTagOf(d)}), desired, d.Tags)
+}
+
+// BuildHost converts one device into the Termix host the profile wants.
+func BuildHost(d sources.Device, p store.Profile, s store.Settings) termix.Host {
+	folder := TargetFolder(p, d.Folder)
 	h := termix.Host{
 		Name:   d.Name,
 		IP:     d.IP,
-		Folder: TargetFolder(p, d.Folder),
-		Tags:   tags,
+		Folder: folder,
+		Tags:   hostTags(d, p, folder),
 		Notes:  d.OSHint,
 	}
 	firstPort := 0
@@ -144,6 +161,7 @@ type Item struct {
 
 type Plan struct {
 	ProfileID string         `json:"profileId"`
+	Target    string         `json:"target"` // where the plan was made for; host ids are only valid there
 	Items     []Item         `json:"items"`
 	Counts    map[string]int `json:"counts"`
 	Folders   []string       `json:"folders"` // source folders seen (for the mapping editor)
@@ -231,6 +249,7 @@ func BuildPlan(devs []sources.Device, existing []termix.Host, state map[string]i
 				cw := want
 				cw.Folder = NormalizeFolder(ex.Folder)
 				item.Credential = CredentialFor(cw, p, s)
+				want.Tags = hostTags(d, p, cw.Folder) // the login profile belongs to the folder the host stays in
 			}
 			if NormalizeFolder(ex.Folder) == want.Folder {
 				want.Folder = ex.Folder // same folder in the old "\" notation: renaming it is the user's choice

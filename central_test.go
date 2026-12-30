@@ -23,6 +23,10 @@ func centralApp(t *testing.T, windowsUser string) (*App, *httptest.Server) {
 	return centralAppRole(t, windowsUser, false)
 }
 func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httptest.Server) {
+	return centralAppMode(t, windowsUser, admin, false)
+}
+
+func centralAppMode(t *testing.T, windowsUser string, admin, passwordMode bool) (*App, *httptest.Server) {
 	t.Helper()
 	db, err := zentrale.Open(t.TempDir() + "/z.db")
 	if err != nil {
@@ -32,6 +36,10 @@ func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httpte
 	cfg := zentrale.DefaultConfig()
 	cfg.DataDir = t.TempDir()
 	cfg.TrustTest, cfg.AdminToken = true, "betreiber-test-token-1234"
+	if passwordMode {
+		cfg.Auth = zentrale.AuthPassword
+		cfg.TrustTest = false
+	}
 	srv := httptest.NewTLSServer(zentrale.New(db, cfg))
 	t.Cleanup(srv.Close)
 	post := func(path, body string) int {
@@ -58,6 +66,11 @@ func centralAppRole(t *testing.T, windowsUser string, admin bool) (*App, *httpte
 	post("groups/"+strconv.Itoa(g)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
 	post("groups/"+strconv.Itoa(vw)+"/members", `{"userId":`+strconv.Itoa(u)+`}`)
 
+	if passwordMode {
+		if _, err := db.Exec("UPDATE users SET pwhash=?, must_change=1 WHERE id=?", zentrale.HashPassword("Startpasswort1"), u); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("USERDOMAIN", "FIRMA")
 	t.Setenv("USERNAME", windowsUser)
 	st := &store.Store{Dir: t.TempDir(), Secrets: secrets.NewMemory()}
@@ -113,15 +126,20 @@ func TestCentralModeEndToEnd(t *testing.T) {
 	}
 	// 3. The tier account replaces the host's own user.
 	hostB, _ := a.cached(byName["B"])
-	hostB.Username = "root"
 	if lg := a.login(hostB); lg.User != "T2-Nachname" {
 		t.Errorf("Verbindungsbenutzer für Tier 2: %+v", lg)
+	}
+	// A user entered at the host wins over the account of the Zentrale.
+	named := hostB
+	named.Username = "Supertux"
+	if lg := a.login(named); lg.User != "Supertux" {
+		t.Errorf("Benutzer des Hosts: %+v", lg)
 	}
 	hostA, _ := a.cached(byName["A"])
 	if lg := a.login(hostA); lg.User != "Nachname" {
 		t.Errorf("Verbindungsbenutzer für Tier 3: %+v", lg)
 	}
-	if tgt, res, ok := a.sshTarget(mustHost(t, a, byName["D"]), "", "", ""); ok || res.Message == "" || tgt.Address != "" {
+	if tgt, res, ok := a.sshTarget(attempt{}, mustHost(t, a, byName["D"]), "", "", ""); ok || res.Message == "" || tgt.Address != "" {
 		t.Errorf("SSH zu D muss abgelehnt werden: %+v", res)
 	}
 	// Termix-only functions are not offered.
@@ -140,6 +158,9 @@ func TestCentralModeEndToEnd(t *testing.T) {
 	// 4. Zentrale down: last list from the offline copy, greyed out as before, no writing.
 	srv.Close()
 	r, err = a.LoadHosts()
+	if lg := a.login(hostB); lg.User != "T2-Nachname" || a.connectBlocked(byName["D"]) == "" {
+		t.Errorf("offline: Tier-Konto/Sperre: %+v", lg)
+	}
 	if err != nil || r.Mode != hostsource.ModeCache || len(r.Hosts) != 4 || r.Access[byName["D"]].Connect {
 		t.Fatalf("offline: %+v %v", r, err)
 	}
@@ -154,7 +175,7 @@ func TestCentralOtherWindowsUserSeesNothing(t *testing.T) {
 	if err := a.TrustCentral(srv.URL, fp); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := a.LoadHosts(); err == nil {
+	if r, err := a.LoadHosts(); err == nil && (r.Mode != "central-denied" || len(r.Hosts) != 0) {
 		t.Fatalf("unbekanntes Konto darf nichts laden: %+v", r)
 	}
 }
@@ -176,7 +197,7 @@ func jsonDecode(resp *http.Response, v any) error { return json.NewDecoder(resp.
 func TestCheckAdminCall(t *testing.T) {
 	for _, ok := range [][2]string{{"GET", "me"}, {"GET", "audit?wer=Anna&limit=2"}, {"GET", "users"}, {"PUT", "users/3"}, {"PUT", "users/3/password"},
 		{"DELETE", "groups/2/members/5"}, {"POST", "groups/2/members"}, {"POST", "devices/4/approve"},
-		{"GET", "admin/targets"}, {"GET", "admin/settings"}, {"GET", "export/key"}, {"DELETE", "grants/9"}} {
+		{"GET", "admin/targets"}, {"GET", "admin/settings"}, {"GET", "export/key"}, {"DELETE", "grants/9"}, {"DELETE", "users/3/sessions"}} {
 		if err := checkAdminCall(ok[0], ok[1]); err != nil {
 			t.Errorf("%v abgelehnt", ok)
 		}
@@ -274,4 +295,35 @@ func TestRichtlinieAusMeLesen(t *testing.T) {
 	if p, _ := parsePolicy([]byte(`{"policy":{"appLockRequired":true,"appLockMaxIdleMinutes":-5}}`)); p.AppLockMaxIdleMinutes != 0 {
 		t.Fatalf("negative Zeit: %+v", p)
 	}
+}
+
+func TestStartpasswort(t *testing.T) {
+	a, srv := centralAppMode(t, "Nachname", false, true)
+	r, err := a.LoadHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.TrustCentral(srv.URL, r.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	check := func(mode string, n int) {
+		t.Helper()
+		r, err := a.LoadHosts()
+		if err != nil || r.Mode != mode || len(r.Hosts) != n {
+			t.Fatalf("erwarte %s mit %d Hosts, bekam %s mit %d: %v", mode, n, r.Mode, len(r.Hosts), err)
+		}
+	}
+	check("central-login", 0)
+	if err = a.CentralLogin("Nachname", "Startpasswort1", false); err != nil {
+		t.Fatal(err)
+	}
+	check("central-password", 0)
+	if err = hostsource.WriteCache(a.store.Dir, hostsource.Snapshot{Server: srv.URL, Hosts: []termix.Host{{ID: 99, Name: "Offline"}}}); err != nil {
+		t.Fatal(err)
+	}
+	check("central-password", 0)
+	if err = a.CentralChangePassword("Startpasswort1", "MeinPasswort2"); err != nil {
+		t.Fatal(err)
+	}
+	check("central", 4)
 }

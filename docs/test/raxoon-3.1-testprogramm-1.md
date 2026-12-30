@@ -1,6 +1,6 @@
 # Raxoon 3.1 – Testprogramm 1: Übernahme, Sicherung, App-Sperre, lokale Konsole, Protokoll
 
-Enthält alles aus Raxoon 3.0 Testprogramm 9 und dazu die Prüfschritte 1 bis 7 (Todos #2308–#2317). Die Zentrale-Anleitung steht in der Datei ANLEITUNG.md im Zentrale-Paket, Start mit `docker compose up --build -d` (siehe cmd/raxoon-zentrale/README.md).
+Enthält alles aus Raxoon 3.0 Testprogramm 9 und dazu die Prüfschritte 1 bis 7 (Todos #2308–#2317); 8 und 9 kamen später dazu. Die Zentrale-Anleitung steht in der Datei ANLEITUNG.md im Zentrale-Paket, Start mit `docker compose up --build -d` (siehe cmd/raxoon-zentrale/README.md).
 
 ### Prüfschritt 1: Server aus Termix in die Zentrale übernehmen (Todo #2309)
 Voraussetzung: Anmeldung als Verwalter, ein Termix-Server mit einigen Servern in Ordnern und ein API-Key (Termix → Profil → API-Keys). In „Zentrale verwalten → Gruppen“ gibt es mindestens eine Gruppe.
@@ -98,3 +98,12 @@ Die Windows-Hello-Hilfsdatei (Todo #2274) kann in diesem Testprogramm noch die a
 - [Windows-Testprogramm Raxoon 3.1 (Test 1)](https://klaus.va15.de/api/projects/termix-explorer/downloads/40/file): Programm für Windows, ohne Installation.
 - [Zentrale-Paket Raxoon 3.1 (Test 1, Docker)](https://klaus.va15.de/api/projects/termix-explorer/downloads/41/file): Zentrale mit Beispieldaten und Anleitung.
 - [Prüfsummen Raxoon 3.1 (Test 1)](https://klaus.va15.de/api/projects/termix-explorer/downloads/42/file): SHA256-Summen beider Dateien (Version 3.1.0, Commit 7c48865).
+
+### Prüfschritt 9: Entsperren mit PIN (ab Testversion 3.1.1-beta.2, Todo #2485)
+
+1. App-Sperre einschalten, Raxoon neu starten und die PIN eingeben: Raxoon öffnet sich und bleibt offen.
+2. „Sperren“ klicken und wieder mit PIN entsperren; ebenso nach Windows-Taste + L.
+3. „Sperren“ klicken, die PIN-Abfrage abbrechen: Raxoon bleibt gesperrt. Dann „Stattdessen mit Windows-Kennwort entsperren“: Raxoon öffnet sich.
+4. Eine Remote-Desktop-Sitzung öffnen (dasselbe Hilfsprogramm).
+
+Schließt sich Raxoon trotzdem: `%APPDATA%\Raxoon\raxoon.log` und, falls vorhanden, `%LOCALAPPDATA%\Raxoon\rdphost.log` schicken. Passwörter und PINs stehen nicht darin.

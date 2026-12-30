@@ -16,6 +16,7 @@ const useStyles = makeStyles({
     },
     titles: {display: 'flex', flexDirection: 'column', flexGrow: 1, minWidth: 0},
     sub: {color: tokens.colorNeutralForeground3},
+    actions: {display: 'flex', gap: '8px', flexShrink: 0, '& button': {whiteSpace: 'nowrap'}},
     body: {
         flexGrow: 1,
         minHeight: 0,
@@ -58,7 +59,7 @@ export function Page(props: {
                     <Title3>{props.title}</Title3>
                     {props.subtitle && <Body1 className={s.sub}>{props.subtitle}</Body1>}
                 </div>
-                {props.actions}
+                {props.actions && <div className={s.actions}>{props.actions}</div>}
             </div>
             <div className={mergeClasses(s.body, props.scroll && s.scroll)}>{props.children}</div>
         </div>

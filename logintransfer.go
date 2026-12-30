@@ -20,7 +20,7 @@ func (a *App) ExportLoginProfiles(selected []logins.Profile) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Profile weitergeben", DefaultFilename: "Anmeldeprofile.json", Filters: profileFilters})
+	path, err := a.askSave(runtime.SaveDialogOptions{Title: "Profile weitergeben", DefaultFilename: "Anmeldeprofile.json", Filters: profileFilters})
 	if err != nil || path == "" {
 		return false, err
 	}
@@ -35,7 +35,7 @@ func (a *App) PreviewLoginProfiles() ([]logins.Profile, error) {
 	if a.locked() {
 		return nil, errLocked
 	}
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Profile einlesen", Filters: profileFilters})
+	path, err := a.askOpen(runtime.OpenDialogOptions{Title: "Profile einlesen", Filters: profileFilters})
 	if err != nil || path == "" {
 		return nil, err
 	}

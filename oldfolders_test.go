@@ -79,7 +79,7 @@ func TestTypedPasswordNeedsConfirmationForJumpHost(t *testing.T) {
 	a.ctx = context.Background()
 	hop := func() (string, string) {
 		t.Helper()
-		h, err := a.jumpChain(target, "getippt")
+		h, err := a.jumpChain(attempt{}, target, "getippt")
 		if err != nil || len(h) != 1 {
 			t.Fatalf("%v %v", h, err)
 		}

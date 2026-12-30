@@ -184,7 +184,10 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		failMsg(w, 403, "Die Zentrale ist nicht für die Anmeldung mit Passwort eingerichtet")
 		return
 	}
-	var in struct{ Account, Password, Computer string }
+	var in struct {
+		Account, Password, Computer string
+		Remember                    bool // „Angemeldet bleiben“ (remember.go)
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -201,6 +204,7 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var canonical string
 	var ad *adUser
+	var verified string // der geprüfte Hash; nur im Passwortmodus
 	if mode == AuthLDAP {
 		if s.ldap == nil {
 			fail(w, 503)
@@ -251,10 +255,19 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 			failMsg(w, 401, badLogin)
 			return
 		}
+		verified = h
+		if s.afterPasswordCheck != nil {
+			s.afterPasswordCheck()
+		}
 	}
 	s.clearFailures(name) // die Zählung je Adresse bleibt bewusst stehen
 	sess := session{account: canonical, method: mode, exp: time.Now().Add(sessionTTL)}
-	s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, canonical).Scan(&sess.userID)
+	var flag bool
+	if err := s.db.QueryRowContext(ctx, `SELECT id, must_change FROM users WHERE account=?`, canonical).Scan(&sess.userID, &flag); err != nil {
+		fail(w, 500)
+		return
+	}
+	mustChange := flag && mode == AuthPassword
 	if ad != nil {
 		sess.adGroups, sess.adChecked = ad.groups, time.Now()
 		if s.ldap == nil || !s.ldap.canRefresh() {
@@ -262,9 +275,45 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 			sess.exp = time.Now().Add(ldapSessionNoRefresh)
 		}
 	}
+	days := 0
+	if in.Remember {
+		days = s.rememberDays(ctx)
+	}
+	out := map[string]any{"account": canonical, "mustChangePassword": mustChange}
+	if days > 0 {
+		state := verified
+		if ad != nil {
+			state = ad.pwdSet
+		}
+		remember, id, until, err := s.newRemember(ctx, sess.userID, mode, pwKey(mode, state), in.Computer, days)
+		if err != nil {
+			fail(w, 500)
+			return
+		}
+		sess.rememberID = id
+		out["rememberToken"], out["rememberExpires"] = remember, until.Format(time.RFC3339)
+	}
 	token := s.newSession(sess)
+	// Wurde das Passwort während der Anmeldung geändert, gilt die Sitzung nicht. Erst eintragen,
+	// dann nachsehen: Ein späterer Wechsel beendet sie über endSessions.
+	if mode == AuthPassword {
+		var current sql.NullString
+		err := s.db.QueryRowContext(ctx, `SELECT pwhash FROM users WHERE id=?`, sess.userID).Scan(&current)
+		if err != nil || current.String != verified {
+			s.endSession(token)
+			s.db.ExecContext(ctx, `DELETE FROM remember WHERE id=?`, sess.rememberID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				fail(w, 500)
+				return
+			}
+			s.audit(ctx, canonical, "anmeldung-fehlgeschlagen", "passwort inzwischen geändert "+in.Computer)
+			failMsg(w, 401, badLogin)
+			return
+		}
+	}
 	s.audit(ctx, canonical, "anmeldung", mode+" "+in.Computer)
-	writeJSON(w, 200, map[string]any{"token": token, "expires": sess.exp.UTC().Format(time.RFC3339), "account": canonical})
+	out["token"], out["expires"] = token, sess.exp.UTC().Format(time.RFC3339)
+	writeJSON(w, 200, out)
 }
 
 // handleMethods sagt dem Explorer, wie er sich anmelden soll (ohne Anmeldung abrufbar).
@@ -276,7 +325,7 @@ func (s *server) handleMethods(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.DeviceLogin() {
 		m = append(m, AuthDevice)
 	}
-	writeJSON(w, 200, map[string]any{"methods": m, "testmode": s.cfg.TrustTest})
+	writeJSON(w, 200, map[string]any{"methods": m, "testmode": s.cfg.TrustTest, "rememberDays": s.rememberDays(r.Context())})
 }
 
 // setPassword: PUT users/{id}/password {password} – nur Verwalter, nur im Passwortmodus sinnvoll.
@@ -304,7 +353,13 @@ func (s *server) setPassword(w http.ResponseWriter, r *http.Request, p *principa
 		failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
 		return
 	}
-	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, newHash, id); err != nil {
+	// Ein fremdes Passwort kennt der Verwalter: Es ist ein Startpasswort. Nur beim eigenen nicht.
+	mustChange := p.all || id != p.userID
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=?, must_change=? WHERE id=?`, newHash, mustChange, id); err != nil {
+		fail(w, 500)
+		return
+	}
+	if err := s.forgetUser(r.Context(), id); err != nil {
 		fail(w, 500)
 		return
 	}
@@ -340,11 +395,16 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 	}
 	if !okOld {
 		s.noteFailure(p.name)
+		s.audit(r.Context(), p.name, "passwort-ändern-fehlgeschlagen", "")
 		failMsg(w, 403, "Das bisherige Passwort stimmt nicht")
 		return
 	}
 	if err := validNewPassword(in.New); err != nil {
 		failMsg(w, 400, err.Error())
+		return
+	}
+	if in.New == in.Old { // das bisherige ist oben bereits als richtig geprüft
+		failMsg(w, 400, "Das neue Passwort muss sich vom bisherigen unterscheiden")
 		return
 	}
 	newHash, okHash := hashLimited(r.Context(), in.New)
@@ -353,20 +413,51 @@ func (s *server) changeOwnPassword(w http.ResponseWriter, r *http.Request, p *pr
 		failMsg(w, 503, "Die Zentrale ist gerade ausgelastet – bitte gleich erneut versuchen")
 		return
 	}
-	if _, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=? WHERE id=?`, newHash, p.userID); err != nil {
+	// Nur ersetzen, wenn das geprüfte Passwort noch gilt: Hat ein Verwalter inzwischen ein neues
+	// Startpasswort gesetzt, darf diese Änderung es nicht überschreiben.
+	res, err := s.db.ExecContext(r.Context(), `UPDATE users SET pwhash=?, must_change=0 WHERE id=? AND pwhash=?`, newHash, p.userID, hash.String)
+	if err != nil {
 		fail(w, 500)
 		return
 	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		failMsg(w, 409, "Das Passwort wurde inzwischen geändert – bitte neu anmelden")
+		return
+	}
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	// Auch die gemerkten Anmeldungen der anderen PCs enden. Die dieses PCs gilt weiter, wie seine Sitzung:
+	// Das bisherige Passwort wurde gerade geprüft.
+	s.mu.Lock()
+	keep := s.sessions[tokenKey(token)].rememberID
+	s.mu.Unlock()
+	if _, err := s.db.ExecContext(r.Context(), `DELETE FROM remember WHERE user_id=? AND id<>?`, p.userID, keep); err != nil {
+		s.logf("gemerkte Anmeldungen von %q nicht gelöscht: %v", p.name, err) // sie gelten trotzdem nicht mehr (pw_key)
+	}
+	if _, err := s.db.ExecContext(r.Context(), `UPDATE remember SET pw_key=? WHERE id=? AND pw_key=?`,
+		pwKey(AuthPassword, newHash), keep, pwKey(AuthPassword, hash.String)); err != nil {
+		s.logf("gemerkte Anmeldung von %q nicht übernommen: %v", p.name, err)
+	}
+	s.endOtherSessions(p.name, tokenKey(token))
 	s.audit(r.Context(), p.name, "passwort-ändern", "")
 	writeJSON(w, 204, nil)
 }
 
+// endSession verwirft eine einzelne Sitzung.
+func (s *server) endSession(token string) {
+	s.mu.Lock()
+	delete(s.sessions, tokenKey(token))
+	s.mu.Unlock()
+}
+
 // endSessions meldet alle Sitzungen eines Kontos ab (z. B. nach neuem Passwort).
-func (s *server) endSessions(account string) {
+func (s *server) endSessions(account string) { s.endOtherSessions(account, "") }
+
+// endOtherSessions meldet alle Sitzungen eines Kontos außer keep ab.
+func (s *server) endOtherSessions(account, keep string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, v := range s.sessions {
-		if strings.EqualFold(v.account, account) {
+		if k != keep && strings.EqualFold(v.account, account) {
 			delete(s.sessions, k)
 		}
 	}

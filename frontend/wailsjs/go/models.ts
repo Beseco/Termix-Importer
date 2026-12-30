@@ -85,6 +85,7 @@ export namespace engine {
 	}
 	export class Plan {
 	    profileId: string;
+	    target: string;
 	    items: Item[];
 	    counts: Record<string, number>;
 	    folders: string[];
@@ -96,6 +97,7 @@ export namespace engine {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.profileId = source["profileId"];
+	        this.target = source["target"];
 	        this.items = this.convertValues(source["items"], Item);
 	        this.counts = source["counts"];
 	        this.folders = source["folders"];
@@ -175,6 +177,28 @@ export namespace hostsource {
 	        this.previousAt = source["previousAt"];
 	    }
 	}
+	export class HostCredential {
+	    id: number;
+	    name: string;
+	    kind: string;
+	    usable: boolean;
+	    reason?: string;
+	    username?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostCredential(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.usable = source["usable"];
+	        this.reason = source["reason"];
+	        this.username = source["username"];
+	    }
+	}
 	export class HostAccess {
 	    connect: boolean;
 	    manage: boolean;
@@ -182,6 +206,7 @@ export namespace hostsource {
 	    domain?: string;
 	    tier: number;
 	    reason?: string;
+	    credential?: HostCredential;
 	
 	    static createFrom(source: any = {}) {
 	        return new HostAccess(source);
@@ -195,6 +220,7 @@ export namespace hostsource {
 	        this.domain = source["domain"];
 	        this.tier = source["tier"];
 	        this.reason = source["reason"];
+	        this.credential = source["credential"] ? new HostCredential(source["credential"]) : undefined;
 	    }
 	}
 	export class SyncStatusInfo {
@@ -242,12 +268,138 @@ export namespace hostsource {
 
 }
 
+export namespace livestate {
+	
+	export class Disk {
+	    mount: string;
+	    type: string;
+	    total: number;
+	    used: number;
+	    percent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Disk(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mount = source["mount"];
+	        this.type = source["type"];
+	        this.total = source["total"];
+	        this.used = source["used"];
+	        this.percent = source["percent"];
+	    }
+	}
+	export class Network {
+	    name: string;
+	    addresses: string[];
+	    rx?: number;
+	    tx?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Network(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.addresses = source["addresses"];
+	        this.rx = source["rx"];
+	        this.tx = source["tx"];
+	    }
+	}
+	export class Temperature {
+	    name: string;
+	    celsius: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Temperature(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.celsius = source["celsius"];
+	    }
+	}
+	export class Usage {
+	    total: number;
+	    used: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Usage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.used = source["used"];
+	    }
+	}
+	export class State {
+	    os: string;
+	    kernel: string;
+	    arch: string;
+	    hostname: string;
+	    uptime: number;
+	    cpu?: number;
+	    cores: number;
+	    load: number[];
+	    memory?: Usage;
+	    swap?: Usage;
+	    disks: Disk[];
+	    networks: Network[];
+	    temperatures: Temperature[];
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.os = source["os"];
+	        this.kernel = source["kernel"];
+	        this.arch = source["arch"];
+	        this.hostname = source["hostname"];
+	        this.uptime = source["uptime"];
+	        this.cpu = source["cpu"];
+	        this.cores = source["cores"];
+	        this.load = source["load"];
+	        this.memory = this.convertValues(source["memory"], Usage);
+	        this.swap = this.convertValues(source["swap"], Usage);
+	        this.disks = this.convertValues(source["disks"], Disk);
+	        this.networks = this.convertValues(source["networks"], Network);
+	        this.temperatures = this.convertValues(source["temperatures"], Temperature);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace localshell {
 	
 	export class Shell {
 	    id: string;
 	    name: string;
 	    path: string;
+	    admin: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Shell(source);
@@ -258,6 +410,7 @@ export namespace localshell {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.path = source["path"];
+	        this.admin = source["admin"];
 	    }
 	}
 
@@ -272,6 +425,9 @@ export namespace logins {
 	    method: string;
 	    allowSave: boolean;
 	    hasSecret: boolean;
+	    keyId?: string;
+	    keyType?: string;
+	    keyFingerprint?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -285,12 +441,94 @@ export namespace logins {
 	        this.method = source["method"];
 	        this.allowSave = source["allowSave"];
 	        this.hasSecret = source["hasSecret"];
+	        this.keyId = source["keyId"];
+	        this.keyType = source["keyType"];
+	        this.keyFingerprint = source["keyFingerprint"];
 	    }
 	}
 
 }
 
 export namespace main {
+	
+	export class CentralUpdateOffer {
+	    file: string;
+	    version: string;
+	    current: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateOffer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.version = source["version"];
+	        this.current = source["current"];
+	    }
+	}
+	export class CentralUpdateResult {
+	    ok: boolean;
+	    version: string;
+	    message: string;
+	    backup: string;
+	    loginNeeded: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.version = source["version"];
+	        this.message = source["message"];
+	        this.backup = source["backup"];
+	        this.loginNeeded = source["loginNeeded"];
+	    }
+	}
+	export class CentralUpdateState {
+	    supported: boolean;
+	    version: string;
+	    ready: boolean;
+	    busy: boolean;
+	    lastTime: string;
+	    lastFrom: string;
+	    lastTo: string;
+	    lastOk: boolean;
+	    lastMessage: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralUpdateState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.version = source["version"];
+	        this.ready = source["ready"];
+	        this.busy = source["busy"];
+	        this.lastTime = source["lastTime"];
+	        this.lastFrom = source["lastFrom"];
+	        this.lastTo = source["lastTo"];
+	        this.lastOk = source["lastOk"];
+	        this.lastMessage = source["lastMessage"];
+	    }
+	}
+	export class CentralVersionInfo {
+	    version: string;
+	    outdated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CentralVersionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.outdated = source["outdated"];
+	    }
+	}
 	
 	export class BulkResult {
 	    done: number;
@@ -374,6 +612,54 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class HostChange {
+	    by: string;
+	    at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostChange(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.by = source["by"];
+	        this.at = source["at"];
+	    }
+	}
+	export class HostHistory {
+	    created?: HostChange;
+	    changed?: HostChange;
+	    imported: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostHistory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.created = this.convertValues(source["created"], HostChange);
+	        this.changed = this.convertValues(source["changed"], HostChange);
+	        this.imported = source["imported"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class HostsResult {
 	    managedFolders: string[];
 	    hosts: termix.Host[];
@@ -382,11 +668,13 @@ export namespace main {
 	    mode: string;
 	    loginMethod: string;
 	    account: string;
+	    rememberDays: number;
 	    access: Record<number, hostsource.HostAccess>;
 	    fingerprint: string;
 	    export?: hostsource.ExportInfo;
 	    savedAt: string;
 	    notice: string;
+	    cause: string;
 	    oldFolders: termix.FolderRename[];
 	
 	    static createFrom(source: any = {}) {
@@ -402,11 +690,13 @@ export namespace main {
 	        this.mode = source["mode"];
 	        this.loginMethod = source["loginMethod"];
 	        this.account = source["account"];
+	        this.rememberDays = source["rememberDays"];
 	        this.access = this.convertValues(source["access"], hostsource.HostAccess, true);
 	        this.fingerprint = source["fingerprint"];
 	        this.export = this.convertValues(source["export"], hostsource.ExportInfo);
 	        this.savedAt = source["savedAt"];
 	        this.notice = source["notice"];
+	        this.cause = source["cause"];
 	        this.oldFolders = this.convertValues(source["oldFolders"], termix.FolderRename);
 	    }
 	
@@ -446,6 +736,38 @@ export namespace main {
 	        this.hint = source["hint"];
 	    }
 	}
+	export class LiveResult {
+	    login: SSHResult;
+	    state?: livestate.State;
+	
+	    static createFrom(source: any = {}) {
+	        return new LiveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.login = this.convertValues(source["login"], SSHResult);
+	        this.state = this.convertValues(source["state"], livestate.State);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class SSHResult {
 	    ok: boolean;
 	    code: string;
@@ -453,6 +775,7 @@ export namespace main {
 	    fingerprint: string;
 	    user: string;
 	    address: string;
+	    teamHost: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new SSHResult(source);
@@ -466,6 +789,7 @@ export namespace main {
 	        this.fingerprint = source["fingerprint"];
 	        this.user = source["user"];
 	        this.address = source["address"];
+	        this.teamHost = source["teamHost"];
 	    }
 	}
 	export class ServerExport {
@@ -698,6 +1022,7 @@ export namespace store {
 	    orphanPolicy: string;
 	    folderOnCreate: boolean;
 	    loginProfile: string;
+	    profileByFolder: Record<string, string>;
 	    lastRun: string;
 	
 	    static createFrom(source: any = {}) {
@@ -720,6 +1045,7 @@ export namespace store {
 	        this.orphanPolicy = source["orphanPolicy"];
 	        this.folderOnCreate = source["folderOnCreate"];
 	        this.loginProfile = source["loginProfile"];
+	        this.profileByFolder = source["profileByFolder"];
 	        this.lastRun = source["lastRun"];
 	    }
 	

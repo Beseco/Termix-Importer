@@ -1,8 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {Body1, Button, Caption1, Field, Input, makeStyles, Spinner, tokens} from '@fluentui/react-components'
 import {ArrowSync20Regular, Desktop24Regular} from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host} from '../api'
+import {App, errMsg, EventsOn, Host, OWN_LOGIN} from '../api'
+import {useAttempt} from '../lib/attempt'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
+import SessionCard from './SessionCard'
 
 const useStyles = makeStyles({
     area: {
@@ -11,6 +13,7 @@ const useStyles = makeStyles({
     },
     box: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', textAlign: 'center', maxWidth: '420px'},
     dim: {color: tokens.colorNeutralForeground3},
+    plain: {display: 'contents'},
     form: {display: 'flex', flexDirection: 'column', gap: '10px', width: '300px', textAlign: 'left'},
 })
 
@@ -24,6 +27,8 @@ export default function RdpView(p: {
     sid: string
     host: Host
     visible: boolean
+    active: boolean // this tab is in front (visible is also false behind a panel)
+    panelOpen?: boolean
     selfTest?: boolean
     offline?: boolean // hosts from the offline copy or a host file: the password is asked here
     onState: (s: string) => void
@@ -32,9 +37,11 @@ export default function RdpView(p: {
     const el = useRef<HTMLDivElement>(null)
     const [state, setState] = useState<'starting' | 'attached' | 'closed' | 'error' | 'auth'>('starting')
     const [message, setMessage] = useState('')
+    const [team, setTeam] = useState(0) // server whose team login failed
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
     const login = useLoginPrompt(p.host.id)
+    const attempt = useAttempt(p.sid)
     const visibleRef = useRef(p.visible)
     visibleRef.current = p.visible
 
@@ -50,13 +57,14 @@ export default function RdpView(p: {
     const start = useCallback(async (cred?: { user: string; password: string; remember: boolean }) => {
         setState('starting')
         setMessage('')
+        setTeam(0)
         p.onState('connecting')
         const r = el.current?.getBoundingClientRect()
         const dpr = window.devicePixelRatio || 1
         try {
             if (p.selfTest) await App.EmbedSelfTest(p.sid)
-            else await App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
-                Math.round(dpr * 100), cred?.user ?? '', cred?.password ?? '', !!cred?.remember)
+            else await attempt.run(() => App.RDPOpen(p.sid, p.host.id, Math.round((r?.width ?? 1280) * dpr), Math.round((r?.height ?? 800) * dpr),
+                Math.round(dpr * 100), cred?.user ?? '', cred?.password ?? '', !!cred?.remember))
             sync()
         } catch (e) {
             const m = errMsg(e)
@@ -68,7 +76,9 @@ export default function RdpView(p: {
                 return
             }
             setState('error')
-            setMessage(m)
+            const t = /^team-login:(\d+):([^]*)$/.exec(m)
+            setTeam(t ? Number(t[1]) : 0)
+            setMessage(t ? t[2] : m)
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,9 +91,10 @@ export default function RdpView(p: {
             p.onState('connected')
             sync()
         })
-        const offC = EventsOn('rdp:closed', (sid: string, msg: string) => {
+        const offC = EventsOn('rdp:closed', (sid: string, msg: string, teamHost?: number) => {
             if (sid !== p.sid) return
             setState('closed')
+            setTeam(teamHost ?? 0)
             setMessage(msg)
             p.onState('closed')
         })
@@ -111,14 +122,14 @@ export default function RdpView(p: {
             <div className={s.box}>
                 {state === 'starting' && <>
                     <Spinner/>
-                    <Body1>Remote Desktop zu {p.host.name} wird gestartet …</Body1>
+                    <Body1>{attempt.text || `Remote Desktop zu ${p.host.name} wird gestartet …`}</Body1>
                     <Caption1 className={s.dim}>
-                        {p.offline ? 'Offline — das Kennwort wird beim Verbinden abgefragt.' : 'Die Anmeldung kommt aus Termix bzw. Ihrem Anmeldeprofil.'}
+                        {p.offline ? 'Offline — das Kennwort wird beim Verbinden abgefragt.' : 'Die Anmeldung kommt aus dem Team-Zugang des Servers, Ihrem Anmeldeprofil oder Termix.'}
                         {' '}Eine Zertifikatswarnung des Servers erscheint als eigenes Fenster.
                     </Caption1>
                 </>}
                 {state === 'attached' && <Desktop24Regular/>}
-                {state === 'auth' && <form className={s.form} onSubmit={e => {
+                {state === 'auth' && <SessionCard active={p.active} panelOpen={p.panelOpen} overlay={s.plain}><form className={s.form} onSubmit={e => {
                     e.preventDefault()
                     const cred = {user, password, remember: login.remember}
                     setPassword('') // not kept after the attempt
@@ -131,12 +142,17 @@ export default function RdpView(p: {
                                                    onChange={(_, d) => setPassword(d.value)}/></Field>
                     <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                     <Button appearance="primary" type="submit" disabled={!password}>Verbinden</Button>
-                </form>}
+                </form></SessionCard>}
                 {(state === 'closed' || state === 'error') && <>
                     <Desktop24Regular/>
                     <Body1>{state === 'closed' ? 'Die Remote-Desktop-Sitzung wurde beendet.' : 'Remote Desktop konnte nicht gestartet werden.'}</Body1>
                     {message && <Caption1 className={s.dim}>{message}</Caption1>}
+                    {state === 'closed' && team > 0 && <Caption1 className={s.dim}>Angemeldet wurde mit dem Team-Zugang des Servers.</Caption1>}
                     <Button appearance="primary" icon={<ArrowSync20Regular/>} onClick={() => start()}>Neu verbinden</Button>
+                    {team > 0 && <Button onClick={async () => {
+                        await App.UseOwnLogin(p.sid, team)
+                        start()
+                    }}>{OWN_LOGIN}</Button>}
                 </>}
             </div>
         </div>

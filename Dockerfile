@@ -5,6 +5,8 @@
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# go.mod verweist auf die angepasste Fassung im Projekt (replace)
+COPY third_party ./third_party
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /termix-sync ./cmd/termix-sync && mkdir /data

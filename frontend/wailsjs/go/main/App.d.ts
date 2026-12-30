@@ -19,6 +19,7 @@ export function CentralAdmin(arg1:string,arg2:string,arg3:string):Promise<string
 
 export function CentralExport(arg1:number,arg2:string,arg3:number):Promise<string>;
 
+export function CentralVersion():Promise<main.CentralVersionInfo>;
 export function CentralChangePassword(arg1:string,arg2:string):Promise<void>;
 
 export function CentralImportApply(arg1:string,arg2:string,arg3:string):Promise<string>;
@@ -27,11 +28,17 @@ export function CentralImportPlan(arg1:string,arg2:string):Promise<string>;
 
 export function CentralImportSource():Promise<main.TermixImportSource>;
 
-export function CentralLogin(arg1:string,arg2:string):Promise<void>;
+export function CentralLogin(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function CentralLogout():Promise<void>;
 
 export function CentralProbe(arg1:string):Promise<string>;
+
+export function CentralUpdateChoose():Promise<main.CentralUpdateOffer>;
+
+export function CentralUpdateStart(arg1:string):Promise<main.CentralUpdateResult>;
+
+export function CentralUpdateStatus():Promise<main.CentralUpdateState>;
 
 export function CheckUpdate():Promise<main.UpdateInfo>;
 
@@ -83,6 +90,10 @@ export function GetSettings():Promise<store.Settings>;
 
 export function GetPolicy():Promise<store.Policy>;
 
+export function HostHasTeamLogin(arg1:number):Promise<boolean>;
+
+export function HostHistory(arg1:number):Promise<main.HostHistory>;
+
 export function HostStatus():Promise<Record<number, main.HostState>>;
 
 export function Install():Promise<void>;
@@ -97,7 +108,15 @@ export function ListRoles():Promise<Array<termix.Role>>;
 
 export function LoadHosts():Promise<main.HostsResult>;
 
+export function LiveClose(arg1:string):Promise<void>;
+
+export function LiveOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<main.LiveResult>;
+
+export function LiveRefresh(arg1:string):Promise<main.LiveResult>;
+
 export function LocalShellOpen(arg1:string,arg2:string,arg3:number,arg4:number):Promise<void>;
+
+export function LocalShellOpenAdmin(arg1:string,arg2:string,arg3:number,arg4:number):Promise<main.SSHResult>;
 
 export function LocalShells():Promise<Array<localshell.Shell>>;
 
@@ -151,9 +170,19 @@ export function CountRememberedHostPasswords():Promise<number>;
 
 export function ForgetRememberedHostPasswords():Promise<number>;
 
+export function PickLoginKeyFile():Promise<string>;
+
+export function SetHostTeamLogin(arg1:number,arg2:number):Promise<void>;
+
+export function SetLoginKey(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function DeleteLoginKey(arg1:string):Promise<void>;
+
 export function SetLoginPassword(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:store.Profile):Promise<store.Profile>;
+
+export function SaveErrorReport():Promise<boolean>;
 
 export function SaveSettings(arg1:store.Settings):Promise<void>;
 
@@ -181,6 +210,8 @@ export function Unlock():Promise<void>;
 
 export function UnlockWithPassword():Promise<void>;
 
+export function UseOwnLogin(arg1:string,arg2:number):Promise<void>;
+
 export function Version():Promise<string>;
 
 export function ExportLoginProfiles(selected:Array<logins.Profile>):Promise<boolean>;
@@ -191,3 +222,9 @@ export function CentralBackup():Promise<boolean>;
 
 export function CentralRestore():Promise<boolean>;
 export function CentralAuditExport(query:string):Promise<boolean>;
+
+export function VNCClose(arg1:string):Promise<void>;
+
+export function VNCOpen(arg1:string,arg2:number,arg3:string,arg4:string,arg5:boolean,arg6:boolean):Promise<main.SSHResult>;
+
+export function VNCWrite(arg1:string,arg2:string):Promise<void>;

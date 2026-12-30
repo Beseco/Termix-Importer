@@ -200,3 +200,21 @@ func TestLegacyInstallDetection(t *testing.T) {
 		t.Error("leerer alter Ordner blieb")
 	}
 }
+
+// The release also carries packages for the Zentrale. They must never be offered or installed as Raxoon.
+func TestZentralePackagesAreNoRaxoonUpdate(t *testing.T) {
+	const pakete = `{"name":"raxoon-zentrale-9.0.0.tar.gz","browser_download_url":"%[1]s/falsch"},
+	 {"name":"raxoon-zentrale-9.0.0.tar.gz.sha256","browser_download_url":"%[1]s/falsch"},
+	 {"name":"raxoon-zentrale-update-9.0.0.rxu","browser_download_url":"%[1]s/falsch"}`
+	nur := newFake(t, `[{"tag_name":"v9.0.0","assets":[`+pakete+`]}]`, nil)
+	withSources(t, nur.source("GitHub"))
+	if rel, err := Check(context.Background(), "3.0.0"); err != nil || rel != nil {
+		t.Fatalf("Zentrale-Paket als Raxoon-Update angeboten: %+v %v", rel, err)
+	}
+	beide := newFake(t, `[{"tag_name":"v9.0.0","assets":[`+pakete+`,{"name":"Raxoon.exe","browser_download_url":"%[1]s/exe"},`+pakete+`]}]`, nil)
+	withSources(t, beide.source("GitHub"))
+	rel, err := Check(context.Background(), "3.0.0")
+	if err != nil || rel == nil || !strings.HasSuffix(rel.Download, "/exe") || rel.SHA256 != "" {
+		t.Fatalf("falsche Datei gewählt: %+v %v", rel, err)
+	}
+}

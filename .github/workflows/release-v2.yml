@@ -2,24 +2,57 @@ name: Raxoon – Release (v2.* und v3.*)
 
 # Push a tag like v2.8.0 or v3.1.0 → builds Raxoon.exe (plus a copy named TermixExplorer.exe for old installs) and publishes a GitHub
 # release. Running Explorers find it via the update check.
+# The server package of the Zentrale (raxoon-zentrale-<version>.tar.gz + .sha256) is attached to the same release,
+# and so is the signed update package (raxoon-zentrale-update-<version>.rxu). Signing needs the secret RAXOON_RELEASE_KEY.
 on:
   push:
     tags: ["v2.*", "v3.*"]
 
+# Fremde Aktionen sind auf eine Prüfsumme festgelegt: Ein verschobenes Tag änderte sonst unbemerkt, was mit dem
+# Release-Schlüssel läuft. Beim Anheben Prüfsumme und Version im Kommentar gemeinsam ändern.
 permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: windows-latest
+  zentrale:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v4
+      - name: Server-Paket der Zentrale bauen
+        run: tools/zentrale-release-paket.sh "${GITHUB_REF_NAME#v}" zentrale
+
+      # Bricht ab, wenn das Secret fehlt oder nicht zum öffentlichen Schlüssel im Programm passt.
+      - name: Update-Paket der Zentrale unterschreiben
+        env:
+          RAXOON_RELEASE_KEY: ${{ secrets.RAXOON_RELEASE_KEY }}
+        run: tools/zentrale-update-paket.sh "${GITHUB_REF_NAME#v}" zentrale
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zentrale
+          path: zentrale/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    # Das Release entsteht erst, wenn auch das Server-Paket fertig ist.
+    needs: zentrale
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -43,6 +76,16 @@ jobs:
       - name: Hilfsprogramm (Windows Hello, Remote Desktop) neu übersetzen
         run: go generate ./internal/rdphost
 
+      # The tests above ran with the checked-in helper; the new one goes into the release.
+      - name: Neues Hilfsprogramm und Fensterbibliothek prüfen
+        shell: pwsh
+        run: |
+          go test -count=1 -v ./internal/rdphost
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Location third_party/go-webview2
+          go test -count=1 ./pkg/edge
+          if ($LASTEXITCODE) { exit 1 }
+
       - name: Build
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
@@ -58,6 +101,11 @@ jobs:
           Copy-Item build/bin/Raxoon.exe build/bin/TermixExplorer.exe
           "$h  TermixExplorer.exe" | Out-File -Encoding ascii build/bin/TermixExplorer.exe.sha256
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: zentrale
+          path: zentrale
+
       - name: Release veröffentlichen
         shell: pwsh
         env:
@@ -67,6 +115,8 @@ jobs:
           # updater ignores those, so test builds never reach the team.
           $extra = @()
           if ("${{ github.ref_name }}" -like "*-*") { $extra += "--prerelease" }
-          gh release create "${{ github.ref_name }}" build/bin/Raxoon.exe build/bin/Raxoon.exe.sha256 `
+          $paket = "zentrale/raxoon-zentrale-" + "${{ github.ref_name }}".Substring(1) + ".tar.gz"
+          $update = "zentrale/raxoon-zentrale-update-" + "${{ github.ref_name }}".Substring(1) + ".rxu"
+          gh release create "${{ github.ref_name }}" $paket "$paket.sha256" $update build/bin/Raxoon.exe build/bin/Raxoon.exe.sha256 `
             build/bin/TermixExplorer.exe build/bin/TermixExplorer.exe.sha256 `
             --title "Raxoon ${{ github.ref_name }}" --generate-notes @extra

@@ -1,4 +1,4 @@
-import {MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {lazy, Suspense, MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
     Badge,
     Body1,
@@ -35,7 +35,6 @@ import {
     TableRowId,
     Toolbar,
     ToolbarButton,
-    ToolbarDivider,
     tokens,
     Tooltip,
 } from '@fluentui/react-components'
@@ -71,26 +70,34 @@ import {
     WindowNew20Regular,
     Add16Regular,
     Laptop16Regular,
+    Shield16Filled,
 } from '@fluentui/react-icons'
 import {localshell} from '../../wailsjs/go/models'
 import {App, CONNECTION_LABEL, errMsg, FOLDER_SEP, folderSegments, Host, HostState, hostsource, joinFolder, parentFolder, Settings, STATUS_COLOR, STATUS_LABEL, termix} from '../api'
 import NavTree from '../components/NavTree'
-import HostEditor, {newHost} from '../components/HostEditor'
-import SshTerminal from '../components/SshTerminal'
-import RdpView from '../components/RdpView'
-import WebView from '../components/WebView'
-import FileBrowser from '../components/FileBrowser'
-import QuickOpen from '../components/QuickOpen'
+import HostView from '../components/HostView'
+import {newHost} from '../lib/newHost'
+import {views, preloadWhenIdle} from '../lib/preload'
+import ErrorBoundary from '../components/ErrorBoundary'
 import {addFavorites, addRecent, getFavorites, onRecentsChange, toggleFavorite} from '../components/recents'
 import {ConfirmDialog, PromptDialog} from '../components/dialogs'
 import {useNotify} from '../components/notify'
 import {CentralLoginBar} from '../components/CentralLoginBar'
-import OldFoldersDialog from '../components/OldFoldersDialog'
-import ShareDialog from '../components/ShareDialog'
-import CentralGrantsDialog, {GrantTarget} from '../components/CentralGrantsDialog'
+import type {GrantTarget} from '../components/CentralGrantsDialog'
 import {CENTRAL_CHANGED, CENTRAL_LOADED, CMe, call, useCentralAdmin} from '../lib/central'
-import {ConnectionStatus} from '../components/ConnectionStatus'
+import {CAUSE_TEXT, ConnectionStatus} from '../components/ConnectionStatus'
 import {hasTier, tierKey, tierList} from '../lib/tiers'
+
+const SshTerminal = lazy(views.terminal)
+const FileBrowser = lazy(views.files)
+const WebView = lazy(views.web)
+const RdpView = lazy(views.rdp)
+const VncView = lazy(views.vnc)
+const HostEditor = lazy(() => import('../components/HostEditor'))
+const QuickOpen = lazy(() => import('../components/QuickOpen'))
+const OldFoldersDialog = lazy(() => import('../components/OldFoldersDialog'))
+const ShareDialog = lazy(() => import('../components/ShareDialog'))
+const CentralGrantsDialog = lazy(() => import('../components/CentralGrantsDialog'))
 
 /** The tree shows folders of both notations ("A\B", "A / B") under one path. */
 const inFolder = (folder: string, path: string) => {
@@ -132,21 +139,27 @@ const useStyles = makeStyles({
         display: 'grid', placeItems: 'center', width: '20px', height: '20px', borderRadius: tokens.borderRadiusSmall,
         ':hover': {backgroundColor: tokens.colorSubtleBackgroundPressed},
     },
+    admin: {color: tokens.colorPaletteDarkOrangeForeground1, flexShrink: 0},
     dot: {width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0},
     pane: {flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column'},
     hidden: {display: 'none'},
-    bar: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap'},
+    // Zeile 1: Hauptaktionen (immer zuerst), Zeile 2: Filter. Beide brechen um, statt etwas abzuschneiden.
+    bar: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px 0 12px', flexWrap: 'wrap', flexShrink: 0},
+    actions: {display: 'flex', gap: '8px', flexWrap: 'wrap', '& button': {whiteSpace: 'nowrap'}},
+    icons: {flexWrap: 'wrap', padding: 0},
+    filters: {display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', flexWrap: 'wrap', flexShrink: 0},
     search: {width: '240px'},
-    grid: {flexGrow: 1, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
+    split: {flexGrow: 1, minHeight: 0, display: 'flex', position: 'relative', containerType: 'inline-size'},
+    grid: {flexGrow: 1, minWidth: 0, overflow: 'auto', backgroundColor: tokens.colorNeutralBackground1},
     dim: {color: tokens.colorNeutralForeground3},
     empty: {padding: '48px', textAlign: 'center', color: tokens.colorNeutralForeground3},
-    tagList: {display: 'flex', gap: '4px', flexWrap: 'nowrap', overflow: 'hidden', '& > *': {flexShrink: 0}},
+    tagList: {display: 'flex', gap: '4px', flexWrap: 'wrap', padding: '4px 0', '& > *': {flexShrink: 0}},
     status: {padding: '5px 12px', borderTop: `1px solid ${tokens.colorNeutralStroke2}`, color: tokens.colorNeutralForeground3},
     error: {margin: '8px 12px 0 12px'},
 })
 
 const typeIcon = (t: string) =>
-    t === 'rdp' ? <Desktop20Regular/> : t === 'vnc' ? <Globe20Regular/> : <WindowConsole20Regular/>
+    t === 'rdp' || t === 'vnc' ? <Desktop20Regular/> : <WindowConsole20Regular/>
 
 const STATE_COLOR: Record<string, string> = {
     connecting: tokens.colorPaletteYellowForeground2,
@@ -159,8 +172,9 @@ const STATE_COLOR: Record<string, string> = {
 interface Session {
     sid: string
     host: Host
-    kind: 'ssh' | 'rdp' | 'web' | 'files' | 'local'
+    kind: 'ssh' | 'rdp' | 'vnc' | 'web' | 'files' | 'local'
     shellId?: string
+    admin?: boolean // local console with administrator rights
     state: string
     selfTest?: boolean
     url?: string
@@ -182,10 +196,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hosts, setHosts] = useState<Host[]>([])
     const [folders, setFolders] = useState<string[]>([])
     const [server, setServer] = useState('')
-    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; fingerprint: string; loginMethod?: string; account?: string; export?: hostsource.ExportInfo }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
+    const [source, setSource] = useState<{ mode: string; savedAt: string; notice: string; cause?: string; fingerprint: string; loginMethod?: string; account?: string; rememberDays?: number; export?: hostsource.ExportInfo }>({mode: 'termix', savedAt: '', notice: '', fingerprint: ''})
     // Termix-only functions need Termix; writing needs a live store (not the offline copy or a host file).
     const offline = source.mode !== 'termix'
-    const readOnly = source.mode === 'cache' || source.mode === 'file' || source.mode === 'export'
+    const readOnly = source.mode === 'cache' || source.mode === 'central-denied' || source.mode === 'file' || source.mode === 'export'
     // With the Zentrale: what it allows per host. Greyed out = visible but not connectable / not manageable.
     const [access, setAccess] = useState<Record<number, hostsource.HostAccess>>({})
     const blockedWhy = (h: Host | null | undefined) => {
@@ -197,6 +211,9 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const manageOff = (ids: number[]) => readOnly || ids.some(id => access[id] && !access[id].manage)
     const NO_MANAGE = 'Dafür fehlt dir die Berechtigung „Verwalten“'
     const [loading, setLoading] = useState(true)
+    useEffect(() => {
+        if (p.active && !loading) return preloadWhenIdle()
+    }, [p.active, loading])
     const [error, setError] = useState('')
 
     const [navWidth, setNavWidth] = useState(() => {
@@ -209,6 +226,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [treeFilter, setTreeFilter] = useState('')
     const [selHost, setSelHost] = useState<number | null>(null)
     const [selFolder, setSelFolder] = useState<string | null>(null)
+    // Server whose view is open beside the list (single click); not while several are selected.
+    const [viewed, setViewed] = useState<number | null>(null)
 
     const [sessions, setSessions] = useState<Session[]>([])
     const [status, setStatus] = useState<Map<number, HostState>>(new Map())
@@ -221,7 +240,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         if (!p.active) return
         const onKey = (e: KeyboardEvent) => {
             if (!e.ctrlKey || (e.key !== 'k' && e.key !== 'K')) return
-            const inTerminal = (document.activeElement as HTMLElement | null)?.closest?.('.xterm')
+            const inTerminal = (document.activeElement as HTMLElement | null)?.closest?.('.xterm, [data-vnc]')
             if (inTerminal && !e.shiftKey) return
             e.preventDefault()
             e.stopPropagation() // the terminal must not see it (Ctrl+K = kill line)
@@ -261,25 +280,33 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const [hostMenu, setHostMenu] = useState<{ target: PositioningVirtualElement; ids: number[] } | null>(null)
     const [folderMenu, setFolderMenu] = useState<{ target: PositioningVirtualElement; path: string } | null>(null)
 
-    const load = useCallback(async () => {
-        setLoading(true)
-        setError('')
+    // Only the newest load may set the list (the background retry can overlap a click).
+    const loadSeq = useRef(0)
+    // quiet: the background retry of the offline copy leaves spinner and messages alone.
+    const load = useCallback(async (quiet?: unknown) => {
+        const seq = ++loadSeq.current
+        if (quiet !== true) {
+            setLoading(true)
+            setError('')
+        }
         try {
             const r = await App.LoadHosts()
+            if (seq !== loadSeq.current) return
             setHosts(r.hosts ?? [])
             setManagedFolders(r.managedFolders ?? [])
             setFolders(r.folders ?? [])
             setOldFolders(r.oldFolders ?? [])
             setServer(r.server)
-            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account, export: r.export})
+            setSource({mode: r.mode, savedAt: r.savedAt, notice: r.notice, cause: r.cause, fingerprint: r.fingerprint, loginMethod: r.loginMethod, account: r.account, rememberDays: r.rememberDays, export: r.export})
             setAccess(r.access ?? {})
             setSelected(sel => new Set([...sel].filter(id => r.hosts?.some(h => h.id === id))))
         } catch (e) {
-            setError(errMsg(e))
+            if (seq === loadSeq.current) setError(errMsg(e))
         } finally {
-            setLoading(false)
+            if (seq === loadSeq.current) setLoading(false)
         }
     }, [])
+    const retry = useCallback(() => load(true), [load])
 
     useEffect(() => {
         load()
@@ -433,6 +460,8 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     const selectedIds = [...selected].map(Number).filter(id => byId.has(id))
     const one = selectedIds.length === 1 ? byId.get(selectedIds[0]) ?? null : null
 
+    const view = viewed !== null && (!selectedIds.length || one?.id === viewed) ? byId.get(viewed) ?? null : null
+
     // ── Sessions ────────────────────────────────────────────────────
 
     const external = !!p.settings?.externalSessions
@@ -445,8 +474,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             return
         }
         addRecent(h.id)
-        const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : 'web'
-        if (kind === 'web' || external || forceExternal) {
+        const kind = h.connectionType === 'rdp' ? 'rdp' : h.connectionType === 'ssh' || !h.connectionType ? 'ssh' : h.connectionType === 'vnc' ? 'vnc' : 'web'
+        // VNC only exists as a tab; a team login is never handed to another program.
+        const tabOnly = kind === 'vnc' || kind === 'ssh' && !!access[h.id]?.credential
+        if (!tabOnly && (kind === 'web' || external || forceExternal)) {
             try {
                 const how = await App.ConnectHost(h.id)
                 notify('info', `Verbinde mit ${h.name}`, how === 'web' ? 'Termix-Webterminal' : 'in eigenem Fenster')
@@ -465,12 +496,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
     useEffect(() => {
         App.LocalShells().then(l => setLocalShells(l ?? [])).catch(() => setLocalShells([]))
     }, [])
-    const openLocal = (sh: localshell.Shell) => {
+    const openLocal = (sh: localshell.Shell, admin = false) => {
         if (!sh) return
         const sid = `l${Date.now()}-${++sidCounter}`
-        const title = `${sh.name} (lokal)`
+        const title = admin ? `Administrator: ${sh.name}` : `${sh.name} (lokal)`
         const host = {id: LOCAL_HOST_ID, name: title, ip: 'dieser PC', port: 0, connectionType: 'ssh'} as Host
-        setSessions(list => [...list, {sid, host, kind: 'local', shellId: sh.id, state: 'connecting', title}])
+        setSessions(list => [...list, {sid, host, kind: 'local', shellId: sh.id, admin, state: 'connecting', title}])
         setActiveTab(sid)
     }
 
@@ -501,7 +532,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         setSessions(list => {
             const i = list.findIndex(x => x.sid === sid)
             const next = list.filter(x => x.sid !== sid)
-            if (activeTab === sid) setActiveTab(next[Math.max(0, i - 1)]?.sid ?? 'overview')
+            setActiveTab(cur => cur === sid ? next[Math.max(0, i - 1)]?.sid ?? 'overview' : cur)
             return next
         })
     }
@@ -529,6 +560,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
         if (created) { // show and select the new host
             setSelFolder(null)
             setSelHost(created.id)
+            setViewed(created.id)
             setSelected(new Set([created.id]))
             setActiveTab('overview')
         }
@@ -758,7 +790,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             setSelFolder(null)
                             setSelected(new Set([h.id]))
                         }}
+                        onShowHost={h => {
+                            setViewed(h.id)
+                            setActiveTab('overview')
+                        }}
                         onSelectFolder={f => {
+                            setViewed(null)
                             setSelFolder(f)
                             setSelHost(null)
                             setActiveTab('overview')
@@ -773,7 +810,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 <Caption1 className={s.navFoot}>
                     {tier ? `${tierHosts.length} in ${tier}` : `${hosts.length} Hosts`}{source.mode === 'local' ? ' · Einzelplatz' : server ? ` · ${server.replace(/^https?:\/\//, '')}` : ''}{source.mode === 'cache' ? ' · offline' : ''}
                 </Caption1>
-                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onSettings={() => p.onOpenSettings?.()} onAccount={() => p.onOpenAccount?.()}/>
+                <ConnectionStatus source={source} server={server} loading={loading} onReload={load} onRetry={retry} onSettings={() => p.onOpenSettings?.()} onAccount={() => p.onOpenAccount?.()}/>
             </aside>
             <div className={s.splitter} onMouseDown={startDrag}/>
 
@@ -787,7 +824,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         <span className={s.tabLabel}>{selFolder ? folderSegments(selFolder).pop() : 'Übersicht'}</span>
                     </div>
                     {sessions.map(x => (
-                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={x.kind === 'local' ? `${x.host.name} — Konsole auf diesem PC` : `${x.host.name} — ${x.host.ip}`}
+                        <div key={x.sid} role="tab" aria-selected={activeTab === x.sid} title={x.kind === 'local' ? `${x.host.name} — Konsole auf diesem PC${x.admin ? ' mit Administratorrechten' : ''}` : `${x.host.name} — ${x.host.ip}`}
                              className={mergeClasses(s.tab, activeTab === x.sid && s.tabActive)}
                              onClick={() => setActiveTab(x.sid)}
                              onMouseDown={e => {
@@ -797,7 +834,7 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                  }
                              }}>
                             <span className={s.dot} style={{backgroundColor: STATE_COLOR[x.state] ?? STATE_COLOR.closed}}/>
-                            {x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
+                            {x.admin ? <Shield16Filled className={s.admin}/> : x.kind === 'local' ? <Laptop16Regular/> : x.kind === 'rdp' || x.kind === 'vnc' ? <Desktop16Regular/> : x.kind === 'files' ? <FolderOpen16Regular/> : x.kind === 'web' ? <Globe20Regular style={{fontSize: 16}}/>
                                 : <WindowConsole20Regular style={{fontSize: 16}}/>}
                             <span className={s.tabLabel}>{x.title ?? x.host.name}</span>
                             <span className={s.tabClose} role="button" aria-label="Schließen" onClick={e => {
@@ -816,6 +853,10 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                 <MenuList>
                                     {localShells.map(sh => (
                                         <MenuItem key={sh.id} icon={<Laptop16Regular/>} onClick={() => openLocal(sh)}>Lokale Konsole: {sh.name}</MenuItem>
+                                    ))}
+                                    {localShells.some(sh => sh.admin) && <MenuDivider/>}
+                                    {localShells.filter(sh => sh.admin).map(sh => (
+                                        <MenuItem key={`a${sh.id}`} icon={<Shield16Filled className={s.admin}/>} onClick={() => openLocal(sh, true)}>Als Administrator: {sh.name}</MenuItem>
                                     ))}
                                 </MenuList>
                             </MenuPopover>
@@ -843,14 +884,25 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </MessageBarActions>
                         </MessageBar>
                     )}
-                    {source.mode === 'central-login' && (
-                        <CentralLoginBar className={s.error} method={source.loginMethod ?? ''} account={source.account ?? ''} onDone={load}/>
+                    {(source.mode === 'central-login' || source.mode === 'central-password') && (
+                        <CentralLoginBar changeRequired={source.mode === 'central-password'} className={s.error} method={source.loginMethod ?? ''} account={source.account ?? ''} rememberDays={source.rememberDays ?? 0} onDone={load}/>
                     )}
                     {source.mode === 'cache' && (
                         <MessageBar intent="warning" className={s.error} icon={<PlugDisconnected20Regular/>}>
                             <MessageBarBody>
-                                <MessageBarTitle>Offline{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
+                                <MessageBarTitle>{source.cause === 'certificate' ? CAUSE_TEXT.certificate : 'Offline'}{offlineSince ? ` – Stand von ${offlineSince}` : ''}</MessageBarTitle>
                                 {source.notice} Kennwörter werden beim Verbinden abgefragt; Bearbeiten ist erst wieder mit Verbindung zum Server möglich.
+                            </MessageBarBody>
+                            <MessageBarActions>
+                                <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
+                            </MessageBarActions>
+                        </MessageBar>
+                    )}
+                    {source.mode === 'central-denied' && (
+                        <MessageBar intent="error" className={s.error} icon={<PlugDisconnected20Regular/>}>
+                            <MessageBarBody>
+                                <MessageBarTitle>Zugriff abgelehnt</MessageBarTitle>
+                                {source.notice}. Bitte an einen Admin der Zentrale wenden.
                             </MessageBarBody>
                             <MessageBarActions>
                                 <Button size="small" onClick={load} disabled={loading}>Erneut verbinden</Button>
@@ -874,43 +926,21 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                         </MessageBar>
                     )}
                     <div className={s.bar}>
-                        <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
-                                   onChange={(_, d) => setQuery(d.value)}/>
-                        <Dropdown style={{minWidth: 150}} value={statusFilter === 'all' ? 'Alle Zustände' : STATUS_LABEL[statusFilter]}
-                                  selectedOptions={[statusFilter]} onOptionSelect={(_, d) => setStatusFilter(d.optionValue ?? 'all')}>
-                            <Option value="all">Alle Zustände</Option>
-                            {(['online', 'offline', 'unknown'] as const).map(v => <Option key={v} value={v}>{STATUS_LABEL[v]}</Option>)}
-                        </Dropdown>
-                        <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
-                                  selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
-                            <Option value="all">Alle Typen</Option>
-                            {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
-                        </Dropdown>
-                        <Tooltip content="Nur Hosts dieses Tiers anzeigen und prüfen (Tag wie tier0, tier1 …)" relationship="label">
-                            <Dropdown style={{minWidth: 120}} value={tier ? `Tier: ${tier}` : 'Alle Tiers'}
-                                      selectedOptions={[tier]} onOptionSelect={(_, d) => saveView(d.optionValue ?? '', onlyReachable)}>
-                                <Option value="">Alle Tiers</Option>
-                                {tiers.map(t => <Option key={t} value={t}>{t}</Option>)}
-                            </Dropdown>
-                        </Tooltip>
-                        <Tooltip content="Jeden Host von diesem PC aus prüfen und nicht erreichbare ausblenden" relationship="label">
-                            <Switch label="Nur erreichbare" checked={onlyReachable}
-                                    onChange={(_, d) => saveView(tier, d.checked)}/>
-                        </Tooltip>
-                        <ToolbarDivider/>
-                        <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
-                                onClick={() => openSession(one)}>Verbinden</Button>
-                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host anlegen'}
-                                 relationship="description">
-                            <Button icon={<Add20Regular/>} disabled={readOnly}
-                                    onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
-                        </Tooltip>
-                        <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
-                                 relationship="description">
-                            <Button icon={<FolderAdd20Regular/>} disabled={readOnly}
-                                    onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
-                        </Tooltip>
-                        <Toolbar size="small">
+                        <div className={s.actions}>
+                            <Button appearance="primary" icon={<PlugConnected20Regular/>} disabled={!one}
+                                    onClick={() => openSession(one)}>Verbinden</Button>
+                            <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Host in „${selFolder}“ anlegen` : 'Neuen Host anlegen'}
+                                     relationship="description">
+                                <Button icon={<Add20Regular/>} disabled={readOnly}
+                                        onClick={() => setEditing(newHost(selFolder ?? ''))}>Neuer Host</Button>
+                            </Tooltip>
+                            <Tooltip content={readOnly ? NEEDS_TERMIX : selFolder ? `Neuen Ordner anlegen (Vorschlag: in „${selFolder}“)` : 'Neuen Ordner anlegen'}
+                                     relationship="description">
+                                <Button icon={<FolderAdd20Regular/>} disabled={readOnly}
+                                        onClick={() => setNewFolder(selFolder ? `${selFolder}${FOLDER_SEP}` : '')}>Neuer Ordner</Button>
+                            </Tooltip>
+                        </div>
+                        <Toolbar size="small" className={s.icons}>
                             <Tooltip content={selectedIds.length && selectedIds.every(id => favorites.includes(id))
                                 ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'} relationship="label">
                                 <ToolbarButton disabled={!selectedIds.length}
@@ -957,19 +987,46 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </Tooltip>
                         </Toolbar>
                     </div>
+                    <div className={s.filters}>
+                        <SearchBox className={s.search} placeholder="Filtern (Name, IP, Tag …)" value={query}
+                                   onChange={(_, d) => setQuery(d.value)}/>
+                        <Dropdown style={{minWidth: 150}} value={statusFilter === 'all' ? 'Alle Zustände' : STATUS_LABEL[statusFilter]}
+                                  selectedOptions={[statusFilter]} onOptionSelect={(_, d) => setStatusFilter(d.optionValue ?? 'all')}>
+                            <Option value="all">Alle Zustände</Option>
+                            {(['online', 'offline', 'unknown'] as const).map(v => <Option key={v} value={v}>{STATUS_LABEL[v]}</Option>)}
+                        </Dropdown>
+                        <Dropdown style={{minWidth: 120}} value={typeFilter === 'all' ? 'Alle Typen' : CONNECTION_LABEL[typeFilter]}
+                                  selectedOptions={[typeFilter]} onOptionSelect={(_, d) => setTypeFilter(d.optionValue ?? 'all')}>
+                            <Option value="all">Alle Typen</Option>
+                            {Object.entries(CONNECTION_LABEL).map(([k, v]) => <Option key={k} value={k}>{v}</Option>)}
+                        </Dropdown>
+                        <Tooltip content="Nur Hosts dieses Tiers anzeigen und prüfen (Tag wie tier0, tier1 …)" relationship="label">
+                            <Dropdown style={{minWidth: 120}} value={tier ? `Tier: ${tier}` : 'Alle Tiers'}
+                                      selectedOptions={[tier]} onOptionSelect={(_, d) => saveView(d.optionValue ?? '', onlyReachable)}>
+                                <Option value="">Alle Tiers</Option>
+                                {tiers.map(t => <Option key={t} value={t}>{t}</Option>)}
+                            </Dropdown>
+                        </Tooltip>
+                        <Tooltip content="Jeden Host von diesem PC aus prüfen und nicht erreichbare ausblenden" relationship="label">
+                            <Switch label="Nur erreichbare" checked={onlyReachable}
+                                    onChange={(_, d) => saveView(tier, d.checked)}/>
+                        </Tooltip>
+                    </div>
+                    <div className={s.split}>
                     <div className={s.grid}>
                         {visible.length === 0 && !loading ? (
                             <div className={s.empty}>
-                                {!hosts.length && source.mode === 'central' ? <>
+                                {!hosts.length && source.mode === 'central' && centralAdmin ? <>
+                                    <Body1 block>In der Zentrale gibt es noch keine Server. Als Admin der Zentrale kannst du sie direkt anlegen.</Body1>
+                                    <Body1 block>Damit Kollegen sie sehen und verbinden können, gib danach unter „Zentrale verwalten → Freigaben“ einen Ordner frei.</Body1>
+                                    <div style={{display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12}}>
+                                        <Button appearance="primary" icon={<Add20Regular/>} onClick={() => setEditing(newHost(''))}>Ersten Server anlegen</Button>
+                                        {p.onOpenAdmin && <Button onClick={p.onOpenAdmin}>Zentrale verwalten</Button>}
+                                    </div>
+                                </> : !hosts.length && source.mode === 'central' ? <>
                                     <Body1 block>Für dein Konto{me?.account || source.account ? ` „${me?.account || source.account}“` : ''} ist noch nichts freigegeben.
                                         {me?.groups?.length ? ` Deine Gruppen: ${me.groups.join(', ')}.` : ' Du bist in keiner Gruppe.'}</Body1>
-                                    {centralAdmin ? <>
-                                        <Body1 block>Gib dir oder einer deiner Gruppen unter „Zentrale verwalten → Freigaben“ einen Ordner frei.</Body1>
-                                        {p.onOpenAdmin && <Button appearance="primary" style={{marginTop: 12}} onClick={() => {
-                                            try { localStorage.setItem('termix-explorer.admin.tab', 'grants') } catch { /* ignore */ }
-                                            p.onOpenAdmin?.()
-                                        }}>Zu den Freigaben</Button>}
-                                    </> : <Body1 block>Bitte einen Verwalter, dir Server freizugeben.</Body1>}
+                                    <Body1 block>Bitte einen Admin der Zentrale, dir Server freizugeben.</Body1>
                                 </> : <>
                                     <Body1 block>{!hosts.length ? 'Noch keine Hosts geladen.'
                                         : `${hosts.length} Server sind durch Filter ausgeblendet.`}</Body1>
@@ -1002,6 +1059,12 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                                                 e.dataTransfer.setData('application/x-termix-hosts', JSON.stringify(ids))
                                                 e.dataTransfer.effectAllowed = 'move'
                                             }}
+                                            onClick={(e: MouseEvent) => {
+                                                // The checkbox and Ctrl collect several; a plain click means this server.
+                                                if (e.ctrlKey || (e.target as HTMLElement).closest('.fui-DataGridSelectionCell')) return
+                                                setSelected(new Set([item.id]))
+                                                setViewed(item.id)
+                                            }}
                                             onDoubleClick={() => openSession(item)}
                                             onKeyDown={(e: React.KeyboardEvent) => {
                                                 if (e.key === 'Enter') openSession(item)
@@ -1020,6 +1083,13 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                             </DataGrid>
                         )}
                     </div>
+                    {view && <HostView key={view.id} host={view} active={p.active && activeTab === 'overview'} status={status.get(view.id)} access={access[view.id]} central={source.mode === 'central'}
+                                       blocked={blockedWhy(view)} canEdit={!manageOff([view.id])} editHint={readOnly ? NEEDS_TERMIX : NO_MANAGE} canCreate={!readOnly}
+                                       onConnect={() => openSession(view)} onEdit={() => setEditing(view)}
+                                       onShare={source.mode === 'central' ? centralAdmin ? () => setGranting({kind: 'host', ids: [view.id]}) : undefined
+                                           : offline ? undefined : () => setSharing([view.id])}
+                                       onNew={() => setEditing(newHost(joinFolder(view.folder)))} onClose={() => setViewed(null)}/>}
+                    </div>
                     <Caption1 className={s.status}>
                         {visible.length} von {tier ? `${tierHosts.length} Hosts in ${tier}` : `${hosts.length} Hosts`}{selFolder ? ` in ${selFolder}` : ''}
                         {onlyReachable && ` · ${reachableCount} von ${tierHosts.length} erreichbar von diesem PC`}
@@ -1030,18 +1100,27 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                 {/* Sessions stay mounted while hidden so connections survive tab and page switches. */}
                 {sessions.map(x => (
                     <div key={x.sid} className={mergeClasses(s.pane, activeTab !== x.sid && s.hidden)}>
-                        {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
-                            : x.kind === 'files'
-                            ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid}
-                                           onClose={() => closeSession(x.sid)}
-                                           onState={st => setSessionState(x.sid, st)}/>
-                            : x.kind === 'ssh' || x.kind === 'local'
-                            ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? ''} : undefined} active={p.active && activeTab === x.sid}
-                                           onClose={() => closeSession(x.sid)}
-                                           onState={st => setSessionState(x.sid, st)}/>
-                            : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
-                                       visible={p.active && activeTab === x.sid && !overlayOpen}
-                                       onState={st => setSessionState(x.sid, st)}/>}
+                        <ErrorBoundary>
+                            <Suspense fallback={<Spinner label="Lädt …"/>}>
+                                {x.kind === 'web' ? <WebView url={x.url ?? ''}/>
+                                    : x.kind === 'files'
+                                    ? <FileBrowser sid={x.sid} host={x.host} active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                                   onClose={() => closeSession(x.sid)}
+                                                   onState={st => setSessionState(x.sid, st)}/>
+                                    : x.kind === 'ssh' || x.kind === 'local'
+                                    ? <SshTerminal sid={x.sid} host={x.host} local={x.kind === 'local' ? {shellId: x.shellId ?? '', name: x.title ?? '', admin: x.admin} : undefined} active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                                   onClose={() => closeSession(x.sid)}
+                                                   onDeclined={() => notify('info', 'Administrator-Konsole nicht geöffnet', 'Die Nachfrage von Windows wurde abgelehnt.')}
+                                                   onState={st => setSessionState(x.sid, st)}/>
+                                    : x.kind === 'vnc'
+                                    ? <VncView sid={x.sid} host={x.host} active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                               onState={st => setSessionState(x.sid, st)}/>
+                                    : <RdpView sid={x.sid} host={x.host} selfTest={x.selfTest} offline={offline}
+                                               visible={p.active && activeTab === x.sid && !overlayOpen}
+                                               active={p.active && activeTab === x.sid} panelOpen={!!editing}
+                                               onState={st => setSessionState(x.sid, st)}/>}
+                            </Suspense>
+                        </ErrorBoundary>
                     </div>
                 ))}
             </section>
@@ -1111,11 +1190,18 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
             </Menu>
 
             {quick && (
-                <QuickOpen hosts={hosts} status={status} localShells={localShells} onOpenLocal={openLocal} onClose={() => setQuick(false)}
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <QuickOpen hosts={hosts} status={status} localShells={localShells} onOpenLocal={openLocal} onClose={() => setQuick(false)}
                            onOpen={(h, ep, external) => (ep ? openWeb(h, ep) : openSession(h, external))}/>
+                </Suspense>
             )}
 
-            <HostEditor host={editing} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+            {editing && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <HostEditor host={editing} onConnect={openSession} access={editing.id ? access[editing.id] : undefined} live={source.mode === 'central'} folders={allFolders} central={source.mode === 'local' || source.mode === 'central' || source.mode === 'cache' && Object.keys(access).length > 0}
+                                managedFolders={source.mode === 'central' && !centralAdmin ? managedFolders : undefined} onClose={() => setEditing(null)} onSaved={hostSaved}/>
+                </Suspense>
+            )}
 
             <PromptDialog open={newFolder !== null} title="Neuer Ordner" label="Name des Ordners"
                           hint="Unterordner mit / trennen, z. B. Server / Linux. Der Ordner wird angelegt und bleibt auch leer erhalten."
@@ -1132,12 +1218,20 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           initial={tier} folders={tiers} placeholder="Kein Tier" confirmLabel="Zuweisen"
                           onConfirm={v => setHostsTier(tiering ?? [], v)} onClose={() => setTiering(null)}/>
 
-            <ShareDialog ids={sharing} onClose={() => setSharing(null)}
-                         onDone={(done, failed, firstError) => failed
-                             ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
-                             : notify('success', `${done} Host(s) freigegeben`)}/>
+            {sharing && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <ShareDialog ids={sharing} onClose={() => setSharing(null)}
+                                 onDone={(done, failed, firstError) => failed
+                                     ? notify('error', `${done} freigegeben, ${failed} fehlgeschlagen`, firstError)
+                                     : notify('success', `${done} Host(s) freigegeben`)}/>
+                </Suspense>
+            )}
 
-            <CentralGrantsDialog target={granting} onClose={() => setGranting(null)}/>
+            {granting && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <CentralGrantsDialog target={granting} onClose={() => setGranting(null)}/>
+                </Suspense>
+            )}
 
             <ConfirmDialog open={!!deleting} title="Hosts löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={() => remove(deleting ?? [])} onClose={() => setDeleting(null)}>
@@ -1161,7 +1255,11 @@ export default function HostsPage(p: { active: boolean; reloadToken: number; set
                           }}
                           onClose={() => setRenaming(null)}/>
 
-            <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+            {oldFolders.length > 0 && (
+                <Suspense fallback={<Spinner label="Lädt …"/>}>
+                    <OldFoldersDialog folders={oldFolders} onClose={() => setOldFolders([])} onRenamed={load}/>
+                </Suspense>
+            )}
 
             <ConfirmDialog open={!!deleteFolder} title="Ordner löschen?" confirmLabel="Endgültig löschen" danger
                            onConfirm={async () => {

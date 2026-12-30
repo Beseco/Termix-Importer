@@ -173,7 +173,7 @@ func TestReleaseWorkflowBautV3(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, want := range []string{`"v2.*"`, `"v3.*"`, "build/bin/Raxoon.exe.sha256", "build/bin/TermixExplorer.exe.sha256", "--prerelease"} {
+	for _, want := range []string{`"v2.*"`, `"v3.*"`, "needs: zentrale", `$paket "$paket.sha256"`, "build/bin/Raxoon.exe.sha256", "build/bin/TermixExplorer.exe.sha256", "--prerelease"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("Workflow enthält %s nicht", want)
 		}
@@ -181,5 +181,32 @@ func TestReleaseWorkflowBautV3(t *testing.T) {
 	// Der Dateiname der Kopie muss genau der Name sein, den alte Explorer suchen.
 	if !strings.Contains(s, fmt.Sprintf("build/bin/%s ", altAssetName)) && !strings.Contains(s, "build/bin/"+altAssetName) {
 		t.Error("Kopie unter altem Namen fehlt")
+	}
+}
+
+// Das Release trägt zusätzlich das Server-Paket der Zentrale. Der Updater (neu und alt) darf
+// trotzdem nur das Windows-Programm samt dessen Prüfsumme nehmen.
+func TestServerPaketStoertUpdaterNicht(t *testing.T) {
+	const paket = `{"name":"raxoon-zentrale-3.1.1.tar.gz","browser_download_url":"%[1]s/falsch"},
+   {"name":"raxoon-zentrale-3.1.1.tar.gz.sha256","browser_download_url":"%[1]s/falsch"}`
+	payload := []byte(strings.Repeat("X", 2<<20))
+	src := newFake(t, `[{"tag_name":"v3.1.1","assets":[`+paket+`,
+   {"name":"Raxoon.exe","browser_download_url":"%[1]s/exe"},
+   {"name":"Raxoon.exe.sha256","browser_download_url":"%[1]s/sum"},
+   {"name":"TermixExplorer.exe","browser_download_url":"%[1]s/exe"},
+   {"name":"TermixExplorer.exe.sha256","browser_download_url":"%[1]s/sum"}]}]`, payload)
+	withSources(t, src.source("A"))
+	rel, err := Check(context.Background(), "3.1.0")
+	sum := sha256.Sum256(payload)
+	if err != nil || rel == nil || rel.Download != src.srv.URL+"/exe" || rel.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("%+v %v", rel, err)
+	}
+	if _, down, sumURL, err := altChoose(src.srv.URL+"/api", "2.13.1"); err != nil || down != src.srv.URL+"/exe" || sumURL != src.srv.URL+"/sum" {
+		t.Fatalf("alter Explorer: %q %q %v", down, sumURL, err)
+	}
+	nur := newFake(t, `[{"tag_name":"v3.1.1","assets":[`+paket+`]}]`, payload)
+	withSources(t, nur.source("A"))
+	if rel, err := Check(context.Background(), "3.1.0"); err != nil || rel != nil {
+		t.Fatalf("Server-Paket als Update angeboten: %+v %v", rel, err)
 	}
 }

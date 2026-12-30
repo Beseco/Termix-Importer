@@ -51,11 +51,13 @@ import {
     LockClosed20Regular,
     ShieldKeyhole20Regular,
 } from '@fluentui/react-icons'
-import {App, errMsg, EventsOn, Host} from '../api'
+import {App, errMsg, EventsOn, Host, isKeyProblem, isTeamProblem, keyProblemTitle, main, OWN_LOGIN, TEAM_TITLE} from '../api'
 import {filexfer} from '../../wailsjs/go/models'
 import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
 import {ConfirmDialog, PromptDialog} from './dialogs'
+import {useAttempt} from '../lib/attempt'
 import {RememberBox, useLoginPrompt} from './LoginPrompt'
+import SessionCard from './SessionCard'
 import {useNotify} from './notify'
 
 type Entry = filexfer.Entry
@@ -73,8 +75,10 @@ const useStyles = makeStyles({
     drop: {position: 'absolute', inset: 0, zIndex: 3, display: 'grid', placeItems: 'center', pointerEvents: 'none',
         backgroundColor: 'rgba(15,108,189,.12)', outline: `3px dashed ${tokens.colorBrandStroke1}`, outlineOffset: '-8px'},
     overlay: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', backgroundColor: tokens.colorNeutralBackground3, zIndex: 2},
-    card: {width: '380px', padding: '20px 24px', borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1,
+    card: {width: '440px', padding: '20px 24px', borderRadius: tokens.borderRadiusXLarge, backgroundColor: tokens.colorNeutralBackground1,
         boxShadow: tokens.shadow16, display: 'flex', flexDirection: 'column', gap: '12px'},
+    plain: {display: 'contents'},
+    waiting: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', maxWidth: '420px', textAlign: 'center'},
     head: {display: 'flex', gap: '10px', alignItems: 'center'},
     mono: {fontFamily: tokens.fontFamilyMonospace, wordBreak: 'break-all', fontSize: tokens.fontSizeBase200},
     actions: {display: 'flex', gap: '8px', justifyContent: 'flex-end'},
@@ -95,16 +99,19 @@ type Phase =
     | { k: 'connecting' }
     | { k: 'auth'; message: string }
     | { k: 'hostkey'; fingerprint: string; message: string }
-    | { k: 'error'; message: string; agent?: string }
+    | { k: 'error'; message: string; agent?: string; team?: number }
     | { k: 'ready' }
 
-export default function FileBrowser(p: { sid: string; host: Host; active: boolean; onClose?: () => void; onState: (s: string) => void }) {
+export default function FileBrowser(p: { sid: string; host: Host; active: boolean; panelOpen?: boolean; onClose?: () => void; onState: (s: string) => void }) {
     const s = useStyles()
     const notify = useNotify()
     const [phase, setPhase] = useState<Phase>({k: 'connecting'})
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
     const login = useLoginPrompt(p.host.id)
+    const attempt = useAttempt(p.sid)
+    // The typed password, only until the question about the server's fingerprint is answered.
+    const typed = useRef('')
     const trusted = useRef('')
     const [cwd, setCwd] = useState('/')
     const [home, setHome] = useState('/')
@@ -137,7 +144,17 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
     const connect = useCallback(async (o: { user?: string; password?: string; trust?: string; remember?: boolean } = {}) => {
         setPhase({k: 'connecting'})
         p.onState('connecting')
-        const r = await App.FilesOpen(p.sid, p.host.id, o.user ?? '', o.password ?? '', o.trust ?? '', !!o.remember)
+        let r: main.SSHResult
+        try {
+            r = await attempt.run(() => App.FilesOpen(p.sid, p.host.id, o.user ?? '', o.password ?? '', o.trust ?? '', !!o.remember))
+        } catch (e) {
+            App.FilesClose(p.sid)
+            typed.current = ''
+            setPhase({k: 'error', message: errMsg(e)})
+            p.onState('error')
+            return
+        }
+        if (r.code !== 'hostkey-unknown') typed.current = ''
         if (r.ok) {
             setPhase({k: 'ready'})
             p.onState('connected')
@@ -153,7 +170,7 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         }
         else if (r.code === 'hostkey-unknown') setPhase({k: 'hostkey', fingerprint: r.fingerprint, message: r.message})
         else {
-            setPhase({k: 'error', message: r.message, agent: r.code.startsWith('agent-') ? r.code : undefined})
+            setPhase({k: 'error', message: r.message, agent: isKeyProblem(r.code) ? r.code : undefined, team: isTeamProblem(r.code) ? r.teamHost : undefined})
             p.onState('error')
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -242,10 +259,14 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
         return (
             <div className={s.wrap}>
                 <div className={s.overlay}>
-                    {phase.k === 'connecting' && <Spinner label={`Verbinde Dateiübertragung mit ${p.host.ip} …`} labelPosition="below"/>}
-                    {phase.k === 'auth' && (
+                    {phase.k === 'connecting' && <div className={s.waiting}>
+                        <Spinner label={attempt.text || `Verbinde Dateiübertragung mit ${p.host.ip} …`} labelPosition="below"/>
+                        <Button size="small" onClick={() => App.FilesClose(p.sid)}>Abbrechen</Button>
+                    </div>}
+                    {phase.k === 'auth' && (<SessionCard key="auth" active={p.active} panelOpen={p.panelOpen} overlay={s.plain}>
                         <form className={s.card} onSubmit={e => {
                             e.preventDefault()
+                            typed.current = password
                             connect({user, password, trust: trusted.current, remember: login.remember})
                             if (login.forget) setPassword('') // not kept in the tab
                         }}>
@@ -257,8 +278,8 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                             <RememberBox info={login.info} checked={login.remember} onChange={login.setRemember}/>
                             <div className={s.actions}><Button appearance="primary" type="submit">Verbinden</Button></div>
                         </form>
-                    )}
-                    {phase.k === 'hostkey' && (
+                    </SessionCard>)}
+                    {phase.k === 'hostkey' && (<SessionCard key="hostkey" active={p.active} panelOpen={p.panelOpen} overlay={s.plain}>
                         <div className={s.card}>
                             <div className={s.head}><ShieldKeyhole20Regular/><Subtitle2>Unbekannter Server</Subtitle2></div>
                             <Body1>{phase.message.startsWith('Sprunghost') ? phase.message.split(':')[0] : p.host.ip}: Stimmt der Fingerabdruck?</Body1>
@@ -266,23 +287,32 @@ export default function FileBrowser(p: { sid: string; host: Host; active: boolea
                             <div className={s.actions}>
                                 <Button appearance="primary" onClick={() => {
                                     trusted.current = phase.fingerprint
-                                    connect({user, password, trust: phase.fingerprint})
+                                    connect({user, password: typed.current || password, trust: phase.fingerprint, remember: login.remember})
                                 }}>Vertrauen und verbinden</Button>
                             </div>
                         </div>
-                    )}
-                    {phase.k === 'error' && (
+                    </SessionCard>)}
+                    {phase.k === 'error' && (<SessionCard key="error" active={p.active} panelOpen={p.panelOpen} overlay={s.plain}>
                         <div className={s.card}>
                             <MessageBar intent="error" layout="multiline">
-                                <MessageBarBody><MessageBarTitle>{phase.agent === 'agent-rejected' ? 'SSH-Schlüssel abgelehnt' : phase.agent ? 'SSH-Schlüssel nicht verfügbar' : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
+                                <MessageBarBody><MessageBarTitle>{phase.team ? TEAM_TITLE : phase.agent ? keyProblemTitle(phase.agent) : 'Keine Dateiübertragung'}</MessageBarTitle>{phase.message}</MessageBarBody>
                             </MessageBar>
                             <div className={s.actions}>
                                 <Button appearance="primary" icon={<ArrowSync20Regular/>}
                                         onClick={() => connect({user, password, trust: trusted.current})}>{phase.agent ? 'Nochmal versuchen' : 'Erneut versuchen'}</Button>
+                            {!!phase.team && <Button onClick={async () => {
+                                await App.UseOwnLogin(p.sid, phase.team!)
+                                connect({user, password, trust: trusted.current})
+                            }}>{OWN_LOGIN}</Button>}
+                                {phase.agent && <Button onClick={() => {
+                                    login.refresh()
+                                    setPhase({k: 'auth', message: ''})
+                                    p.onState('waiting')
+                                }}>Mit Passwort anmelden</Button>}
                                 {phase.agent && p.onClose && <Button onClick={p.onClose}>Abbrechen</Button>}
                             </div>
                         </div>
-                    )}
+                    </SessionCard>)}
                 </div>
             </div>
         )

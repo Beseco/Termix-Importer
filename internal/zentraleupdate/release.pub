@@ -1,0 +1,3 @@
+# Öffentlicher Release-Schlüssel für Update-Pakete der Zentrale (kein Geheimnis).
+# Eine Zeile „raxoon-update-pub:…“ aus der Datei raxoon-release-schluessel-OEFFENTLICH.txt.
+# Solange sie fehlt, nimmt die Zentrale kein Update-Paket an und der Bau einer Veröffentlichung bricht ab.

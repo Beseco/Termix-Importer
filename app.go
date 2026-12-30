@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -46,6 +47,8 @@ type App struct {
 	access  map[int]hostsource.HostAccess // what the Zentrale allows per host (nil without Zentrale)
 	central *centralHandle
 
+	centralUpd centralUpdate
+
 	// One instance each: their mutex guards the files behind them.
 	vault *logins.HostVault
 	trust *logins.Trust
@@ -68,6 +71,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(context.Context) {
+	log.Print("Raxoon wird normal beendet")
 	a.mu.Lock()
 	if a.lockStop != nil {
 		close(a.lockStop)
@@ -77,6 +81,9 @@ func (a *App) shutdown(context.Context) {
 }
 
 func (a *App) progress(msg string, done, total int) {
+	if a.ctx == nil { // before startup (tests)
+		return
+	}
 	runtime.EventsEmit(a.ctx, "progress", map[string]any{"message": msg, "done": done, "total": total})
 }
 
@@ -157,7 +164,8 @@ func (a *App) SaveSettings(s store.Settings) error {
 		return errLocked
 	}
 	// The confirmed fingerprint is only set by TrustCentral, never by the page.
-	if old, err := a.store.Settings(); err == nil {
+	old, oldErr := a.store.Settings()
+	if oldErr == nil {
 		if s.ImportLocal && s.HostSource == hostsource.ModeLocal && old.HostSource == hostsource.ModeTermix {
 			src, e := hostsource.Load(hostsource.Config{Remote: hoststore.NewTermix(clientFor(old)), CacheDir: a.store.Dir, CacheServer: strings.TrimRight(old.TermixURL, "/")})
 			if e != nil {
@@ -174,7 +182,13 @@ func (a *App) SaveSettings(s store.Settings) error {
 		}
 	}
 	s.ImportLocal = false
-	return a.store.SaveSettings(s)
+	if err := a.store.SaveSettings(s); err != nil {
+		return err
+	}
+	if oldErr == nil {
+		a.dropRemembered(old)
+	}
+	return nil
 }
 
 // TestConnection checks unsaved settings and returns the number of hosts.
@@ -187,6 +201,9 @@ func (a *App) TestConnection(s store.Settings) (string, error) {
 }
 
 func (a *App) ListCredentials() ([]termix.Credential, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
 	c, err := a.extras()
 	if err != nil {
 		return nil, err
@@ -195,6 +212,9 @@ func (a *App) ListCredentials() ([]termix.Credential, error) {
 }
 
 func (a *App) ListRoles() ([]termix.Role, error) {
+	if a.locked() {
+		return nil, errLocked
+	}
 	c, err := a.extras()
 	if err != nil {
 		return nil, err
@@ -209,10 +229,12 @@ type HostsResult struct {
 	Hosts          []termix.Host `json:"hosts"`
 	Folders        []string      `json:"folders"`
 	Server         string        `json:"server"`
-	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | cache | file
+	Mode           string        `json:"mode"` // termix | central | central-trust | central-login | central-password | central-denied | cache | file
 	// Mode central-login: how to sign in (passwort | ldap) and the suggested account.
 	LoginMethod string `json:"loginMethod"`
 	Account     string `json:"account"`
+	// RememberDays: how long „Angemeldet bleiben“ would last; 0 = do not offer it.
+	RememberDays int `json:"rememberDays"`
 	// Access is what the Zentrale allows per host ID (only with the Zentrale; offline copy too).
 	Access map[int]hostsource.HostAccess `json:"access"`
 	// Fingerprint of the Zentrale's certificate, to be confirmed (Mode central-trust).
@@ -220,7 +242,9 @@ type HostsResult struct {
 	// Export: what was checked on a signed export file (Mode export).
 	Export  *hostsource.ExportInfo `json:"export"`
 	SavedAt string                 `json:"savedAt"` // RFC3339: when the offline copy / file was written
-	Notice  string                 `json:"notice"`  // why the offline copy is shown
+	Notice  string                 `json:"notice"`  // why the offline copy is shown / access was refused
+	// Cause of the offline copy of the Zentrale: unreachable | server | certificate | error.
+	Cause string `json:"cause"`
 	// Folders in the old "\" notation the user was not asked about yet.
 	OldFolders []termix.FolderRename `json:"oldFolders"`
 }
@@ -242,7 +266,8 @@ func (a *App) LoadHosts() (HostsResult, error) {
 		cfg.ExportKeys, cfg.ExportKeySource = keys, src
 	}
 	if s.HostSource == hostsource.ModeCentral {
-		if pending, ok := a.centralPending(s); ok {
+		pending, ok, down := a.centralPending(s)
+		if ok {
 			return pending, nil
 		}
 		cfg.CacheServer = strings.TrimRight(s.CentralURL, "/")
@@ -251,16 +276,29 @@ func (a *App) LoadHosts() (HostsResult, error) {
 			if err != nil {
 				return HostsResult{}, err
 			}
-			if login, ok := a.centralLogin(s, c); ok {
-				return login, nil
+			// If the first request already shows that the Zentrale is not there, do not try again.
+			if down == nil {
+				var login HostsResult
+				login, ok, down = a.centralLogin(s, c)
+				if ok {
+					return login, nil
+				}
 			}
 			cfg.Remote = c
+			if down != nil {
+				cfg.Remote = failedRemote{down}
+			}
 		}
 	} else if s.HostSource != hostsource.ModeLocal && s.TermixURL != "" && s.APIKey != "" {
 		cfg.Remote = hoststore.NewTermix(clientFor(s))
 	}
 	r, err := hostsource.Load(cfg)
 	if err != nil {
+		if s.HostSource == hostsource.ModeCentral {
+			if res, ok := a.centralRefused(s, err); ok {
+				return res, nil
+			}
+		}
 		return HostsResult{}, err
 	}
 	if r.Mode == hostsource.ModeCentral {
@@ -284,12 +322,12 @@ func (a *App) LoadHosts() (HostsResult, error) {
 	a.syncSt = r.SyncStatus
 	a.access = r.Access
 	a.savedAt = time.Time{}
-	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral {
+	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && r.Mode != hostsource.ModePassword {
 		a.savedAt = r.SavedAt
 	}
 	a.mu.Unlock()
 	sort.SliceStable(hosts, func(i, j int) bool { return strings.ToLower(hosts[i].Name) < strings.ToLower(hosts[j].Name) })
-	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Access: r.Access}
+	res := HostsResult{ManagedFolders: r.ManagedFolders, Hosts: hosts, Folders: keys(folders), Server: r.Server, Mode: r.Mode, Notice: r.Notice, Cause: r.Cause, Access: r.Access}
 	if r.Mode != hostsource.ModeTermix && r.Mode != hostsource.ModeCentral && !r.SavedAt.IsZero() {
 		res.SavedAt = r.SavedAt.Format(time.RFC3339)
 	}
@@ -615,9 +653,17 @@ func (a *App) ConnectHost(id int) (string, error) {
 	opt := connect.Options{Terminal: s.SSHTerminal, RDPFullscreen: s.RDPFullscreen}
 	if h.ConnectionType == termix.RDP {
 		// Own window via the RDP helper: it can take the password from Termix.
-		if err := a.openRDPWindow(h); err == nil {
+		err := a.openRDPWindow(h)
+		if err == nil {
 			return termix.RDP, nil
 		}
+		var te *teamError
+		if errors.As(err, &te) { // never silently another login
+			return "", te
+		}
+	}
+	if c := a.teamLoginAt(id); c != nil && h.ConnectionType != termix.RDP {
+		return "", errors.New("Für diesen Server gilt der Team-Zugang „" + c.Name + "“. Er bleibt in Raxoon und kann nicht an ein eigenes Terminal-Fenster übergeben werden. Bitte die Sitzung als Tab öffnen (Einstellungen: „Sitzungen in eigenen Fenstern öffnen“ ausschalten).")
 	}
 	if h.ConnectionType == termix.SSH || h.ConnectionType == "" {
 		// External ssh.exe says nothing when the agent is missing: check first.
@@ -627,7 +673,12 @@ func (a *App) ConnectHost(id int) (string, error) {
 			}
 		}
 	}
-	err = connect.Session(h, a.login(h), opt)
+	lg := a.login(h)
+	if lg.KeyOnly {
+		// ssh.exe reads a key only from a plain file or the agent: neither is wanted.
+		return "", errors.New("Diese Anmeldung nutzt den in Raxoon gespeicherten SSH-Schlüssel. Er bleibt verschlüsselt und kann nicht an ein eigenes Terminal-Fenster übergeben werden. Bitte die Sitzung als Tab öffnen (Einstellungen: „Sitzungen in eigenen Fenstern öffnen“ ausschalten) oder im Anmeldeprofil den SSH-Agenten wählen.")
+	}
+	err = connect.Session(h, lg, opt)
 	if errors.Is(err, connect.ErrUnsupported) {
 		return "web", a.OpenInTermix(id)
 	}
@@ -649,7 +700,7 @@ func (a *App) OpenTermix() error {
 
 // ExportHosts saves the given hosts as Termix import JSON. Returns the path ("" if cancelled).
 func (a *App) ExportHosts(ids []int) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Hosts exportieren",
 		DefaultFilename: "termix-hosts.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
@@ -670,7 +721,7 @@ func (a *App) ExportHosts(ids []int) (string, error) {
 // ExportOffline saves the given hosts (none = all loaded) as a host file for
 // the offline/file mode, e.g. for jump hosts. Returns the path ("" if cancelled).
 func (a *App) ExportOffline(ids []int) (string, error) {
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+	path, err := a.askSave(runtime.SaveDialogOptions{
 		Title:           "Als Offline-Hostliste exportieren",
 		DefaultFilename: "termix-hostliste.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
@@ -747,7 +798,7 @@ func (a *App) DeleteProfile(id string) error {
 }
 
 func (a *App) PickFile(title, pattern string) (string, error) {
-	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	return a.askOpen(runtime.OpenDialogOptions{
 		Title:   title,
 		Filters: []runtime.FileFilter{{DisplayName: pattern, Pattern: pattern}},
 	})
@@ -762,12 +813,16 @@ func (a *App) PreviewSync(profileID string) (engine.Plan, error) {
 	if err != nil {
 		return engine.Plan{}, err
 	}
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := context.WithCancel(a.bg())
 	a.mu.Lock()
 	a.cancel = cancel
 	a.mu.Unlock()
 	defer cancel()
-	plan, err := previewSync(ctx, a.store, p, a.progress)
+	target, err := a.syncTarget(ctx)
+	if err != nil {
+		return engine.Plan{}, err
+	}
+	plan, err := previewSync(ctx, a.store, p, target, a.progress)
 	if err != nil {
 		if ctx.Err() != nil {
 			return plan, errors.New("Abgebrochen")
@@ -819,7 +874,11 @@ func (a *App) RunSync(profileID string, deleteOrphans bool, skipKeys []string) (
 		}
 		plan.Items = kept
 	}
-	return runSync(a.store, p, plan, deleteOrphans, "ui", a.progress)
+	target, err := a.syncTarget(a.bg())
+	if err != nil {
+		return store.RunRecord{}, err
+	}
+	return runSync(a.store, p, plan, target, deleteOrphans, "ui", a.progress)
 }
 
 func (a *App) GetHistory() ([]store.RunRecord, error) { return a.store.History() }

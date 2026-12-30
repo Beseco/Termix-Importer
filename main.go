@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
+	"termix-explorer/internal/localshell"
 	"termix-explorer/internal/store"
 )
 
@@ -18,6 +19,10 @@ import (
 var assets embed.FS
 
 func main() {
+	// The administrator part of a local console: before anything else, it runs with elevated rights.
+	if len(os.Args) > 1 && os.Args[1] == localshell.AdminArg {
+		os.Exit(localshell.RunAdminHelper(os.Args[2:]))
+	}
 	st, err := store.Open()
 	if err != nil {
 		fatal(err)
@@ -31,6 +36,7 @@ func main() {
 		os.Exit(runCLI(st, os.Args[1:]))
 	}
 
+	defer openLog(st.Dir)()
 	app := NewApp(st)
 	// Test mode (own data directory): own browser storage too, so favourites
 	// and recents of tests never mix with the real profile.

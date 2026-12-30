@@ -22,6 +22,10 @@ export function CentralExport(arg1, arg2, arg3) {
   return window['go']['main']['App']['CentralExport'](arg1, arg2, arg3);
 }
 
+export function CentralVersion() {
+  return window['go']['main']['App']['CentralVersion']();
+}
+
 export function CentralChangePassword(arg1, arg2) {
   return window['go']['main']['App']['CentralChangePassword'](arg1, arg2);
 }
@@ -38,8 +42,8 @@ export function CentralImportSource() {
   return window['go']['main']['App']['CentralImportSource']();
 }
 
-export function CentralLogin(arg1, arg2) {
-  return window['go']['main']['App']['CentralLogin'](arg1, arg2);
+export function CentralLogin(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CentralLogin'](arg1, arg2, arg3);
 }
 
 export function CentralLogout() {
@@ -48,6 +52,18 @@ export function CentralLogout() {
 
 export function CentralProbe(arg1) {
   return window['go']['main']['App']['CentralProbe'](arg1);
+}
+
+export function CentralUpdateChoose() {
+  return window['go']['main']['App']['CentralUpdateChoose']();
+}
+
+export function CentralUpdateStart(arg1) {
+  return window['go']['main']['App']['CentralUpdateStart'](arg1);
+}
+
+export function CentralUpdateStatus() {
+  return window['go']['main']['App']['CentralUpdateStatus']();
 }
 
 export function CheckUpdate() {
@@ -150,6 +166,14 @@ export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
 
+export function HostHasTeamLogin(arg1) {
+  return window['go']['main']['App']['HostHasTeamLogin'](arg1);
+}
+
+export function HostHistory(arg1) {
+  return window['go']['main']['App']['HostHistory'](arg1);
+}
+
 export function HostStatus() {
   return window['go']['main']['App']['HostStatus']();
 }
@@ -182,8 +206,24 @@ export function LoginInfo(arg1) {
   return window['go']['main']['App']['LoginInfo'](arg1);
 }
 
+export function LiveClose(arg1) {
+  return window['go']['main']['App']['LiveClose'](arg1);
+}
+
+export function LiveOpen(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['LiveOpen'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function LiveRefresh(arg1) {
+  return window['go']['main']['App']['LiveRefresh'](arg1);
+}
+
 export function LocalShellOpen(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['LocalShellOpen'](arg1, arg2, arg3, arg4);
+}
+
+export function LocalShellOpenAdmin(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LocalShellOpenAdmin'](arg1, arg2, arg3, arg4);
 }
 
 export function LocalShells() {
@@ -286,12 +326,32 @@ export function ForgetRememberedHostPasswords() {
   return window['go']['main']['App']['ForgetRememberedHostPasswords']();
 }
 
+export function PickLoginKeyFile() {
+  return window['go']['main']['App']['PickLoginKeyFile']();
+}
+
+export function SetHostTeamLogin(arg1, arg2) {
+  return window['go']['main']['App']['SetHostTeamLogin'](arg1, arg2);
+}
+
+export function SetLoginKey(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetLoginKey'](arg1, arg2, arg3, arg4);
+}
+
+export function DeleteLoginKey(arg1) {
+  return window['go']['main']['App']['DeleteLoginKey'](arg1);
+}
+
 export function SetLoginPassword(arg1, arg2) {
   return window['go']['main']['App']['SetLoginPassword'](arg1, arg2);
 }
 
 export function SaveProfile(arg1) {
   return window['go']['main']['App']['SaveProfile'](arg1);
+}
+
+export function SaveErrorReport() {
+  return window['go']['main']['App']['SaveErrorReport']();
 }
 
 export function SaveSettings(arg1) {
@@ -346,6 +406,10 @@ export function UnlockWithPassword() {
   return window['go']['main']['App']['UnlockWithPassword']();
 }
 
+export function UseOwnLogin(arg1, arg2) {
+  return window['go']['main']['App']['UseOwnLogin'](arg1, arg2);
+}
+
 export function Version() {
   return window['go']['main']['App']['Version']();
 }
@@ -372,4 +436,16 @@ export function CentralRestore() {
 
 export function CentralAuditExport(query) {
   return window['go']['main']['App']['CentralAuditExport'](query);
+}
+
+export function VNCClose(arg1) {
+  return window['go']['main']['App']['VNCClose'](arg1);
+}
+
+export function VNCOpen(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['main']['App']['VNCOpen'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function VNCWrite(arg1, arg2) {
+  return window['go']['main']['App']['VNCWrite'](arg1, arg2);
 }

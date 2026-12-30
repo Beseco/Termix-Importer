@@ -29,12 +29,23 @@ type Config struct {
 	TrustTest  bool   `json:"-"`
 	AdminToken string `json:"-"` // Betreiber-Zugang für die erste Einrichtung
 
+	// Version der Zentrale (beim Bauen gesetzt), ohne Anmeldung sichtbar.
+	Version string `json:"-"`
+
 	// DataDir ist das Datenverzeichnis (Volume). Dort legt die Zentrale automatische Sicherungen
 	// unter „sicherungen/“ ab. Leer: Sichern und Wiederherstellen sind abgeschaltet.
 	DataDir string `json:"-"`
 
 	// ExportKey unterschreibt Exportdateien (Ed25519). Liegt nur im Datenvolumen, nie in der Datenbank.
 	ExportKey ed25519.PrivateKey `json:"-"`
+
+	// UpdateKey prüft Update-Pakete (zentraleupdate.Key). Leer: Es werden keine angenommen.
+	UpdateKey ed25519.PublicKey `json:"-"`
+
+	// MasterKey verschlüsselt die Team-Zugänge (32 Byte, ReadMasterKey). Leer: Team-Zugänge sind aus.
+	MasterKey []byte `json:"-"`
+	// MasterKeyProblem: Es ist ein Hauptschlüssel eingerichtet, aber nicht lesbar. Alles andere läuft weiter.
+	MasterKeyProblem string `json:"-"`
 
 	// Auth ist der Anmeldeweg: AuthDevice (Stufe 1), AuthPassword (eigenes Passwort) oder AuthLDAP (AD).
 	Auth string     `json:"-"`

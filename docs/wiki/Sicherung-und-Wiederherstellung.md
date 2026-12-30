@@ -6,7 +6,7 @@ Die Zentrale lässt sich sichern, ohne sie anzuhalten. Sichern und Wiederherstel
 
 In Raxoon unter **„Zentrale verwalten → Sicherung“** den Knopf **„Sicherung speichern…“** wählen und einen Ort wählen, der nur für Admins zugänglich ist. Raxoon speichert eine Datei `raxoon-zentrale-JJJJ-MM-TT-HHMM.sqlite`. Im Protokoll steht danach ein Eintrag „sicherung“.
 
-**Wichtig:** Die Sicherungsdatei enthält alles aus der Datenbank, auch Passwort-Hashes (keine Klartextpasswörter). Sie gehört daher wie ein Passwort-Tresor behandelt: nicht unverschlüsselt auf einer Freigabe ablegen und nicht per E-Mail verschicken.
+**Wichtig:** Die Sicherungsdatei enthält alles aus der Datenbank, auch Passwort-Hashes (keine Klartextpasswörter) und die Team-Zugänge (verschlüsselt). Sie gehört daher wie ein Passwort-Tresor behandelt: nicht unverschlüsselt auf einer Freigabe ablegen und nicht per E-Mail verschicken.
 
 Empfehlung: Vor jeder Änderung an der Zentrale (Update, Umbau, Großimport) eine Sicherung anlegen und zusätzlich regelmäßig, z. B. wöchentlich.
 
@@ -16,6 +16,7 @@ Diese Dinge liegen als Dateien im Datenvolume oder in der Konfiguration des Comp
 
 - **Zertifikat und privater Schlüssel der Zentrale** (`/data/server.pem`). Fehlen sie, erzeugt die Zentrale ein neues. Dann stimmt der Fingerabdruck in Raxoon nicht mehr, und alle Kollegen müssen ihn neu bestätigen.
 - **Exportschlüssel** (`/data/export-key.pem`), mit dem die Exportdateien für Tier 0 unterschrieben werden. Fehlt er, entsteht ein neuer. Sprung-Hosts mit dem alten Schlüssel lehnen neue Exportdateien dann ab.
+- **Hauptschlüssel der Team-Zugänge** (Datei aus `RAXOON_MASTER_KEY_FILE`, z. B. `sync/hauptschluessel.txt`). Er fehlt in der Sicherung mit Absicht: Wer nur die Sicherung hat, kann die Zugänge nicht lesen. **Getrennt von den Sicherungen aufbewahren**, z. B. im Passwort-Tresor. Ohne ihn sind die Team-Zugänge verloren.
 - **Betreiber-Token, Anmeldeweg, LDAP-Einstellungen und Tier-Regeln** (Umgebungsvariablen bzw. Konfigurationsdatei).
 
 ## Wiederherstellen
@@ -33,7 +34,13 @@ Ablauf in der Zentrale:
 
 Die Vorsicherung wird nicht automatisch gelöscht. Sie ist der Weg zurück, falls die eingespielte Sicherung nicht passt.
 
+Passt der Hauptschlüssel nicht zu den Team-Zugängen der Sicherung, wird sie trotzdem eingespielt und Raxoon zeigt einen Hinweis. Die Zugänge bleiben unverändert gespeichert und sind wieder nutzbar, sobald am Server der ursprüngliche Hauptschlüssel eingesetzt ist.
+
 **Nach dem Wiederherstellen prüfen:** Als Verwalter anmelden, Gruppen und Freigaben ansehen, eine Verbindung zu einem Testserver probieren.
+
+## Automatische Sicherung vor einem Update
+
+Vor einem Update per Update-Paket (ab 3.3) legt die Zentrale selbst eine Sicherung unter `/data/sicherungen/vor-update-<Version>-…` an. Startet die neue Version nicht richtig, spielt sie diese Sicherung von selbst zurück. Bei einem Update über die Konsole gibt es diese Sicherung nicht: vorher von Hand sichern.
 
 ## Eine Wiederherstellung rückgängig machen
 

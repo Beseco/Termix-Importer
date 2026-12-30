@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 9 (Entwurf): Verbindungsanzeige
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Enthält alles aus Testprogramm 8 und dazu:
 
 ### Prüfschritt 16: Anzeige, womit Raxoon verbunden ist (Todo #2292)

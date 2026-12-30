@@ -3,6 +3,7 @@ package zentrale
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -60,6 +61,7 @@ func TestPasswordMode(t *testing.T) {
 	e.must(a, "PUT", "users/1/password", `{"password":"kurz"}`, 400)
 	e.must(a, "PUT", "users/1/password", `{"password":"nachname-passwort"}`, 204)
 	e.must(a, "PUT", "users/2/password", `{"password":"tiernull-passwort"}`, 204)
+	eigenePasswoerter(t, s.db)
 	users := e.must(a, "GET", "users", "", 200)
 	if strings.Contains(users, "argon2") || strings.Contains(users, "passwort") || !strings.Contains(users, `"hasPassword":true`) {
 		t.Fatalf("Benutzerliste verrät Hash oder Passwort: %s", users)
@@ -113,6 +115,7 @@ func TestPasswordMode(t *testing.T) {
 	for i := 0; i < maxFailures; i++ {
 		e.pwLogin(`Nachname`, "falsch-falsch")
 	}
+	eigenePasswoerter(t, s.db) // die Sperre nach dem Startpasswort prüft startpasswort_test.go
 	if code, _ := e.pwLogin(`Nachname`, "vom-verwalter-1"); code != 429 {
 		t.Fatalf("Sperre greift nicht: %d", code)
 	}
@@ -158,21 +161,26 @@ type fakeAD struct {
 	users  map[string]string   // Konto → Passwort
 	groups map[string][]string // Konto → Gruppen (klein)
 	calls  int
+	pwdSet map[string]string // Konto → pwdLastSet
+	down   bool              // AD nicht erreichbar
 }
 
 func (f *fakeAD) authenticate(_ context.Context, name, pw string) (*adUser, error) {
 	for acc, p := range f.users {
 		if strings.EqualFold(acc, name) && p == pw && pw != "" {
-			return &adUser{account: acc, dn: "cn=" + acc, groups: f.groups[acc]}, nil
+			return &adUser{account: acc, dn: "cn=" + acc, groups: f.groups[acc], pwdSet: f.pwdSet[acc]}, nil
 		}
 	}
 	return nil, errLDAPBadLogin
 }
 
-func (f *fakeAD) refresh(_ context.Context, name string) ([]string, error) {
+func (f *fakeAD) refresh(_ context.Context, name string) (*adUser, error) {
 	f.calls++
+	if f.down {
+		return nil, errors.New("keine Verbindung")
+	}
 	if g, ok := f.groups[name]; ok {
-		return g, nil
+		return &adUser{account: name, groups: g, pwdSet: f.pwdSet[name]}, nil
 	}
 	return nil, errLDAPBadLogin
 }

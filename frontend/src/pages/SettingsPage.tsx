@@ -1,6 +1,6 @@
 import {ReactNode, useEffect, useRef, useState} from 'react'
 import {
-    Badge,
+    Badge, Caption1,
     Button,
     Combobox,
     Dropdown,
@@ -24,6 +24,7 @@ import {App, errMsg, main, Settings, store, termix} from '../api'
 import {Page, Section, useFormStyles} from '../components/layout'
 import {useNotify} from '../components/notify'
 import {UpdateSettings} from '../components/UpdatePanel'
+import {useCentralVersion} from '../lib/central'
 
 const AUTOLOCK: Record<number, string> = {
     5: '5 Minuten Inaktivität',
@@ -59,6 +60,7 @@ function Pane(p: { id: TabId; tab: TabId; children: ReactNode }) {
 export default function SettingsPage(p: { onSaved: () => void }) {
     const f = useFormStyles()
     const notify = useNotify()
+    const [reporting, setReporting] = useState(false)
     const [s, setS] = useState<Settings | null>(null)
     const [policy, setPolicy] = useState<{ appLockRequired: boolean; appLockMaxIdleMinutes: number }>({appLockRequired: false, appLockMaxIdleMinutes: 0})
     const [saved, setSaved] = useState('')
@@ -69,6 +71,10 @@ export default function SettingsPage(p: { onSaved: () => void }) {
     const [roles, setRoles] = useState<termix.Role[]>([])
     const [keyInfo, setKeyInfo] = useState<main.ExportKeyStatus | null>(null)
     const [probe, setProbe] = useState<{ fp: string; error: string; busy: boolean } | null>(null)
+    // The backend asks the saved Zentrale: show it only while the fields still name that one.
+    const stored = saved ? JSON.parse(saved) as Settings : null
+    const version = useCentralVersion(!!stored && !!s && s.hostSource === 'central' && stored.hostSource === 'central'
+        && s.centralUrl === stored.centralUrl && !!stored.centralPin, `${stored?.centralUrl}|${stored?.centralPin}`)
 
     const [tab, setTab] = useState<TabId>(() => {
         const t = localStorage.getItem(TAB_KEY)
@@ -170,7 +176,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                         onClick={() => save()} disabled={saving || !dirty}>Speichern</Button>
             </>}
         >
-            <TabList selectedValue={tab} onTabSelect={(_, d) => chooseTab(d.value as TabId)} style={{marginBottom: 4}}>
+            <TabList selectedValue={tab} onTabSelect={(_, d) => chooseTab(d.value as TabId)} style={{marginBottom: 4, flexWrap: 'wrap'}}>
                 {TABS.map(t => <Tab key={t.id} value={t.id}>{t.label}{tabAlert[t.id] && <span title="Hinweis oder Fehler in diesem Register" style={{display: 'inline-block', width: 8, height: 8, borderRadius: 4, marginLeft: 6, backgroundColor: tokens.colorPaletteRedBackground3}}/>}</Tab>)}
             </TabList>
             <Pane id="speicher" tab={tab}>
@@ -188,7 +194,7 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                 {s.hostSource === 'central' && (
                     <>
                         <Field label="Adresse der Zentrale" required
-                               hint="Dein Windows-Benutzername und ein Schlüssel dieses PCs werden an die Zentrale gesendet. Ein Verwalter muss diesen PC einmal freigeben. Die Zentrale speichert keine Passwörter – Zugangsdaten bleiben in deinen Anmeldeprofilen.">
+                               hint="Dein Windows-Benutzername und ein Schlüssel dieses PCs werden an die Zentrale gesendet. Ein Admin der Zentrale muss diesen PC einmal freigeben. Die Zentrale speichert keine Passwörter – Zugangsdaten bleiben in deinen Anmeldeprofilen.">
                             <Input value={s.centralUrl} placeholder="https://zentrale.example.lan:8443"
                                    onChange={(_, d) => {
                                        setProbe(null)
@@ -207,6 +213,8 @@ export default function SettingsPage(p: { onSaved: () => void }) {
                                     }}>Fingerabdruck der Zentrale prüfen</Button>
                             {s.centralPin && !probe && <Badge appearance="tint" color="success">Zertifikat bestätigt</Badge>}
                         </div>
+                        {version && <Caption1 data-testid="central-version">Angebundene Zentrale: {version.text}</Caption1>}
+                        {version?.hint && <MessageBar intent="warning"><MessageBarBody>{version.hint}</MessageBarBody></MessageBar>}
                         {probe?.error && <MessageBar intent="error"><MessageBarBody>{probe.error}</MessageBarBody></MessageBar>}
                         {probe?.fp && (
                             <MessageBar intent="warning">
@@ -405,6 +413,19 @@ export default function SettingsPage(p: { onSaved: () => void }) {
 
             </Pane>
             <Pane id="programm" tab={tab}>
+            <Section title="Fehlerbericht"
+                     description="Die ZIP-Datei enthält gekürzte und bereinigte Programm- und RDP-Protokolle, Versionen von Raxoon, Windows und WebView2, Speicherort-Art, Sperr- und Update-Einstellungen sowie den Stand der Zentrale. Servernamen, Adressen und Benutzernamen können im Protokoll stehen. Es wird nichts automatisch verschickt.">
+                <Button disabled={reporting} onClick={async () => {
+                    setReporting(true)
+                    try {
+                        if (await App.SaveErrorReport()) notify('success', 'Fehlerbericht gespeichert')
+                    } catch (e) {
+                        notify('error', 'Fehlerbericht nicht gespeichert', errMsg(e))
+                    } finally {
+                        setReporting(false)
+                    }
+                }}>{reporting ? 'Bericht wird erstellt …' : 'Fehlerbericht speichern'}</Button>
+            </Section>
             <Section title="Updates und Installation"
                      description="Neue Versionen kommen von git.lrafs.net (sonst GitHub). Der Explorer prüft beim Start und aktualisiert sich auf Knopfdruck selbst.">
                 <Switch label="Beim Start nach neuen Versionen suchen" checked={s.updateCheck}

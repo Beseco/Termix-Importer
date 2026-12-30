@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,12 +14,19 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/zentrale"
+	"termix-explorer/internal/zentraleupdate"
 )
+
+// version wird beim Bauen gesetzt (-ldflags "-X main.version=…"): Dockerfile und
+// tools/zentrale-release-paket.sh nehmen sie aus app.go bzw. dem Tag.
+var version = ""
 
 func certificate() (tls.Certificate, error) {
 	cert, key := os.Getenv("RAXOON_TLS_CERT_FILE"), os.Getenv("RAXOON_TLS_KEY_FILE")
@@ -98,6 +106,7 @@ func settings() (zentrale.Config, error) {
 		}
 	}
 	cfg.DataDir = "/data"
+	cfg.Version = version
 	cfg.TrustTest = os.Getenv("RAXOON_TRUST") == "test"
 	cfg.AdminToken = os.Getenv("RAXOON_ADMIN_TOKEN")
 	if f := os.Getenv("RAXOON_ADMIN_TOKEN_FILE"); f != "" {
@@ -109,6 +118,13 @@ func settings() (zentrale.Config, error) {
 	}
 	if cfg.AdminToken != "" && len(cfg.AdminToken) < 16 {
 		return cfg, errors.New("Das Betreiber-Token muss mindestens 16 Zeichen lang sein")
+	}
+	// Ein Problem mit dem Hauptschlüssel schaltet nur die Team-Zugänge ab, die übrige Zentrale läuft weiter.
+	if f := os.Getenv("RAXOON_MASTER_KEY_FILE"); f != "" {
+		var err error
+		if cfg.MasterKey, err = zentrale.ReadMasterKey(f); err != nil {
+			cfg.MasterKeyProblem = err.Error()
+		}
 	}
 	switch cfg.Auth = strings.ToLower(strings.TrimSpace(os.Getenv("RAXOON_AUTH"))); cfg.Auth {
 	case zentrale.AuthDevice:
@@ -147,13 +163,27 @@ func main() {
 	if cfg.ExportKey, err = exportKey(); err != nil {
 		log.Fatal(err)
 	}
+	if cfg.UpdateKey, err = zentraleupdate.Key(); err != nil {
+		log.Printf("Hinweis: %v.", err)
+	}
 	pub := cfg.ExportKey.Public().(ed25519.PublicKey)
 	log.Printf("Schlüssel für Exportdateien (Fingerabdruck): %s", hostsource.Fingerprint(pub))
 	log.Printf("Öffentlicher Schlüssel für Exportdateien: %s", hostsource.FormatPublicKey(pub))
 	log.Printf("Zertifikat SHA-256: %X", sha256.Sum256(cert.Certificate[0]))
+	log.Printf("Version: %s", cfg.Version)
 	log.Printf("Anmeldeweg: %s", cfg.Auth)
 	if cfg.Auth == zentrale.AuthLDAP {
 		log.Printf("LDAP: %s, Basis %s, verschachtelte Gruppen: %s", cfg.LDAP.URL, cfg.LDAP.BaseDN, cfg.LDAP.Nested)
+	}
+	switch st, err := zentrale.LoadCredentialStatus(context.Background(), db, cfg); {
+	case err != nil:
+		log.Printf("WARNUNG: Team-Zugänge nicht prüfbar: %v", err)
+	case st.State == zentrale.CredentialsOn:
+		log.Print("Team-Zugänge: eingeschaltet")
+	case st.State == zentrale.CredentialsOff:
+		log.Print("Team-Zugänge: aus (kein Hauptschlüssel, RAXOON_MASTER_KEY_FILE)")
+	default:
+		log.Printf("WARNUNG: %s %s", st.Message, cfg.MasterKeyProblem)
 	}
 	if cfg.TrustTest {
 		log.Print("WARNUNG: RAXOON_TRUST=test – TESTMODUS: neue Geräteschlüssel werden ohne Freigabe angenommen. Nur für Tests!")
@@ -164,9 +194,51 @@ func main() {
 	if cfg.AdminToken == "" {
 		log.Print("Hinweis: Kein Betreiber-Token gesetzt (RAXOON_ADMIN_TOKEN). Verwalter müssen dann über eine Gruppe mit Merkmal „admin“ gepflegt werden, die es beim ersten Start noch nicht gibt.")
 	}
-	if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
-		startSync(cfgFile, cfg, cert)
+	if zentraleupdate.TestBuild() {
+		log.Print("WARNUNG: Testbau – Update-Pakete werden mit einem Testschlüssel geprüft. Nicht für den Betrieb!")
 	}
-	srv := http.Server{Addr: ":8443", Handler: zentrale.NewWithLog(db, cfg, log.Printf), ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
-	log.Fatal(srv.ListenAndServeTLS("", ""))
+	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	// Nur beim selbst erzeugten Zertifikat: Für ein eigenes (RAXOON_TLS_*) ist der Betreiber zuständig.
+	if key, ok := cert.PrivateKey.(ed25519.PrivateKey); ok && key != nil && os.Getenv("RAXOON_TLS_CERT_FILE") == "" {
+		if browser, err := browserCertificate(browserCertFile); err != nil {
+			log.Printf("Hinweis: Kein Zertifikat für den Browser, die Statusseite ist dort nicht erreichbar: %v", err)
+		} else {
+			tlsConfig.Certificates, tlsConfig.GetCertificate = nil, chooseCertificate(cert, browser)
+			log.Printf("Zertifikat für den Browser (Statusseite) SHA-256: %X", sha256.Sum256(browser.Certificate[0]))
+		}
+	}
+	started := func() {
+		if cfgFile := os.Getenv("RAXOON_SYNC_CONFIG"); cfgFile != "" {
+			startSync(cfgFile, cfg, cert)
+		}
+	}
+	handler := zentrale.NewWithLog(db, cfg, log.Printf)
+	if from := os.Getenv(zentraleupdate.EnvTrial); from != "" {
+		handler = trial(handler, os.Stdin, func() {
+			log.Printf("Update von %s auf %s abgeschlossen", from, version)
+			auditUpdate(db, from+" → "+version+", erfolgreich")
+			started()
+		}, func() { log.Fatal("Probelauf abgebrochen") })
+	} else {
+		if msg := os.Getenv(zentraleupdate.EnvOutcome); msg != "" {
+			auditUpdate(db, msg)
+		}
+		started()
+	}
+	srv := http.Server{Addr: ":8443", Handler: handler, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: tlsConfig}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		<-ctx.Done()
+		wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(wait)
+		db.Close()
+	}()
+	if err := srv.ListenAndServeTLS("", ""); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	<-closed
 }

@@ -105,6 +105,7 @@ type adUser struct {
 	upn     string // userPrincipalName des gefundenen Eintrags (falls vorhanden)
 	account string // Kontoname aus dem AD (Schreibweise des AD)
 	dn      string
+	pwdSet  string   // pwdLastSet: ändert sich mit jedem neuen AD-Passwort („“, wenn das Verzeichnis es nicht nennt)
 	groups  []string // DNs aller Gruppen, auch verschachtelt, klein und normalisiert (normDN)
 }
 
@@ -113,7 +114,7 @@ var errLDAPBadLogin = errors.New("Konto oder Passwort falsch")
 // directory ist das AD aus Sicht der Zentrale (in Tests ersetzbar).
 type directory interface {
 	authenticate(ctx context.Context, name, password string) (*adUser, error)
-	refresh(ctx context.Context, name string) ([]string, error)
+	refresh(ctx context.Context, name string) (*adUser, error)
 	canRefresh() bool
 }
 
@@ -206,9 +207,9 @@ func (a *ldapAuth) authenticate(ctx context.Context, name, password string) (*ad
 	return u, nil
 }
 
-// refresh holt die Gruppen eines Kontos neu (nur mit Dienstkonto). Gibt es das Konto nicht mehr
+// refresh holt Gruppen und Passwortstand eines Kontos neu (nur mit Dienstkonto). Gibt es das Konto nicht mehr
 // oder ist es gesperrt, liefert er einen Fehler – die Sitzung endet dann.
-func (a *ldapAuth) refresh(ctx context.Context, name string) ([]string, error) {
+func (a *ldapAuth) refresh(ctx context.Context, name string) (*adUser, error) {
 	conn, err := a.dial()
 	if err != nil {
 		return nil, err
@@ -221,7 +222,10 @@ func (a *ldapAuth) refresh(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.groups(conn, u.dn)
+	if u.groups, err = a.groups(conn, u.dn); err != nil {
+		return nil, err
+	}
+	return u, nil
 }
 
 func (a *ldapAuth) search(conn *ldap.Conn, base string, scope int, filter string, attrs []string, limit int) ([]*ldap.Entry, error) {
@@ -243,7 +247,7 @@ func (a *ldapAuth) userFilter(name string) string {
 }
 
 func (a *ldapAuth) findUser(conn *ldap.Conn, name string) (*adUser, error) {
-	es, err := a.search(conn, a.cfg.BaseDN, ldap.ScopeWholeSubtree, a.userFilter(name), []string{a.cfg.NameAttr, "userPrincipalName"}, 2)
+	es, err := a.search(conn, a.cfg.BaseDN, ldap.ScopeWholeSubtree, a.userFilter(name), []string{a.cfg.NameAttr, "userPrincipalName", "pwdLastSet"}, 2)
 	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 		return nil, err
 	}
@@ -254,7 +258,7 @@ func (a *ldapAuth) findUser(conn *ldap.Conn, name string) (*adUser, error) {
 	if acc == "" {
 		acc = name
 	}
-	return &adUser{account: acc, dn: es[0].DN, upn: es[0].GetAttributeValue("userPrincipalName")}, nil
+	return &adUser{account: acc, dn: es[0].DN, upn: es[0].GetAttributeValue("userPrincipalName"), pwdSet: es[0].GetAttributeValue("pwdLastSet")}, nil
 }
 
 // groups löst die Gruppenmitgliedschaft auf, auch über verschachtelte Gruppen.

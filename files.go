@@ -27,7 +27,7 @@ var (
 
 // FilesOpen connects the file transfer tab sid to an SSH host (same login,
 // jump hosts and host-key checks as the terminal). Returns the start folder.
-func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, remember bool) SSHResult {
+func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, remember bool) (res SSHResult) {
 	if a.locked() {
 		return SSHResult{Code: "error", Message: errLocked.Error()}
 	}
@@ -35,23 +35,37 @@ func (a *App) FilesOpen(sid string, id int, user, password, trustKey string, rem
 	if err != nil {
 		return SSHResult{Code: "error", Message: err.Error()}
 	}
-	tgt, res, ok := a.sshTarget(h, user, password, trustKey)
+	ctx, done := a.sess.begin(sid)
+	defer done()
+	defer func() { logResult("Dateien", id, &res) }()
+	defer caught("Dateien", id, &res)
+	a.logAttempt("Dateien", h, password != "")
+	tgt, res, ok := a.sshTarget(attempt{ctx, sid}, h, user, password, trustKey)
 	if !ok {
 		return res
 	}
-	conn, err := sshterm.Dial(sshterm.DefaultConfig(a.store.Dir), tgt)
-	if err != nil {
-		return sshFailure(res, err)
+	var c *sftp.Client
+	conn, err := sshterm.DialWith(a.sshConfig(ctx, sid, h), tgt, sshterm.StepFiles, func(conn *sshterm.Conn) (err error) {
+		c, err = sftp.NewClient(conn.Client)
+		return err
+	})
+	var use *sshterm.UseError
+	if err != nil && !errors.As(err, &use) {
+		return a.teamRefused(attempt{ctx, sid}, h, password, sshFailure(res, err), err)
 	}
-	c, err := sftp.NewClient(conn.Client)
 	if err != nil {
-		conn.Close()
 		res.Code, res.Message = "error", "Der Server bietet keine Dateiübertragung (SFTP) an: "+err.Error()
 		return res
 	}
 	a.rememberer(h, "ssh", password, remember)()
 	fs := filexfer.New(c)
-	a.FilesClose(sid)
+	a.closeFiles(sid)
+	if ctx.Err() != nil { // the tab was closed at the last moment
+		fs.Close()
+		conn.Close()
+		res.Code, res.Message = sshterm.CodeCancelled, "Verbindung abgebrochen"
+		return res
+	}
 	filesMu.Lock()
 	files[sid] = &fileSession{conn: conn, fs: fs}
 	filesMu.Unlock()
@@ -103,13 +117,13 @@ func (a *App) FilesDownload(sid string, remotes []string) (string, error) {
 	var targets []string
 	var shown string
 	if len(remotes) == 1 {
-		p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Datei speichern", DefaultFilename: path.Base(remotes[0])})
+		p, err := a.askSave(runtime.SaveDialogOptions{Title: "Datei speichern", DefaultFilename: path.Base(remotes[0])})
 		if err != nil || p == "" {
 			return "", err
 		}
 		targets, shown = []string{p}, p
 	} else {
-		dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Zielordner für den Download"})
+		dir, err := a.askFolder(runtime.OpenDialogOptions{Title: "Zielordner für den Download"})
 		if err != nil || dir == "" {
 			return "", err
 		}
@@ -136,13 +150,13 @@ func (a *App) FilesUpload(sid, dir string, folder bool) (int, error) {
 	}
 	var locals []string
 	if folder {
-		d, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Ordner hochladen"})
+		d, err := a.askFolder(runtime.OpenDialogOptions{Title: "Ordner hochladen"})
 		if err != nil || d == "" {
 			return 0, err
 		}
 		locals = []string{d}
 	} else {
-		locals, err = runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Dateien hochladen"})
+		locals, err = a.askOpenFiles(runtime.OpenDialogOptions{Title: "Dateien hochladen"})
 		if err != nil || len(locals) == 0 {
 			return 0, err
 		}
@@ -162,6 +176,9 @@ func (a *App) FilesUploadPaths(sid, dir string, locals []string) (int, error) {
 func (a *App) upload(sid string, f *fileSession, dir string, locals []string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if a.locked() { // während einer anderen Übertragung gesperrt
+		return 0, errLocked
+	}
 	for i, l := range locals {
 		if err := f.fs.Upload(l, dir, a.progress2(sid)); err != nil {
 			return i, err
@@ -201,7 +218,13 @@ func (a *App) FilesRemove(sid string, paths []string) error {
 	return nil
 }
 
+// FilesClose also cancels an attempt that is still running.
 func (a *App) FilesClose(sid string) {
+	a.sess.cancel(sid)
+	a.closeFiles(sid)
+}
+
+func (a *App) closeFiles(sid string) {
 	filesMu.Lock()
 	f := files[sid]
 	delete(files, sid)

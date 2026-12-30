@@ -93,6 +93,7 @@ func TestSitzungAnBenutzerGebunden(t *testing.T) {
 	e.seed()
 	a := adminToken
 	e.must(a, "PUT", "users/1/password", `{"password":"passwort-eins-1"}`, 204)
+	eigenePasswoerter(t, s.db)
 	code, tok := e.pwLogin("Nachname", "passwort-eins-1")
 	if code != 200 {
 		t.Fatalf("Anmeldung: %d", code)
@@ -106,6 +107,7 @@ func TestSitzungAnBenutzerGebunden(t *testing.T) {
 	}
 	// Über die Schnittstelle: Löschen beendet die Sitzung sofort.
 	e.must(a, "PUT", "users/3/password", `{"password":"passwort-drei-3"}`, 204)
+	eigenePasswoerter(t, s.db)
 	_, t3 := e.pwLogin("Kollege", "passwort-drei-3")
 	e.must(t3, "GET", "hosts", "", 200)
 	e.must(a, "PUT", "users/3", `{"account":"Kollege2"}`, 200)

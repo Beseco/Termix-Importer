@@ -55,7 +55,7 @@ import {
     ServerMultiple20Regular,
     WifiSettings20Regular,
 } from '@fluentui/react-icons'
-import {App, engine, errMsg, EventsOn, FOLDER_SEP, formatDate, hostsource, joinFolder, main, Profile, relativeTime, splitTags, store, termix} from '../api'
+import {App, engine, errMsg, EventsOn, FOLDER_SEP, formatDate, hostsource, joinFolder, main, Profile, loginProfileOf, relativeTime, splitTags, store, termix} from '../api'
 import {Card, Page, Section, useFormStyles} from '../components/layout'
 import {ConfirmDialog, FolderCombobox} from '../components/dialogs'
 import {useNotify} from '../components/notify'
@@ -90,7 +90,12 @@ const useStyles = makeStyles({
     planTable: {overflow: 'auto', maxHeight: '100%'},
     change: {display: 'inline-flex', alignItems: 'center', gap: '4px'},
     old: {color: tokens.colorNeutralForeground3, textDecorationLine: 'line-through'},
-    mapTable: {maxWidth: '900px'},
+    mapTable: {
+        maxWidth: '1100px',
+        // boxes fill their column instead of overlapping the next one
+        '& .fui-Combobox': {minWidth: 0, width: '100%'},
+        '& .fui-Combobox__input': {minWidth: 0, width: '100%'},
+    },
     runBar: {display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap'},
     grow: {flexGrow: 1},
 })
@@ -124,7 +129,7 @@ function emptyProfile(name: string, sourceType: string): Profile {
             includeVnc: false, resolveDns: true, subnet: '', scanPorts: '22,3389,5900,23', nmapPath: '',
         },
         folderMapping: {}, defaultFolder: '', credLinux: '', credWindows: '', credByFolder: {},
-        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, loginProfile: '', lastRun: '',
+        tags: [], shareRoles: [], orphanPolicy: 'keep', folderOnCreate: false, loginProfile: '', profileByFolder: {}, lastRun: '',
     })
 }
 
@@ -226,8 +231,9 @@ function SourceForm(p: { profile: Profile; onChange: (src: store.SourceConfig) =
 
 function RulesForm(p: {
     profile: Profile
+    central: boolean
     sourceFolders: string[]
-    termixFolders: string[]
+    folders: string[]
     creds: termix.Credential[]
     roles: termix.Role[]
     onChange: (patch: Partial<Profile>) => void
@@ -253,6 +259,11 @@ function RulesForm(p: {
         if (cred) next[folder] = cred
         p.onChange({credByFolder: next})
     }
+    const setLogin = (folder: string, name: string) => {
+        const next = Object.fromEntries(Object.entries(pr.profileByFolder ?? {}).filter(([f]) => joinFolder(f) !== folder))
+        if (name) next[folder] = name
+        p.onChange({profileByFolder: next})
+    }
     // Contradicting rules of an older version: the sync refuses to run until one is chosen.
     const conflicts = useMemo(() => {
         const by = new Map<string, Set<string>>()
@@ -267,12 +278,18 @@ function RulesForm(p: {
             {p.creds.map(c => <Option key={c.id} value={c.name}>{c.name}</Option>)}
         </Combobox>
     )
+    const loginBox = (label: string, value: string, onChange: (v: string) => void, placeholder: string) => (
+        <Combobox freeform aria-label={label} value={value} placeholder={placeholder}
+                  onChange={e => onChange(e.target.value)} onOptionSelect={(_, d) => onChange(d.optionValue ?? '')}>
+            {loginNames.map(n => <Option key={n} value={n}>{n}</Option>)}
+        </Combobox>
+    )
     const roleLabel = (r: termix.Role) => r.displayName || r.name
 
     return (<>
         <Section title="Ordner-Zuordnung"
-                 description="Wohin sollen Hosts aus den Ordnern der Quelle in Termix? Leer = Quellordner übernehmen.">
-            {conflicts.map(c => (
+                 description={`Wohin sollen Hosts aus den Ordnern der Quelle in ${p.central ? 'der Zentrale' : 'Termix'}? Leer = Quellordner übernehmen. Das Anmeldeprofil gilt für neue Hosts in diesem Ordner.`}>
+            {!p.central && conflicts.map(c => (
                 <MessageBar key={c.folder} intent="warning" layout="multiline">
                     <MessageBarBody>
                         <MessageBarTitle>Zugangsdaten für „{c.folder}“ sind nicht eindeutig</MessageBarTitle>
@@ -292,8 +309,9 @@ function RulesForm(p: {
                         <TableRow>
                             <TableHeaderCell>Ordner in der Quelle</TableHeaderCell>
                             <TableHeaderCell style={{width: 28}}/>
-                            <TableHeaderCell>Termix-Ordner</TableHeaderCell>
-                            <TableHeaderCell style={{width: 220}}>Credential (SSH, optional)</TableHeaderCell>
+                            <TableHeaderCell>{p.central ? 'Ordner in der Zentrale' : 'Ordner in Termix'}</TableHeaderCell>
+                            <TableHeaderCell style={{width: 220}}>Anmeldeprofil</TableHeaderCell>
+                            {!p.central && <TableHeaderCell style={{width: 220}}>Credential (SSH, optional)</TableHeaderCell>}
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -302,12 +320,16 @@ function RulesForm(p: {
                                 <TableCell><TableCellLayout truncate>{r}</TableCellLayout></TableCell>
                                 <TableCell><ArrowRight16Regular/></TableCell>
                                 <TableCell>
-                                    <FolderCombobox value={pr.folderMapping?.[r] ?? ''} folders={p.termixFolders}
+                                    <FolderCombobox value={pr.folderMapping?.[r] ?? ''} folders={p.folders}
                                                     placeholder={joinFolder(r)} onChange={v => setMap(r, v)}/>
                                 </TableCell>
                                 <TableCell>
-                                    {credBox(pr.credByFolder?.[target(r)] ?? '', v => setCred(target(r), v), 'Standard')}
+                                    {loginBox(`Anmeldeprofil für ${target(r)}`, pr.profileByFolder?.[target(r)] ?? '',
+                                        v => setLogin(target(r), v), pr.loginProfile ? `Standard (${pr.loginProfile})` : '(keins)')}
                                 </TableCell>
+                                {!p.central && <TableCell>
+                                    {credBox(pr.credByFolder?.[target(r)] ?? '', v => setCred(target(r), v), 'Standard')}
+                                </TableCell>}
                             </TableRow>
                         ))}
                     </TableBody>
@@ -315,7 +337,7 @@ function RulesForm(p: {
             )}
             <div className={f.grid}>
                 <Field label="Ordner für Geräte ohne Zuordnung" hint="Leer = Quellordner übernehmen">
-                    <FolderCombobox value={pr.defaultFolder} folders={p.termixFolders} placeholder="(Quellordner)"
+                    <FolderCombobox value={pr.defaultFolder} folders={p.folders} placeholder="(Quellordner)"
                                     onChange={v => p.onChange({defaultFolder: v})}/>
                 </Field>
             </div>
@@ -324,31 +346,29 @@ function RulesForm(p: {
         </Section>
 
         <Section title="Anmeldung"
-                 description="Credential: Name eines Termix-Credentials für SSH (pro Zielordner abweichend in der Tabelle oben). Anmeldeprofil: nur der Name wird am Host vermerkt – jeder Kollege verbindet im Explorer mit seinem eigenen Profil dieses Namens (SSH und RDP). Ein am Host schon gewähltes Profil bleibt.">
+                 description={(p.central ? '' : 'Credential: Name eines Termix-Credentials für SSH (pro Zielordner abweichend in der Tabelle oben). ')
+                     + 'Anmeldeprofil: gilt für alle Ordner, für die oben keins gewählt ist. Nur der Name wird am Host vermerkt – jeder Kollege verbindet mit seinem eigenen Profil dieses Namens (SSH und RDP). Ein am Host schon gewähltes Profil bleibt.'}>
             <div className={f.grid}>
-                <Field label="Credential für SSH-Hosts">{credBox(pr.credLinux, v => p.onChange({credLinux: v}), 'Standard aus Einstellungen')}</Field>
+                {!p.central && <Field label="Credential für SSH-Hosts">{credBox(pr.credLinux, v => p.onChange({credLinux: v}), 'Standard aus Einstellungen')}</Field>}
                 <Field label="Anmeldeprofil für neue Hosts" hint="Leer = keins, z. B. „Tier 3“">
-                    <Combobox freeform value={pr.loginProfile ?? ''} placeholder="(keins)"
-                              onChange={e => p.onChange({loginProfile: e.target.value})}
-                              onOptionSelect={(_, d) => p.onChange({loginProfile: d.optionValue ?? ''})}>
-                        {loginNames.map(n => <Option key={n} value={n}>{n}</Option>)}
-                    </Combobox>
+                    {loginBox('Anmeldeprofil für neue Hosts', pr.loginProfile ?? '', v => p.onChange({loginProfile: v}), '(keins)')}
                 </Field>
             </div>
         </Section>
 
-        <Section title="Tags und Freigabe">
+        <Section title={p.central ? 'Tags' : 'Tags und Freigabe'}
+                 description={p.central ? 'Wer die Hosts sieht, regeln die Gruppen und Freigaben der Zentrale.' : undefined}>
             <div className={f.grid}>
                 <Field label="Zusätzliche Tags" hint="Kommagetrennt; Quelle und Betriebssystem werden automatisch getaggt">
                     <Input value={pr.tags.join(', ')} onChange={(_, d) => p.onChange({tags: splitTags(d.value)})}/>
                 </Field>
-                <Field label="Neue Hosts teilen mit" hint="Leer = Einstellung aus den globalen Einstellungen">
+                {!p.central && <Field label="Neue Hosts teilen mit" hint="Leer = Einstellung aus den globalen Einstellungen">
                     <Dropdown multiselect placeholder="Globale Einstellung" value={pr.shareRoles.join(', ')}
                               selectedOptions={pr.shareRoles}
                               onOptionSelect={(_, d) => p.onChange({shareRoles: d.selectedOptions})}>
                         {p.roles.map(r => <Option key={r.id} value={r.name} text={roleLabel(r)}>{roleLabel(r)}</Option>)}
                     </Dropdown>
-                </Field>
+                </Field>}
             </div>
         </Section>
 
@@ -357,7 +377,7 @@ function RulesForm(p: {
             <RadioGroup value={pr.orphanPolicy} onChange={(_, d) => p.onChange({orphanPolicy: d.value})}>
                 <Radio value="keep" label="Behalten und in der Vorschau anzeigen"/>
                 <Radio value="mark" label="Markieren (Tag „nicht-in-quelle“), nie löschen"/>
-                <Radio value="delete" label="In Termix löschen (wird vor jedem Sync einzeln bestätigt)"/>
+                <Radio value="delete" label={`In ${p.central ? 'der Zentrale' : 'Termix'} löschen (wird vor jedem Sync einzeln bestätigt)`}/>
             </RadioGroup>
         </Section>
     </>)
@@ -367,6 +387,7 @@ function RulesForm(p: {
 
 function PreviewPanel(p: {
     profile: Profile
+    central: boolean
     dirty: boolean
     save: () => Promise<Profile | null>
     onFolders: (f: string[]) => void
@@ -376,6 +397,8 @@ function PreviewPanel(p: {
     const s = useStyles()
     const f = useFormStyles()
     const notify = useNotify()
+    const into = p.central ? 'in die Zentrale' : 'nach Termix'
+    const inside = p.central ? 'in der Zentrale' : 'in Termix'
     const [plan, setPlan] = useState<engine.Plan | null>(null)
     const [busy, setBusy] = useState<'' | 'preview' | 'run'>('')
     const [progress, setProgress] = useState<{ message: string; done: number; total: number } | null>(null)
@@ -474,6 +497,8 @@ function PreviewPanel(p: {
         if (ch) return <span className={s.change}><span className={s.old}>{ch.old || '—'}</span><ArrowRight16Regular/>{ch.new || '—'}</span>
         return (it.desired ?? it.existing)?.folder || <span className={s.dim}>—</span>
     }
+    // A profile chosen at an existing host stays, so that one is shown first.
+    const loginOf = (it: engine.Item) => loginProfileOf(it.existing?.tags) || loginProfileOf(it.desired?.tags)
     const details = (it: engine.Item) => (it.changes ?? []).filter(c => c.field !== 'folder')
         .map(c => `${FIELD_LABEL[c.field] ?? c.field}: ${c.old} → ${c.new}`).join(' · ')
 
@@ -496,7 +521,7 @@ function PreviewPanel(p: {
 
         {busy && (
             <div>
-                <Caption1>{progress?.message ?? (busy === 'preview' ? 'Frage Quelle ab…' : 'Übertrage nach Termix…')}</Caption1>
+                <Caption1>{progress?.message ?? (busy === 'preview' ? 'Frage Quelle ab…' : `Übertrage ${into}…`)}</Caption1>
                 <ProgressBar value={progress && progress.total ? progress.done / progress.total : undefined}/>
             </div>
         )}
@@ -522,7 +547,7 @@ function PreviewPanel(p: {
                 </Badge>
                 <Badge size="large" appearance="tint" color="subtle">{counts.unchanged ?? 0} unverändert</Badge>
                 {(counts.orphan ?? 0) > 0 && p.profile.orphanPolicy === 'delete' && (
-                    <Checkbox label={`${counts.orphan} verschwundene Host(s) in Termix löschen`} checked={deleteOrphans}
+                    <Checkbox label={`${counts.orphan} verschwundene Host(s) ${inside} löschen`} checked={deleteOrphans}
                               onChange={(_, d) => setDeleteOrphans(!!d.checked)}/>
                 )}
             </div>
@@ -545,7 +570,8 @@ function PreviewPanel(p: {
                                 <TableHeaderCell>Host</TableHeaderCell>
                                 <TableHeaderCell>Ordner</TableHeaderCell>
                                 <TableHeaderCell style={{width: 60}}>Typ</TableHeaderCell>
-                                <TableHeaderCell style={{width: 130}}>Credential</TableHeaderCell>
+                                <TableHeaderCell style={{width: 130}}>Anmeldeprofil</TableHeaderCell>
+                                {!p.central && <TableHeaderCell style={{width: 130}}>Credential</TableHeaderCell>}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -566,7 +592,8 @@ function PreviewPanel(p: {
                                         </TableCell>
                                         <TableCell><TableCellLayout truncate>{folderCell(it)}</TableCellLayout></TableCell>
                                         <TableCell>{h?.connectionType?.toUpperCase()}</TableCell>
-                                        <TableCell><TableCellLayout truncate>{it.credential || <span className={s.dim}>—</span>}</TableCellLayout></TableCell>
+                                        <TableCell><TableCellLayout truncate>{loginOf(it) || <span className={s.dim}>—</span>}</TableCellLayout></TableCell>
+                                        {!p.central && <TableCell><TableCellLayout truncate>{it.credential || <span className={s.dim}>—</span>}</TableCellLayout></TableCell>}
                                     </TableRow>
                                 )
                             })}
@@ -578,19 +605,22 @@ function PreviewPanel(p: {
 
         {!plan && !busy && !result && !error && (
             <Body1 className={s.dim}>
-                Die Vorschau fragt die Quelle ab und vergleicht sie mit Termix. Erst „Änderungen übernehmen“ schreibt nach Termix.
+                Die Vorschau fragt die Quelle ab und vergleicht sie mit {p.central ? 'der Zentrale' : 'Termix'}. Erst „Änderungen übernehmen“ schreibt {into}.
+                {p.central && ' Verglichen werden nur Hosts, die du in der Zentrale sehen darfst.'}
             </Body1>
         )}
 
         <Section title="Zentral auf dem Server synchronisieren"
-                 description="Der Container „termix-sync“ gleicht alle Profile regelmäßig ab – unabhängig von diesem PC. Der Export enthält keine Passwörter oder Tokens.">
+                 description={(p.central ? 'Der Server-Sync der Zentrale' : 'Der Container „termix-sync“')
+                     + ' gleicht alle Profile regelmäßig ab – unabhängig von diesem PC. Der Export enthält keine Passwörter oder Tokens.'}>
             <div className={f.row}>
                 <Button icon={<ServerMultiple20Regular/>} onClick={exportServer}>Alle Profile für den Server exportieren…</Button>
             </div>
         </Section>
 
         <Section title="Auf diesem PC automatisch synchronisieren"
-                 description="Diesen Befehl in der Windows-Aufgabenplanung hinterlegen. Mit -dry-run wird nur angezeigt, was sich ändern würde.">
+                 description={'Diesen Befehl in der Windows-Aufgabenplanung hinterlegen. Mit -dry-run wird nur angezeigt, was sich ändern würde.'
+                     + (p.central ? ' Das geht nur, wenn die Zentrale dich ohne Passwort über deinen PC erkennt. Verlangt sie ein Passwort, nutze den Server-Sync.' : '')}>
             <div className={f.row}>
                 <Input readOnly value={cli} style={{flexGrow: 1, fontFamily: tokens.fontFamilyMonospace}}/>
                 <Tooltip content="Kopieren" relationship="label">
@@ -602,18 +632,18 @@ function PreviewPanel(p: {
             </div>
         </Section>
 
-        <ServerExportDialog result={exported} onClose={() => setExported(null)}/>
+        <ServerExportDialog central={p.central} result={exported} onClose={() => setExported(null)}/>
 
-        <ConfirmDialog open={confirmRun} title="Änderungen nach Termix übernehmen?" confirmLabel="Übernehmen"
+        <ConfirmDialog open={confirmRun} title={`Änderungen ${into} übernehmen?`} confirmLabel="Übernehmen"
                        danger={deleteOrphans} onConfirm={run} onClose={() => setConfirmRun(false)}>
-            {pending} Änderung(en) werden in Termix geschrieben.
+            {pending} Änderung(en) werden {into} geschrieben.
             {deleteOrphans && <> <b>{counts.orphan} Host(s) werden gelöscht.</b></>}
             {toMark > 0 && <> {toMark} Host(s) bekommen den Tag „nicht-in-quelle“.</>}
         </ConfirmDialog>
     </>)
 }
 
-function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () => void }) {
+function ServerExportDialog(p: { central: boolean; result: main.ServerExport | null; onClose: () => void }) {
     const notify = useNotify()
     const r = p.result
     const copy = (text: string, what: string) => navigator.clipboard.writeText(text)
@@ -625,23 +655,28 @@ function ServerExportDialog(p: { result: main.ServerExport | null; onClose: () =
                 <DialogBody>
                     <DialogTitle>Profile für den Server exportiert</DialogTitle>
                     {r && <DialogContent style={{display: 'flex', flexDirection: 'column', gap: 12}}>
-                        <Body1>Gespeichert unter <b>{r.path}</b>. Auf dem Server als <code>termix-sync/profiles.json</code> neben
-                            die docker-compose.yml von Termix kopieren.</Body1>
+                        {p.central
+                            ? <Body1>Gespeichert unter <b>{r.path}</b>. Auf dem Server der Zentrale
+                                als <code>raxoon-zentrale/sync/profiles.json</code> ablegen.</Body1>
+                            : <Body1>Gespeichert unter <b>{r.path}</b>. Auf dem Server als <code>termix-sync/profiles.json</code> neben
+                                die docker-compose.yml von Termix kopieren.</Body1>}
                         {r.warnings.map((w, i) => (
                             <MessageBar key={i} intent="warning"><MessageBarBody>{w}</MessageBarBody></MessageBar>
                         ))}
                         <Body1>Im Container nötig (Werte z. B. in die <code>.env</code> neben der Compose-Datei):</Body1>
                         <ul style={{margin: 0}}>
-                            <li><code>TERMIX_SYNC_API_KEY</code> – API-Key eines eigenen Termix-Benutzers, z. B. „sync“</li>
+                            {p.central
+                                ? <li><code>RAXOON_SYNC_CONFIG=/config/profiles.json</code> – schaltet den Server-Sync ein (braucht auch <code>RAXOON_ADMIN_TOKEN</code>)</li>
+                                : <li><code>TERMIX_SYNC_API_KEY</code> – API-Key eines eigenen Termix-Benutzers, z. B. „sync“</li>}
                             {r.envVars.map(e => <li key={e}><code>{e}</code></li>)}
                         </ul>
-                        <Field label="Ergänzung für die docker-compose.yml">
-                            <Textarea readOnly value={r.compose} rows={14}
+                        {r.compose && <Field label={p.central ? 'Ergänzung für die compose.yaml der Zentrale, unter „environment:“' : 'Ergänzung für die docker-compose.yml'}>
+                            <Textarea readOnly value={r.compose} rows={p.central ? 4 : 14}
                                       style={{fontFamily: tokens.fontFamilyMonospace}}/>
-                        </Field>
+                        </Field>}
                     </DialogContent>}
                     <DialogActions>
-                        <Button icon={<Copy20Regular/>} onClick={() => r && copy(r.compose, 'Compose-Ausschnitt')}>Kopieren</Button>
+                        <Button icon={<Copy20Regular/>} disabled={!r?.compose} onClick={() => r && copy(r.compose, 'Compose-Ausschnitt')}>Kopieren</Button>
                         <Button appearance="primary" onClick={p.onClose}>Schließen</Button>
                     </DialogActions>
                 </DialogBody>
@@ -706,9 +741,10 @@ export default function SyncPage() {
     const [dirty, setDirty] = useState(false)
     const [tab, setTab] = useState<'source' | 'rules' | 'preview'>('source')
     const [sourceFolders, setSourceFolders] = useState<Record<string, string[]>>({})
-    const [termixFolders, setTermixFolders] = useState<string[]>([])
+    const [folders, setFolders] = useState<string[]>([])
     const [creds, setCreds] = useState<termix.Credential[]>([])
     const [roles, setRoles] = useState<termix.Role[]>([])
+    const [central, setCentral] = useState<boolean | null>(null) // null = not known yet
     const [creating, setCreating] = useState(false)
     const [newName, setNewName] = useState('')
     const [newType, setNewType] = useState('vmware')
@@ -730,10 +766,15 @@ export default function SyncPage() {
     useEffect(() => {
         loadProfiles().catch(e => notify('error', 'Profile nicht lesbar', errMsg(e)))
         App.SourceTypes().then(setTypes)
-        App.LoadHosts().then(r => setTermixFolders(r.folders ?? [])).catch(() => undefined)
+        App.LoadHosts().then(r => setFolders(r.folders ?? [])).catch(() => undefined)
             .then(() => App.ServerSyncStatus()).then(setSyncInfo).catch(() => undefined)
-        App.ListCredentials().then(c => setCreds(c ?? [])).catch(() => undefined)
-        App.ListRoles().then(r => setRoles(r ?? [])).catch(() => undefined)
+        App.GetSettings().then(st => {
+            const c = st.hostSource === 'central'
+            setCentral(c)
+            if (c) return // credentials and roles exist only in Termix
+            App.ListCredentials().then(x => setCreds(x ?? [])).catch(() => undefined)
+            App.ListRoles().then(x => setRoles(x ?? [])).catch(() => undefined)
+        }).catch(e => notify('error', 'Einstellungen nicht lesbar', errMsg(e)))
         App.StartPage().then(sp => sp === 'sync/preview' && setTab('preview'))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -779,10 +820,12 @@ export default function SyncPage() {
         }
     }
 
+    if (central === null) return <Page title="Sync"><Spinner/></Page>
+
     const typeLabel = (t: string) => types.find(x => x.id === t)?.label ?? t
 
     return (
-        <Page title="Sync" subtitle="Quellen mit Termix abgleichen — Vorschau zuerst, dann gezielt übernehmen">
+        <Page title="Sync" subtitle={`Quellen mit ${central ? 'der Zentrale' : 'Termix'} abgleichen — Vorschau zuerst, dann gezielt übernehmen`}>
             <ServerSyncCard info={syncInfo}/>
             <div className={s.split}>
                 <Card className={s.list}>
@@ -828,7 +871,7 @@ export default function SyncPage() {
                             <Button icon={<Save20Regular/>} appearance={dirty ? 'primary' : 'secondary'} disabled={!dirty}
                                     onClick={save}>Speichern</Button>
                         </div>
-                        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)}>
+                        <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as typeof tab)} style={{flexWrap: 'wrap'}}>
                             <Tab value="source">Quelle</Tab>
                             <Tab value="rules">Regeln</Tab>
                             <Tab value="preview">Vorschau &amp; Sync</Tab>
@@ -837,10 +880,10 @@ export default function SyncPage() {
                             {tab === 'source' && <SourceForm profile={draft} onChange={src => patch({source: src})}/>}
                             {tab === 'rules' && (
                                 <RulesForm profile={draft} sourceFolders={sourceFolders[draft.id] ?? []}
-                                           termixFolders={termixFolders} creds={creds} roles={roles} onChange={patch}/>
+                                           central={central} folders={folders} creds={creds} roles={roles} onChange={patch}/>
                             )}
                             {tab === 'preview' && (
-                                <PreviewPanel profile={draft} dirty={dirty} save={save}
+                                <PreviewPanel profile={draft} central={central} dirty={dirty} save={save}
                                               onFolders={f => setSourceFolders(m => ({...m, [draft.id]: f}))}
                                               onGotoRules={() => setTab('rules')}
                                               onRan={() => loadProfiles(draft.id)}/>
@@ -883,7 +926,7 @@ export default function SyncPage() {
                                await loadProfiles('')
                            }}
                            onClose={() => setDeleting(false)}>
-                „{draft?.name}“ wird gelöscht, inklusive gespeicherter Passwörter. Hosts in Termix bleiben unverändert.
+                „{draft?.name}“ wird gelöscht, inklusive gespeicherter Passwörter. Hosts {central ? 'in der Zentrale' : 'in Termix'} bleiben unverändert.
             </ConfirmDialog>
         </Page>
     )

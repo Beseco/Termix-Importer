@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 5 für den Einzelplatz
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Für den Einzelplatz reicht das Windows-Programm. Eine Zentrale und ein Termix-Konto sind dafür nicht nötig.
 
 1. Programm starten und unter Einstellungen den Speicherort **Einzelplatz** wählen. Beim ersten Start ist er vorgeschlagen. Speichern.

@@ -45,7 +45,7 @@ static class Program
     static bool TrySet(object o, string n, object v) { try { Set(o, n, v); return true; } catch { return false; } }
 
     static string LogPath = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TermixExplorer", "rdphost.log");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Raxoon", "rdphost.log");
 
     static void Log(string msg)
     {
@@ -99,7 +99,9 @@ static class Program
         [MarshalAs(UnmanagedType.HString)] string classId, [In] ref Guid iid,
         [MarshalAs(UnmanagedType.Interface)] out object factory);
 
-    static IAsyncOperation<UserConsentVerificationResult> RequestVerification(string message, IntPtr hwnd)
+    // Asks bound to the Raxoon window; when that fails (at the call or later),
+    // it asks again without the binding.
+    static UserConsentVerificationResult RequestVerification(string message, IntPtr hwnd)
     {
         if (hwnd != IntPtr.Zero && IsWindow(hwnd))
         {
@@ -109,11 +111,11 @@ static class Program
                 object f;
                 RoGetActivationFactory("Windows.Security.Credentials.UI.UserConsentVerifier", ref iid, out f);
                 var riid = new Guid("FD596FFD-2318-558F-9DBE-D21DF43764A5"); // IAsyncOperation<UserConsentVerificationResult>
-                return ((IUserConsentVerifierInterop)f).RequestVerificationForWindowAsync(hwnd, message, ref riid);
+                return Await(((IUserConsentVerifierInterop)f).RequestVerificationForWindowAsync(hwnd, message, ref riid));
             }
-            catch { } // fall back to the unbound dialog
+            catch (Exception ex) { Log("Hello mit Fensterbindung: " + Describe(ex)); }
         }
-        return UserConsentVerifier.RequestVerificationAsync(message);
+        return Await(UserConsentVerifier.RequestVerificationAsync(message));
     }
 
     static int Verify(string mode, string message, string hwnd)
@@ -126,12 +128,13 @@ static class Program
                 Console.Out.WriteLine(avail.ToString());
                 return 0;
             }
-            var res = Await(RequestVerification(message != "" ? message : "Raxoon entsperren", HwndOf(hwnd)));
+            var res = RequestVerification(message != "" ? message : "Raxoon entsperren", HwndOf(hwnd));
             Console.Out.WriteLine(res.ToString());
             return 0;
         }
         catch (Exception ex)
         {
+            Log("Hello: " + Describe(ex));
             Console.Out.WriteLine("Error " + Describe(ex));
             return 1;
         }

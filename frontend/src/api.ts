@@ -1,8 +1,8 @@
 import * as App from '../wailsjs/go/main/App'
-import {engine, hostsource, logins, main, sources, store, termix} from '../wailsjs/go/models'
+import {engine, hostsource, livestate, logins, main, sources, store, termix} from '../wailsjs/go/models'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 
-export {App, engine, hostsource, logins, main, sources, store, termix, EventsOn}
+export {App, engine, hostsource, livestate, logins, main, sources, store, termix, EventsOn}
 
 export type Host = termix.Host
 export type Profile = store.Profile
@@ -96,8 +96,19 @@ export const sameProfileName = (a: string, b: string) =>
 export const LOGIN_METHOD_LABEL: Record<string, string> = {
     password: 'Passwort',
     agent: 'SSH-Schlüssel über den SSH-Agenten (auch Bitwarden)',
+    key: 'SSH-Schlüssel (in Raxoon gespeichert)',
     ask: 'Jedes Mal fragen',
 }
 
 /** A profile may keep a password in the Windows Credential Manager. */
 export const profileCanSave = (p: logins.Profile) => p.allowSave && p.method === 'password'
+
+/** The team login of the server (or of a jump host) cannot be used; teamHost says which one. */
+export const isTeamProblem = (code: string) => code === 'team-login'
+export const TEAM_TITLE = 'Team-Zugang nicht nutzbar'
+export const OWN_LOGIN = 'Mit eigener Anmeldung'
+
+/** Problems with an SSH key (agent or stored in Raxoon): try again or use a password. */
+export const isKeyProblem = (code: string) => code.startsWith('agent-') || code.startsWith('key-')
+export const keyProblemTitle = (code: string) =>
+    code.endsWith('-rejected') ? 'SSH-Schlüssel abgelehnt' : 'SSH-Schlüssel nicht verfügbar'

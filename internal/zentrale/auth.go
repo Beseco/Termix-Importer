@@ -41,6 +41,8 @@ type session struct {
 	deviceID int    // 0: Anmeldung mit Passwort oder AD
 	method   string // geraet | passwort | ldap
 	exp      time.Time
+	// rememberID: die gemerkte Anmeldung („Angemeldet bleiben“), zu der die Sitzung gehört; 0 = keine.
+	rememberID int
 
 	adGroups  []string // nur LDAP: Gruppen aus dem AD (DN und Name, klein)
 	adChecked time.Time
@@ -51,13 +53,15 @@ type server struct {
 	cfg Config
 
 	mu         sync.Mutex
-	restoreMu  sync.Mutex
+	restoreMu  sync.Mutex // Wiederherstellung und Update-Paket: immer nur eines
 	challenges map[string]challenge
 	sessions   map[string]session // Schlüssel: SHA-256 des Tokens
 	failures   map[string]failState
 
 	ldap directory
 	logf func(format string, args ...any)
+
+	afterPasswordCheck func() // nur für Tests: läuft zwischen Passwortprüfung und Sitzung
 }
 
 func randomHex(n int) string {
@@ -126,7 +130,7 @@ func (s *server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"challengeId": id, "nonce": base64.StdEncoding.EncodeToString(nonce)})
 }
 
-const pendingMsg = "Dieses Gerät wartet auf Freigabe durch einen Verwalter."
+const pendingMsg = "Dieses Gerät wartet auf Freigabe durch einen Admin der Zentrale."
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.DeviceLogin() {
@@ -229,16 +233,16 @@ func (s *server) who(r *http.Request) *principal {
 		return nil
 	}
 	if sess.method == AuthLDAP && time.Since(sess.adChecked) > adGroupRefresh && s.ldap != nil && s.ldap.canRefresh() {
-		groups, err := s.ldap.refresh(r.Context(), sess.account)
+		u, err := s.ldap.refresh(r.Context(), sess.account)
 		if err != nil {
 			s.logf("AD-Gruppen für %q nicht nachprüfbar, Sitzung beendet: %v", sess.account, err)
 			s.endSessions(sess.account)
 			return nil
 		}
-		sess.adGroups, sess.adChecked = groups, time.Now()
+		sess.adGroups, sess.adChecked = u.groups, time.Now()
 		s.mu.Lock()
 		if cur, ok := s.sessions[tokenKey(token)]; ok {
-			cur.adGroups, cur.adChecked = groups, sess.adChecked
+			cur.adGroups, cur.adChecked = u.groups, sess.adChecked
 			s.sessions[tokenKey(token)] = cur
 		}
 		s.mu.Unlock()
@@ -259,29 +263,36 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 		if err != nil || approved == 0 {
 			return nil, errors.New("Sitzung ungültig")
 		}
-	} else if err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE account=?`, sess.account).Scan(&p.userID); err != nil {
-		return nil, errors.New("Sitzung ungültig")
+	} else {
+		var mustChange bool
+		if err := s.db.QueryRowContext(ctx, `SELECT id, must_change FROM users WHERE account=?`, sess.account).Scan(&p.userID, &mustChange); err != nil {
+			return nil, errors.New("Sitzung ungültig")
+		}
+		// Nur wer sich mit dem Passwort der Zentrale angemeldet hat, muss es ändern (nicht AD).
+		p.mustChange = mustChange && sess.method == AuthPassword
 	}
 	if sess.userID != 0 && sess.userID != p.userID {
 		return nil, errors.New("Sitzung ungültig") // Konto wurde gelöscht und unter gleichem Namen neu angelegt
 	}
 	p.rule, p.base, p.hasTier = s.cfg.matchAccount(sess.account)
-	// Gruppen: eingetragene Mitgliedschaft oder (nur bei AD-Anmeldung) verknüpfte AD-Gruppe.
-	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.admin, g.ad_group, EXISTS(SELECT 1 FROM members m WHERE m.group_id=g.id AND m.user_id=?) FROM groups g ORDER BY g.name`, p.userID)
+	// Gruppen: eingetragene Mitgliedschaft, (nur bei AD-Anmeldung) verknüpfte AD-Gruppe oder die
+	// eingebaute Gruppe aller Benutzer.
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.admin, g.ad_group, g.all_users, EXISTS(SELECT 1 FROM members m WHERE m.group_id=g.id AND m.user_id=?) FROM groups g ORDER BY g.name`, p.userID)
 	if err != nil {
 		return nil, err
 	}
 	in := map[int]bool{}
+	p.groupIDs = in
 	for rows.Next() {
-		var id, admin, member int
+		var id, admin, everyone, member int
 		var name, link string
-		if rows.Scan(&id, &name, &admin, &link, &member) != nil {
+		if rows.Scan(&id, &name, &admin, &link, &everyone, &member) != nil {
 			continue
 		}
-		if member == 1 || (sess.method == AuthLDAP && adMatch(link, sess.adGroups)) {
+		if everyone == 1 || member == 1 || (sess.method == AuthLDAP && adMatch(link, sess.adGroups)) {
 			in[id] = true
 			p.groups = append(p.groups, name)
-			p.admin = p.admin || admin == 1
+			p.admin = p.admin || (admin == 1 && everyone == 0) // nie über die Gruppe aller
 		}
 	}
 	rows.Close()
@@ -311,5 +322,11 @@ func (s *server) loadPrincipal(ctx context.Context, sess session) (*principal, e
 }
 
 func (s *server) audit(ctx context.Context, actor, action, detail string) {
-	s.db.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,detail) VALUES (?,?,?,?)`, stamp(), actor, action, detail)
+	auditTo(ctx, s.db, actor, action, detail)
+}
+
+// auditTo schreibt in eine laufende Transaktion und meldet Fehler, wo ohne Eintrag nichts geschehen darf.
+func auditTo(ctx context.Context, q querier, actor, action, detail string) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO audit(ts,actor,action,detail) VALUES (?,?,?,?)`, stamp(), actor, action, detail)
+	return err
 }

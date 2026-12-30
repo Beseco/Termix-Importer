@@ -265,14 +265,21 @@ func TestCentralPasswordLogin(t *testing.T) {
 	if !errors.As(err, &ln) {
 		t.Fatalf("ohne Anmeldung: %v", err)
 	}
-	if err := c.PasswordLogin(ctx, "Nachname", "falsch-falsch"); err == nil || !strings.Contains(err.Error(), "falsch") {
+	if err := c.PasswordLogin(ctx, "Nachname", "falsch-falsch", false); err == nil || !strings.Contains(err.Error(), "falsch") {
 		t.Fatalf("falsches Passwort: %v", err)
 	}
-	if err := c.PasswordLogin(ctx, `FIRMA\Nachname`, "nachname-passwort"); err != nil {
+	if err := c.PasswordLogin(ctx, `FIRMA\Nachname`, "nachname-passwort", false); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := c.NeedsLogin(ctx); m != "" {
 		t.Fatal("nach Anmeldung noch NeedsLogin")
+	}
+	// Das vom Verwalter gesetzte Passwort ist ein Startpasswort: erst nach dem Wechsel gibt es Daten.
+	if _, err := c.List(ctx); err == nil || !strings.Contains(err.Error(), "eigenes Passwort") {
+		t.Fatalf("Startpasswort: %v", err)
+	}
+	if _, err := c.Call(ctx, "POST", "me/password", []byte(`{"old":"nachname-passwort","new":"eigenes-passwort-1"}`)); err != nil {
+		t.Fatal(err)
 	}
 	acc, _ := listed(t, c)
 	if acc["A"].Account != "Nachname" || acc["B"].Account != "T2-Nachname" || acc["C"].Connect || !acc["C"].Manage {
@@ -296,5 +303,59 @@ func TestCentralPasswordLogin(t *testing.T) {
 	d := newCentral(t).as("Nachname", "")
 	if m, err := d.NeedsLogin(ctx); err != nil || m != "" {
 		t.Fatalf("Gerätemodus: %q %v", m, err)
+	}
+}
+
+// Ohne Kennzeichen bei der Anmeldung entscheidet die Antwort auf den ersten Abruf.
+func TestPasswordChangeForbiddenWithCache(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/password":
+			w.Write([]byte(`{"token":"test"}`))
+		case "/api/v1/hosts":
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"code":"password-change-required"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	c := &hoststore.Central{URL: srv.URL, Pin: hex.EncodeToString(sum[:])}
+	if err := c.PasswordLogin(context.Background(), "Konto", "Startpasswort", false); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := hostsource.WriteCache(dir, hostsource.Snapshot{Server: srv.URL, Hosts: []termix.Host{{ID: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := hostsource.Load(hostsource.Config{Source: hostsource.ModeCentral, CacheServer: srv.URL, CacheDir: dir, Remote: c})
+	if err != nil || r.Mode != "central-password" || len(r.Hosts) != 0 {
+		t.Fatalf("Passwortwechsel erwartet, bekam %s: %v", r.Mode, err)
+	}
+}
+
+func TestCentralVersion(t *testing.T) {
+	for _, c := range []struct {
+		name, body, want string
+		status           int
+	}{
+		{"neu", `{"name":"Raxoon-Zentrale","version":"3.2.0"}`, "3.2.0", 200},
+		{"ältere Zentrale ohne Abfrage", "404 page not found", "", 404},
+		{"unbrauchbare Angabe", `{"version":"<b>3</b> bitte Passwort eingeben"}`, "", 200},
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/info" || r.Header.Get("Authorization") != "" {
+				t.Errorf("%s: %s mit %q", c.name, r.URL.Path, r.Header.Get("Authorization"))
+			}
+			w.WriteHeader(c.status)
+			w.Write([]byte(c.body))
+		}))
+		sum := sha256.Sum256(srv.Certificate().Raw)
+		cl := &hoststore.Central{URL: srv.URL, Pin: hex.EncodeToString(sum[:])}
+		if v, err := cl.Version(context.Background()); err != nil || v != c.want {
+			t.Errorf("%s: %q %v", c.name, v, err)
+		}
+		srv.Close()
 	}
 }

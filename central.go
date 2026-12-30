@@ -65,6 +65,10 @@ func (a *App) centralClient(s store.Settings) (*hoststore.Central, error) {
 	}
 	host, _ := os.Hostname()
 	c := &hoststore.Central{URL: s.CentralURL, Pin: s.CentralPin, Account: acc, Computer: host, Key: dk}
+	// Whatever call notices it (list, administration, editing): the offline copy goes.
+	dir, server := a.store.Dir, strings.TrimRight(s.CentralURL, "/")
+	c.OnRevoked = func() { hostsource.RemoveCache(dir, server) }
+	c.Remember = &centralRemember{a, server}
 	a.central = &centralHandle{key, c}
 	return c, nil
 }
@@ -84,41 +88,85 @@ func (a *App) centralBackend(s store.Settings) (hoststore.Store, error) {
 }
 
 // centralPending: the Zentrale's certificate has not been confirmed yet. Then nothing is
-// loaded; the page shows the fingerprint to confirm.
-func (a *App) centralPending(s store.Settings) (HostsResult, bool) {
+// loaded; the page shows the fingerprint to confirm. down: the Zentrale did not answer.
+func (a *App) centralPending(s store.Settings) (res HostsResult, pending bool, down error) {
 	if s.CentralURL == "" || s.CentralPin != "" {
-		return HostsResult{}, false
+		return HostsResult{}, false, nil
 	}
 	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
 	defer cancel()
 	fp, err := hoststore.ProbeFingerprint(ctx, s.CentralURL)
 	if err != nil {
-		return HostsResult{}, false // Load reports the error (offline copy)
+		return HostsResult{}, false, err // Load reports the error (offline copy)
 	}
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
-		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true
+		Mode: "central-trust", Fingerprint: hoststore.FormatFingerprint(fp), Access: map[int]hostsource.HostAccess{}}, true, nil
 }
 
 // centralLogin: the Zentrale wants account and password (password or AD mode) and there is no
-// session yet. Then nothing is loaded; the page asks for the login.
-func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (HostsResult, bool) {
+// session yet. Then nothing is loaded; the page asks for the login. down: the Zentrale did not
+// answer as it should; Load then decides about the offline copy.
+func (a *App) centralLogin(s store.Settings, c *hoststore.Central) (res HostsResult, needed bool, down error) {
 	ctx, cancel := context.WithTimeout(a.bg(), 8*time.Second)
 	defer cancel()
 	m, err := c.NeedsLogin(ctx)
 	if err != nil || m == "" {
-		return HostsResult{}, false // not reachable: Load shows the offline copy
+		return HostsResult{}, false, err
 	}
+	a.forgetHosts("central-login")
+	return a.loginResult(s, m), true, nil
+}
+
+// loginResult is the page that asks for account and password.
+func (a *App) loginResult(s store.Settings, method string) HostsResult {
 	acc := windowsAccount()
 	if i := strings.LastIndexAny(acc, `\/`); i >= 0 {
 		acc = acc[i+1:]
 	}
+	days := 0
+	if a.canRemember() {
+		if c, err := a.centralClient(s); err == nil {
+			days = c.RememberDays()
+		}
+	}
 	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
-		Mode: "central-login", LoginMethod: m, Account: acc, Access: map[int]hostsource.HostAccess{}}, true
+		Mode: "central-login", LoginMethod: method, Account: acc, RememberDays: days, Access: map[int]hostsource.HostAccess{}}
+}
+
+// failedRemote stands in for a Zentrale whose first request already failed.
+type failedRemote struct{ err error }
+
+func (f failedRemote) List(context.Context) (hostsource.Snapshot, error) {
+	return hostsource.Snapshot{}, f.err
+}
+
+// forgetHosts drops the list in memory too: nothing of it may be connected or exported any more.
+func (a *App) forgetHosts(mode string) {
+	a.mu.Lock()
+	a.hosts, a.access, a.mode, a.syncSt, a.savedAt = map[int]termix.Host{}, nil, mode, "", time.Time{}
+	a.mu.Unlock()
+}
+
+// centralRefused turns the errors after which no list may be shown into a page state:
+// the session ran out (sign in again) or the Zentrale refuses access.
+func (a *App) centralRefused(s store.Settings, err error) (HostsResult, bool) {
+	var login *hoststore.LoginNeededError
+	if errors.As(err, &login) {
+		a.forgetHosts("central-login")
+		return a.loginResult(s, login.Method), true
+	}
+	if !errors.Is(err, hostsource.ErrDenied) {
+		return HostsResult{}, false
+	}
+	a.forgetHosts("central-denied")
+	return HostsResult{Hosts: []termix.Host{}, Folders: []string{}, Server: strings.TrimRight(s.CentralURL, "/"),
+		Mode: "central-denied", Notice: err.Error(), Access: map[int]hostsource.HostAccess{}}, true
 }
 
 // CentralLogin signs in at the Zentrale with account and password (own password or AD).
-// The password is not stored; after the session ends the page asks again.
-func (a *App) CentralLogin(account, password string) error {
+// The password is never stored. With remember (only offered while the app lock is on) a token of
+// the Zentrale is kept, see central_remember.go; else the page asks again after the session ends.
+func (a *App) CentralLogin(account, password string, remember bool) error {
 	if a.locked() {
 		return errLocked
 	}
@@ -139,7 +187,11 @@ func (a *App) CentralLogin(account, password string) error {
 	}
 	ctx, cancel := context.WithTimeout(a.bg(), 20*time.Second)
 	defer cancel()
-	return c.PasswordLogin(ctx, account, password)
+	if err := c.PasswordLogin(ctx, account, password, remember && a.canRemember()); err != nil {
+		return err
+	}
+	hostsource.RemoveCacheOfOthers(a.store.Dir, strings.TrimRight(s.CentralURL, "/"), account)
+	return nil
 }
 
 // CentralLogout ends the session at the Zentrale on this PC (the next load asks again).
@@ -189,8 +241,13 @@ func (a *App) TrustCentral(url, fingerprint string) error {
 	if err != nil {
 		return err
 	}
+	old := s
 	s.CentralURL, s.CentralPin = strings.TrimSpace(url), got
-	return a.store.SaveSettings(s)
+	if err := a.store.SaveSettings(s); err != nil {
+		return err
+	}
+	a.dropRemembered(old)
+	return nil
 }
 
 // centralAccess is what the Zentrale allows for host id (ok=false: not a Zentrale list).
@@ -212,17 +269,36 @@ func (a *App) connectBlocked(id int) string {
 	return ""
 }
 
-// withTierAccount puts the account the Zentrale names for this host (tier account)
-// in place of the host's own user. Passwords stay with the login profiles: the one the host
-// names, or else one called like the account.
+// withTierAccount fills in the account the Zentrale names for this host (tier account)
+// when neither the login profile nor the host itself names a user. A profile called
+// like that account may bring the password – only when that account is really used.
 func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 	acc, ok := a.centralAccess(h.ID)
 	if !ok || !acc.Connect || acc.Account == "" {
 		return lg
 	}
+	rdp := h.ConnectionType == termix.RDP
+	own := lg.User // of a profile: its user, else the host's (profileLogin)
+	if lg.Source != "profile" {
+		own = h.Username
+		if rdp {
+			own = firstNonEmpty(h.RDPUser, h.Username)
+		}
+	}
+	if own != "" && !strings.EqualFold(own, acc.Account) {
+		lg.User = own
+		if rdp && lg.Source == "profile" {
+			lg.Domain = firstNonEmpty(lg.Domain, h.RDPDomain)
+		} else if rdp {
+			s, _ := a.store.Settings()
+			lg.Domain = firstNonEmpty(h.RDPDomain, s.RDPDomain)
+		}
+		return lg
+	}
 	if lg.Source != "profile" { // no profile at the host: a profile named like the account may bring the password
 		if r := a.resolveProfile(acc.Account, true); r.Found {
 			lg.Password, lg.Key, lg.KeyPassword, lg.Source = "", "", "", "profile"
+			a.useStoredKey(h, r, &lg)
 			if r.Password != "" && a.profileTrusted(h, r.Profile) {
 				lg.Password = r.Password
 			}
@@ -231,6 +307,8 @@ func (a *App) withTierAccount(h termix.Host, lg termix.Login) termix.Login {
 	lg.User = acc.Account
 	if acc.Domain != "" {
 		lg.Domain = acc.Domain
+	} else if rdp {
+		lg.Domain = firstNonEmpty(lg.Domain, h.RDPDomain)
 	}
 	return lg
 }

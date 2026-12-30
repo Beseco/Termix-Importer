@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 2: Anmeldung mit Passwort oder über das AD
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Neu gegenüber Testprogramm 1: Die Zentrale erkennt Kollegen nicht mehr nur am Geräteschlüssel. Ohne Active Directory meldet man sich mit einem **eigenen Passwort** an. Im Firmennetz meldet man sich mit dem **Windows-Konto und Passwort aus dem AD** an, und die **Gruppen kommen aus dem AD**. Der unsichere Weg aus Testprogramm 1 (Geräteschlüssel ohne Freigabe) ist dann aus und lässt sich nur noch bewusst als Testmodus einschalten.
 
 Dateien (in Klaus unter „Downloads für deine Tests“):

@@ -19,6 +19,7 @@ import (
 const (
 	MethodPassword = "password" // password, saved in Windows if allowed, else asked
 	MethodAgent    = "agent"    // SSH key via the SSH agent (Windows OpenSSH or Bitwarden)
+	MethodKey      = "key"      // SSH key stored in Raxoon (KeyStore), only on this PC
 	MethodAsk      = "ask"      // ask for the password every time
 )
 
@@ -30,15 +31,26 @@ type Profile struct {
 	Name      string `json:"name"`
 	User      string `json:"user"`
 	Domain    string `json:"domain"`    // RDP only (optional)
-	Method    string `json:"method"`    // password | agent | ask
-	AllowSave bool   `json:"allowSave"` // password may be saved in the Windows Credential Manager
-	HasSecret bool   `json:"hasSecret"` // filled in for the UI: a password is saved
+	Method    string `json:"method"`    // password | agent | key | ask
+	AllowSave bool   `json:"allowSave"` // password (Windows Credential Manager) or key (KeyStore) may be saved
+	HasSecret bool   `json:"hasSecret"` // filled in for the UI: a password or key is saved
+
+	KeyID          string `json:"keyId,omitempty"`          // name of the key file, no secret; stays when the profile is renamed
+	KeyType        string `json:"keyType,omitempty"`        // filled in for the UI
+	KeyFingerprint string `json:"keyFingerprint,omitempty"` // filled in for the UI
 }
 
 // CanSave reports whether a password of this profile may be stored anywhere.
 func (p Profile) CanSave() bool {
-	return p.AllowSave && p.Method != MethodAsk && p.Method != MethodAgent
+	return p.AllowSave && p.Method != MethodAsk && !IsKeyMethod(p.Method)
 }
+
+// CanSaveKey reports whether an SSH key of this profile may be stored.
+func (p Profile) CanSaveKey() bool { return p.AllowSave && p.Method == MethodKey }
+
+// IsKeyMethod: the profile logs in with an SSH key, no password is involved.
+// Such a profile works for SSH only.
+func IsKeyMethod(method string) bool { return method == MethodAgent || method == MethodKey }
 
 // Key normalises a profile name for comparisons (case and spaces ignored).
 func Key(name string) string {
@@ -106,7 +118,7 @@ func Find(list []Profile, name string) (Profile, bool) {
 
 // Validate checks a profile list before it is saved and normalises it.
 func Validate(list []Profile) ([]Profile, error) {
-	seen := map[string]bool{}
+	seen, ids := map[string]bool{}, map[string]bool{}
 	out := make([]Profile, 0, len(list))
 	for _, p := range list {
 		p.Name = strings.Join(strings.Fields(p.Name), " ")
@@ -123,16 +135,21 @@ func Validate(list []Profile) ([]Profile, error) {
 		}
 		seen[Key(p.Name)] = true
 		switch p.Method {
-		case MethodPassword, MethodAgent, MethodAsk:
+		case MethodPassword, MethodAgent, MethodKey, MethodAsk:
 		case "":
 			p.Method = MethodPassword
 		default:
 			return nil, errors.New("Unbekannte Anmeldeart: " + p.Method)
 		}
-		if p.Method != MethodPassword {
+		if p.Method != MethodPassword && p.Method != MethodKey {
 			p.AllowSave = false
 		}
-		p.HasSecret = false
+		// Two profiles never share a key, and one without key has no ID.
+		if !p.CanSaveKey() || !keyID.MatchString(p.KeyID) || ids[p.KeyID] {
+			p.KeyID = ""
+		}
+		ids[p.KeyID] = true
+		p.HasSecret, p.KeyType, p.KeyFingerprint = false, "", ""
 		out = append(out, p)
 	}
 	return out, nil
@@ -167,6 +184,8 @@ func Resolve(list []Profile, name string, sec secrets.Store) Resolved {
 	switch p.Method {
 	case MethodAgent:
 		r.Hint = "Anmeldung mit SSH-Schlüssel über den SSH-Agenten (Profil „" + p.Name + "“)."
+	case MethodKey:
+		r.Hint = "Anmeldung mit dem in Raxoon gespeicherten SSH-Schlüssel (Profil „" + p.Name + "“)."
 	case MethodAsk:
 		r.NeedsPrompt = true
 		r.Hint = "Profil „" + p.Name + "“: Das Passwort wird bei jeder Verbindung abgefragt und nicht gespeichert."

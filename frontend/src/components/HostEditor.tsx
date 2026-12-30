@@ -1,3 +1,4 @@
+import {DEFAULT_PORT, folderAllowed} from '../lib/newHost'
 import {useEffect, useState} from 'react'
 import {
     Badge,
@@ -13,6 +14,8 @@ import {
     Field,
     Input,
     makeStyles,
+    MessageBar,
+    MessageBarBody,
     Option,
     OverlayDrawer,
     Spinner,
@@ -23,10 +26,11 @@ import {
 } from '@fluentui/react-components'
 import {Add20Regular, Delete20Regular, Dismiss24Regular, Globe20Regular, Open20Regular, PlugConnected20Regular} from '@fluentui/react-icons'
 import {
-    App, CONNECTION_LABEL, errMsg, Host, isLoginTag, loginProfileOf, logins, profileCanSave, sameProfileName, splitTags, termix,
+    App, CONNECTION_LABEL, errMsg, Host, hostsource, isLoginTag, loginProfileOf, logins, profileCanSave, sameProfileName, splitTags, termix,
 } from '../api'
 import {FolderCombobox} from './dialogs'
 import {useNotify} from './notify'
+import {call, CCredential, CCredentials} from '../lib/central'
 
 const useStyles = makeStyles({
     // Grid cells and Fluent inputs must be allowed to shrink (Dropdown has a
@@ -52,24 +56,11 @@ const newEndpoint = (label: string): termix.WebEndpoint => termix.WebEndpoint.cr
     access: 'direct', render: 'embedded',
 })
 
-const DEFAULT_PORT: Record<string, number> = {ssh: 22, rdp: 3389, vnc: 5900, telnet: 23}
-
 const AUTH_LABEL: Record<string, string> = {
     none: 'Keine',
     password: 'Passwort am Host (in Termix gespeichert)',
     credential: 'Termix-Anmeldung (Credential)',
     profile: 'Anmeldeprofil',
-}
-
-/** An empty host for "Neuer Host" (id 0 = not yet in Termix). */
-export function newHost(folder = ''): Host {
-    return termix.Host.createFrom({
-        id: 0, name: '', ip: '', port: DEFAULT_PORT.ssh, username: '', folder, tags: [], connectionType: 'ssh',
-        authType: 'none', credentialId: 0, notes: '', pin: false,
-        enableSsh: true, enableRdp: false, enableVnc: false, enableTelnet: false,
-        sshPort: 0, rdpPort: 0, vncPort: 0, telnetPort: 0, rdpUser: '', rdpDomain: '', rdpIgnoreCert: false,
-        overrideCredentialUsername: false, protocolAuth: {}, statusCheckEnabled: true, jumpHostIds: [], webEndpoints: [],
-    })
 }
 
 function authModeOf(h: Host): string {
@@ -81,10 +72,18 @@ export default function HostEditor(p: {
     host: Host | null
     folders: string[]
     onClose: () => void
+    /** Opens a VNC server, which only exists as a tab. */
+    onConnect: (h: Host) => void
     /** created: the new host when one was added ("Neuer Host"). */
     onSaved: (created?: Host) => void
     /** With the Zentrale: no passwords or Termix credentials are stored, only login profiles. */
     central?: boolean
+    /** With the Zentrale, without admin rights: only here may servers be added or moved to. */
+    managedFolders?: string[]
+    /** What the Zentrale allows here, with the team login of the host. */
+    access?: hostsource.HostAccess
+    /** The list comes live from the Zentrale: only then there are team logins. */
+    live?: boolean
 }) {
     const s = useStyles()
     const notify = useNotify()
@@ -97,6 +96,22 @@ export default function HostEditor(p: {
     const [profiles, setProfiles] = useState<logins.Profile[]>([])
     const [authStart, setAuthStart] = useState('')
     const isNew = !!p.host && !p.host.id
+    // Team login: a separate choice, it goes before the login below.
+    const assigned = p.access?.credential
+    const [team, setTeam] = useState(0)
+    const [teams, setTeams] = useState<CCredential[]>([])
+    useEffect(() => {
+        setTeam(assigned?.id ?? 0)
+        setTeams([])
+        if (!p.host || !p.live) return
+        let on = true
+        // An older Zentrale does not know team logins: then the field stays away.
+        call<CCredentials>('GET', 'credentials').then(r => on && setTeams(r?.status?.state === 'an' ? r.credentials ?? [] : [])).catch(() => undefined)
+        return () => {
+            on = false
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [p.host, p.live])
 
     useEffect(() => {
         setH(p.host ? termix.Host.createFrom(p.host) : null)
@@ -116,6 +131,23 @@ export default function HostEditor(p: {
 
     if (!h) return null
     const set = (patch: Partial<Host>) => setH(termix.Host.createFrom({...h, ...patch}))
+    // Say it before "Anlegen", not as an error afterwards. An untouched folder of an existing host stays allowed.
+    const noFolder = !!p.managedFolders && isNew && !p.managedFolders.length
+    const folderDenied = !!p.managedFolders && !noFolder && (isNew || h.folder !== p.host?.folder)
+        && !folderAllowed(h.folder, p.managedFolders)
+
+    /** The host itself is saved already; its team login follows. */
+    const saveTeam = async (id: number) => {
+        const before = isNew ? 0 : assigned?.id ?? 0
+        if (!p.live || team === before && !before) return
+        try {
+            if (team !== before) await App.SetHostTeamLogin(id, team)
+            else if (!await App.HostHasTeamLogin(id)) notify('warning', 'Team-Zugang gelöst',
+                `Das Verbindungsziel hat sich geändert, und du darfst den Team-Zugang „${assigned?.name}“ nicht benutzen. Jemand mit Berechtigung muss ihn neu zuordnen.`)
+        } catch (e) {
+            notify('warning', 'Server gespeichert, Team-Zugang nicht', errMsg(e))
+        }
+    }
 
     const save = async () => {
         setBusy(true)
@@ -130,6 +162,7 @@ export default function HostEditor(p: {
                         notify('warning', 'Host angelegt, Web-Oberflächen nicht gespeichert', errMsg(e))
                     }
                 }
+                await saveTeam(created.id)
                 notify('success', 'Host angelegt', `${created.name}${created.folder ? ` in ${created.folder}` : ''}`)
                 p.onSaved(created)
                 p.onClose()
@@ -143,6 +176,7 @@ export default function HostEditor(p: {
             if (JSON.stringify(eps) !== JSON.stringify(p.host?.webEndpoints ?? [])) {
                 await App.SaveWebEndpoints(h.id, eps)
             }
+            await saveTeam(h.id)
             notify('success', 'Gespeichert', h.name)
             p.onSaved()
             p.onClose()
@@ -152,6 +186,14 @@ export default function HostEditor(p: {
             setBusy(false)
         }
     }
+
+    const ssh = h.connectionType === 'ssh' || !h.connectionType
+    const withLogin = ssh || h.connectionType === 'rdp' || h.connectionType === 'vnc'
+    const usable = teams.filter(c => c.usable)
+    const chosenTeam = teams.find(c => c.id === team) ?? (assigned?.id === team ? assigned : undefined)
+    const showTeam = !!p.live && (!!assigned || withLogin && teams.length > 0)
+    const teamName = (c: { name: string; kind: string }) => `${c.name} (${c.kind === 'key' ? 'SSH-Schlüssel' : 'Passwort'})`
+    const teamKeyWrong = chosenTeam?.kind === 'key' && !ssh
 
     const savedProfile = loginProfileOf(p.host?.tags)
     const authLabel = savedProfile ? `Profil ${savedProfile}` : h.authType === 'credential' ? 'Credential'
@@ -176,7 +218,7 @@ export default function HostEditor(p: {
                     <Badge appearance="tint">ID {h.id}</Badge>
                     <Badge appearance="tint" color="informative">Anmeldung: {authLabel}</Badge>
                     <Button size="small" appearance="transparent" icon={<PlugConnected20Regular/>}
-                            onClick={() => App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
+                            onClick={() => (h.connectionType === 'vnc' || assigned) && p.host ? p.onConnect(p.host) : App.ConnectHost(h.id).catch(e => notify('error', 'Verbindung nicht möglich', errMsg(e)))}>
                         Verbinden
                     </Button>
                     {!p.central && <Button size="small" appearance="transparent" icon={<Open20Regular/>}
@@ -213,9 +255,17 @@ export default function HostEditor(p: {
                             <Input value={h.username} onChange={(_, d) => set({username: d.value})}/>
                         </Field>
                     </div>
-                    <Field label="Ordner" hint={isNew ? 'Leer lassen = ohne Ordner. Unterordner mit \\ oder / trennen, z. B. Server / Linux'
-                        : 'Unterordner mit \\ oder / trennen, z. B. Server / Linux'}>
-                        <FolderCombobox value={h.folder} folders={p.folders} onChange={v => set({folder: v})}/>
+                    {noFolder && <MessageBar intent="warning" layout="multiline"><MessageBarBody>
+                        Du darfst noch in keinem Ordner Server anlegen. Bitte einen Admin der Zentrale, dir oder deiner
+                        Gruppe unter „Freigaben“ für einen Ordner „Verwalten“ zu geben.
+                    </MessageBarBody></MessageBar>}
+                    <Field label="Ordner" required={!!p.managedFolders}
+                           validationState={folderDenied ? 'warning' : 'none'}
+                           validationMessage={folderDenied ? 'Bitte einen Ordner wählen, in dem du verwalten darfst.' : undefined}
+                           hint={p.managedFolders ? 'Zur Auswahl stehen die Ordner, in denen du verwalten darfst.'
+                               : `${isNew ? 'Leer lassen = ohne Ordner. ' : ''}Unterordner mit \\ oder / trennen, z. B. Server / Linux`}>
+                        <FolderCombobox value={h.folder} folders={p.managedFolders ?? p.folders} onChange={v => set({folder: v})}
+                                        placeholder={p.managedFolders ? 'Ordner wählen' : undefined}/>
                     </Field>
                     <Field label="Tags" hint="Kommagetrennt">
                         <Input value={tags} onChange={(_, d) => setTags(d.value)}/>
@@ -226,6 +276,21 @@ export default function HostEditor(p: {
 
                     <Divider/>
                     <Subtitle2>Anmeldung</Subtitle2>
+                    {showTeam && <Field label="Team-Zugang"
+                                        validationState={teamKeyWrong ? 'warning' : 'none'}
+                                        validationMessage={teamKeyWrong ? 'Ein SSH-Schlüssel gilt nicht für Remote Desktop und VNC.' : undefined}
+                                        hint={!usable.length ? 'Dein Konto darf keinen Team-Zugang benutzen (keine berechtigte Gruppe oder anderer Tier). Deshalb kannst du hier keinen auswählen.'
+                                            : team ? 'Gilt beim Verbinden für alle berechtigten Kollegen und geht der Anmeldung darunter vor.'
+                                                : 'Gemeinsames Passwort oder gemeinsamer Schlüssel aus der Zentrale. Ohne Auswahl gilt die Anmeldung darunter.'}>
+                        <Dropdown value={chosenTeam ? teamName(chosenTeam) : 'Keiner'} selectedOptions={[String(team)]} disabled={!usable.length && !assigned}
+                                  onOptionSelect={(_, d) => setTeam(Number(d.optionValue ?? 0))}>
+                            <Option value="0">Keiner</Option>
+                            {assigned && !usable.some(c => c.id === assigned.id) &&
+                                <Option value={String(assigned.id)} text={teamName(assigned)}>{`${teamName(assigned)} – für dich nicht nutzbar`}</Option>}
+                            {usable.filter(c => ssh || c.kind === 'password' || c.id === team).map(c =>
+                                <Option key={c.id} value={String(c.id)} text={teamName(c)}>{c.username ? `${teamName(c)} · ${c.username}` : teamName(c)}</Option>)}
+                        </Dropdown>
+                    </Field>}
                     <Field label="Art der Anmeldung"
                            hint={lockingProfile ? `„Passwort am Host“ ist gesperrt: Das Anmeldeprofil „${lockingProfile.name}“ erlaubt keine gespeicherten Passwörter.` : undefined}>
                         <Dropdown value={auth.mode === 'key' ? 'SSH-Schlüssel (in Termix gespeichert)' : AUTH_LABEL[auth.mode] ?? auth.mode}
@@ -334,7 +399,7 @@ export default function HostEditor(p: {
                 </div>
             </DrawerBody>
             <DrawerFooter>
-                <Button appearance="primary" onClick={save} disabled={busy}
+                <Button appearance="primary" onClick={save} disabled={busy || noFolder || folderDenied}
                         icon={busy ? <Spinner size="tiny"/> : undefined}>{isNew ? 'Anlegen' : 'Speichern'}</Button>
                 <Button onClick={p.onClose} disabled={busy}>Abbrechen</Button>
             </DrawerFooter>

@@ -1,0 +1,122 @@
+@@raxoon system
+Linux
+6.12.122+deb13-amd64
+x86_64
+@@raxoon host
+debian-01
+@@raxoon release
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+VERSION_ID="13"
+VERSION="13 (trixie)"
+VERSION_CODENAME=trixie
+DEBIAN_VERSION_FULL=13.8
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+@@raxoon first
+512906.71 2533402.99
+cpu  32461841 5793 14190251 253340300 3288519 0 613970 2719130 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:      90       1    0    0    0     0          0         0       42       1    0    0    0     0       0          0
+@@raxoon load
+6.63 6.46 6.59 2/1398 15
+@@raxoon cores
+6
+@@raxoon memory
+MemTotal:        8137452 kB
+MemFree:         2126392 kB
+MemAvailable:    5214980 kB
+Buffers:          403724 kB
+Cached:          2472844 kB
+SwapCached:        23980 kB
+Active:          2336880 kB
+Inactive:        2661888 kB
+Active(anon):    1697340 kB
+Inactive(anon):   531308 kB
+Active(file):     639540 kB
+Inactive(file):  2130580 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       2094076 kB
+SwapFree:              4 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:               480 kB
+Writeback:             0 kB
+AnonPages:       2052016 kB
+Mapped:           733640 kB
+Shmem:            106168 kB
+KReclaimable:     623932 kB
+Slab:             827580 kB
+SReclaimable:     623932 kB
+SUnreclaim:       203648 kB
+KernelStack:       22440 kB
+PageTables:        68716 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     6162800 kB
+Committed_AS:   19166768 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       41944 kB
+VmallocChunk:          0 kB
+Percpu:             7360 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    727040 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      173928 kB
+DirectMap2M:     8214528 kB
+@@raxoon mounts
+udev /dev devtmpfs rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/sda2 / ext4 rw,relatime 0 0
+tmpfs /dev/shm tmpfs rw 0 0
+/dev/sda1 /boot/efi vfat rw 0 0
+tank/daten /srv/Daten\040Archiv zfs rw 0 0
+overlay /var/lib/docker/overlay2/abc/merged overlay rw 0 0
+//nas/backup /mnt/nas cifs rw 0 0
+@@raxoon disks
+Filesystem     1024-blocks     Used Available Capacity Mounted on
+udev               4048208        0   4048208       0% /dev
+tmpfs               813748     1184    812564       1% /run
+/dev/sda2        102169632 41200388  55733084      43% /
+tmpfs              4068724        0   4068724       0% /dev/shm
+/dev/sda1           523244     5972    517272       2% /boot/efi
+tank/daten       960300800 96030080 864270720      10% /srv/Daten Archiv
+overlay          102169632 41200388  55733084      43% /var/lib/docker/overlay2/abc/merged
+//nas/backup     100000000 10000000  90000000      10% /mnt/nas
+@@raxoon addresses
+1: lo    inet 127.0.0.1/8 scope host lo\       valid_lft forever
+2: eth0    inet 192.0.2.7/24 brd 192.0.2.255 scope global eth0\       valid_lft forever
+2: eth0    inet6 2001:db8::7/64 scope global \       valid_lft forever
+2: eth0    inet6 fe80::1/64 scope link \       valid_lft forever
+@@raxoon temperatures
+45000|x86_pkg_temp|
+47000|coretemp|Package id 0
+44000|coretemp|Core 0
+38850|nvme|Composite
+0|acpitz|
+-128000|nct6775|AUXTIN0
+@@raxoon second
+512907.73 2533407.64
+cpu  32461937 5793 14190284 253340764 3288524 0 613978 2719131 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     308       4    0    0    0     0          0         0       84       2    0    0    0     0       0          0
+@@raxoon end

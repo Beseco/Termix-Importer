@@ -15,15 +15,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"termix-explorer/internal/dpapi"
 	"termix-explorer/internal/hostsource"
 	"termix-explorer/internal/termix"
 )
@@ -41,7 +46,38 @@ func (e *FingerprintError) Error() string {
 }
 
 // ErrFingerprintChanged: the Zentrale presents another certificate than the confirmed one.
-var ErrFingerprintChanged = errors.New("Das Zertifikat der Zentrale hat sich geändert – aus Sicherheitsgründen wird nicht verbunden. Falls das Absicht ist: in den Einstellungen den Fingerabdruck neu bestätigen")
+var ErrFingerprintChanged = hostsource.ErrCertificate
+
+// Short limits to find out whether the Zentrale is there at all. Requests that
+// follow keep their long limits (slow servers, large backups).
+const (
+	connectTimeout = 4 * time.Second // TCP, TLS
+	probeTimeout   = 4 * time.Second // auth/methods, a trivial request
+)
+
+// unreachableError: no usable answer (network) or a server fault.
+type unreachableError struct{ msg string }
+
+func (e *unreachableError) Error() string        { return e.msg }
+func (e *unreachableError) Is(target error) bool { return target == hostsource.ErrUnreachable }
+
+func unreachable(err error) error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
+		return &unreachableError{"Zentrale nicht erreichbar: keine Antwort"}
+	}
+	if connRefused(err) {
+		return &unreachableError{"Zentrale nicht erreichbar: Verbindung verweigert. Läuft die Zentrale? Nach einem Update auf dem Server den Eintrag RAXOON_LISTEN in der Datei .env prüfen."}
+	}
+	return &unreachableError{fmt.Sprintf("Zentrale nicht erreichbar: %v", err)}
+}
+
+// connRefused: nobody listens on the port. Windows reports WSAECONNREFUSED,
+// which errors.Is does not map to syscall.ECONNREFUSED.
+func connRefused(err error) bool {
+	var errno syscall.Errno
+	return errors.As(err, &errno) && (errno == syscall.ECONNREFUSED || errno == 10061)
+}
 
 // FormatFingerprint writes a hex fingerprint as AA:BB:CC.
 func FormatFingerprint(hexFP string) string {
@@ -85,10 +121,10 @@ func ProbeFingerprint(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: connectTimeout}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return "", fmt.Errorf("Zentrale nicht erreichbar: %v", err)
+		return "", unreachable(err)
 	}
 	defer conn.Close()
 	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
@@ -104,7 +140,7 @@ func ProbeFingerprint(ctx context.Context, rawURL string) (string, error) {
 func DeviceKey(dir string) (ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, "central-device.key")
 	if b, err := os.ReadFile(path); err == nil {
-		if plain, err := hostsource.Unprotect(b); err == nil && len(plain) == ed25519.SeedSize {
+		if plain, err := dpapi.Unprotect(b); err == nil && len(plain) == ed25519.SeedSize {
 			return ed25519.NewKeyFromSeed(plain), nil
 		}
 		return nil, errors.New("Der Geräteschlüssel für die Zentrale ist nicht lesbar (anderer Windows-Benutzer oder PC?)")
@@ -113,7 +149,7 @@ func DeviceKey(dir string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	enc, err := hostsource.Protect(priv.Seed())
+	enc, err := dpapi.Protect(priv.Seed())
 	if err != nil {
 		return nil, err
 	}
@@ -133,12 +169,24 @@ type Central struct {
 	Account  string // Windows login as DOMAIN\user
 	Computer string
 	Key      ed25519.PrivateKey
+	// OnRevoked (optional) is called when the Zentrale refuses a session that should still be
+	// valid: account deleted, password reset, or the Zentrale restarted. Not called when a
+	// session simply ran out.
+	OnRevoked func()
+	// Remember (optional) keeps the sign-in across restarts („Angemeldet bleiben“, remember.go).
+	Remember RememberStore
 
-	mu     sync.Mutex
-	hc     *http.Client
-	token  string
-	expiry time.Time
-	access map[int]hostsource.HostAccess
+	resumeMu sync.Mutex // one resume at a time
+
+	mu           sync.Mutex
+	gen          int // counts sign-ins and sign-outs by the user
+	rememberDays int
+	hc           *http.Client
+	mustChange   bool
+	signedIn     string // account of the running session
+	token        string
+	expiry       time.Time
+	access       map[int]hostsource.HostAccess
 }
 
 var _ Store = (*Central)(nil)
@@ -167,6 +215,8 @@ func (c *Central) client() (*http.Client, error) {
 	c.hc = &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout: connectTimeout,
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS12,
 				// The certificate is checked against the confirmed fingerprint only.
@@ -196,20 +246,30 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.Msg }
 
+func (e *apiError) Is(target error) bool {
+	switch target {
+	case hostsource.ErrDenied:
+		return e.Status == 401 || e.Status == 403
+	case hostsource.ErrUnreachable, hostsource.ErrServerFault:
+		return e.Status >= 500
+	}
+	return false
+}
+
 func (c *Central) raw(ctx context.Context, method, path, token string, in, out any) error {
 	hc, err := c.client()
 	if err != nil {
 		return err
 	}
 	var body io.Reader
-	upload, restoring := in.(*restoreBody)
+	upload, uploading := in.(uploadBody)
 	dst, downloading := out.(io.Writer)
-	if restoring || downloading {
+	if uploading || downloading {
 		client := *hc
 		client.Timeout = 15 * time.Minute
 		hc = &client
 	}
-	if restoring {
+	if uploading {
 		body = upload.reader()
 	} else if in != nil {
 		b, _ := json.Marshal(in)
@@ -219,8 +279,9 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 	if err != nil {
 		return err
 	}
-	if restoring {
-		req.Header.Set("Content-Type", upload.contentType)
+	if uploading {
+		req.Header.Set("Content-Type", upload.mime())
+		req.ContentLength = upload.length()
 	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -232,7 +293,7 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		if errors.Is(err, ErrFingerprintChanged) {
 			return ErrFingerprintChanged
 		}
-		return fmt.Errorf("Zentrale nicht erreichbar: %v", err)
+		return unreachable(err)
 	}
 	defer resp.Body.Close()
 	if downloading && resp.StatusCode == 200 {
@@ -252,12 +313,17 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 		}
 		return nil
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if readErr != nil && resp.StatusCode < 300 {
+		return unreachable(readErr)
+	}
 	if resp.StatusCode >= 300 || downloading {
-		var e struct{ Error string }
+		var e struct{ Error, Code string }
 		_ = json.Unmarshal(data, &e)
 		msg := e.Error
 		switch {
+		case resp.StatusCode == 403 && e.Code == "password-change-required":
+			return hostsource.ErrPasswordChange
 		case resp.StatusCode == 403 && msg == "Forbidden":
 			msg = "Dafür fehlt die Berechtigung (Verwalten)"
 		case resp.StatusCode == 409:
@@ -277,6 +343,8 @@ func (c *Central) raw(ctx context.Context, method, path, token string, in, out a
 // the device key is not accepted there.
 type LoginNeededError struct{ Method string }
 
+func (e *LoginNeededError) Is(target error) bool { return target == hostsource.ErrLoginNeeded }
+
 func (e *LoginNeededError) Error() string {
 	if e.Method == "ldap" {
 		return "Bitte an der Zentrale mit dem Windows-Konto (AD) und Passwort anmelden"
@@ -284,28 +352,92 @@ func (e *LoginNeededError) Error() string {
 	return "Bitte an der Zentrale mit Konto und Passwort anmelden"
 }
 
+var versionPattern = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,32}$`)
+
+// Version asks the Zentrale for its version (no sign-in needed, pinned certificate).
+// "" without an error: an older Zentrale that does not tell it.
+func (c *Central) Version(ctx context.Context) (string, error) {
+	if c.Pin == "" {
+		return "", errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
+	}
+	var m struct{ Version string }
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	err := c.raw(ctx, "GET", "info", "", nil, &m)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.Status == 404 {
+		return "", nil
+	}
+	if err != nil || !versionPattern.MatchString(m.Version) {
+		return "", err
+	}
+	return m.Version, nil
+}
+
 // methods asks how to sign in. Zentralen of the first test program know only the device key.
 func (c *Central) methods(ctx context.Context) ([]string, error) {
-	var m struct{ Methods []string }
+	var m struct {
+		Methods      []string
+		RememberDays int
+	}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	err := c.raw(ctx, "GET", "auth/methods", "", nil, &m)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.Status == 404 {
 		return []string{"geraet"}, nil
 	}
+	if err == nil {
+		c.mu.Lock()
+		c.rememberDays = m.RememberDays
+		c.mu.Unlock()
+	}
 	return m.Methods, err
 }
 
-func hasToken(c *Central) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// sessionValid: a session is running (c.mu is held).
+func (c *Central) sessionValid() bool {
 	return c.token != "" && time.Now().Before(c.expiry.Add(-time.Minute))
 }
 
+// loginAnswer is what the Zentrale sends after a sign-in with password or a remembered one.
+type loginAnswer struct {
+	MustChangePassword bool
+	Token              string
+	Expires            string
+	RememberToken      string
+	RememberExpires    time.Time
+}
+
+// setSession keeps the session (c.mu is held).
+func (c *Central) setSession(account string, lr loginAnswer) {
+	exp, err := time.Parse(time.RFC3339, lr.Expires)
+	if err != nil {
+		exp = time.Now().Add(time.Hour)
+	}
+	c.mustChange, c.signedIn = lr.MustChangePassword, account
+	c.token, c.expiry = lr.Token, exp
+}
+
 // NeedsLogin says which sign-in the user has to do by hand ("" = none, the device key does it
-// or a session is running). Errors mean the Zentrale is not reachable.
+// or a session is running or could be resumed with a remembered sign-in). It asks the Zentrale with a short time limit, so errors show
+// within seconds that it is not reachable.
 func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
-	if c.Pin == "" || hasToken(c) {
+	c.mu.Lock()
+	valid := c.sessionValid()
+	pending := c.mustChange
+	c.mu.Unlock()
+	if c.Pin == "" || valid && pending {
+		// A locked session: List refuses it without asking the server, never the offline copy.
 		return "", nil
+	}
+	if valid {
+		_, err := c.methods(ctx)
+		return "", err
+	}
+	// Auch bei abgelaufener Sitzung und ausgefallener Zentrale keine Offline-Kopie freigeben.
+	if pending {
+		return "passwort", nil
 	}
 	m, err := c.methods(ctx)
 	if err != nil {
@@ -319,38 +451,50 @@ func (c *Central) NeedsLogin(ctx context.Context) (string, error) {
 	if len(m) == 0 {
 		return "", errors.New("Die Zentrale bietet keinen Anmeldeweg an")
 	}
+	if ok, err := c.resume(ctx); err != nil || ok {
+		return "", err
+	}
 	return m[0], nil
 }
 
 // PasswordLogin signs in with account and password. The password is sent once over the pinned
-// TLS connection and not kept; the session token lasts until the Zentrale ends it.
-func (c *Central) PasswordLogin(ctx context.Context, account, password string) error {
+// TLS connection and not kept; the session token lasts until the Zentrale ends it. With remember
+// the Zentrale also hands out a token for the next start (kept in c.Remember); without it an
+// earlier one is given up.
+func (c *Central) PasswordLogin(ctx context.Context, account, password string, remember bool) error {
 	if c.Pin == "" {
 		return errors.New("Das Zertifikat der Zentrale ist noch nicht bestätigt")
 	}
-	var lr struct {
-		Token   string
-		Expires string
+	in := map[string]any{"account": account, "password": password, "computer": c.Computer}
+	if remember && c.Remember != nil && c.RememberDays() > 0 { // an older Zentrale refuses unknown fields
+		in["remember"] = true
 	}
-	err := c.raw(ctx, "POST", "auth/password", "", map[string]string{"account": account, "password": password, "computer": c.Computer}, &lr)
-	if err != nil {
+	var lr loginAnswer
+	if err := c.raw(ctx, "POST", "auth/password", "", in, &lr); err != nil {
 		return err
 	}
-	exp, err := time.Parse(time.RFC3339, lr.Expires)
-	if err != nil {
-		exp = time.Now().Add(time.Hour)
-	}
 	c.mu.Lock()
-	c.token, c.expiry = lr.Token, exp
+	c.gen++
+	c.setSession(account, lr)
 	c.mu.Unlock()
+	c.Forget()
+	if lr.RememberToken != "" && c.Remember != nil {
+		if err := c.Remember.Save(Remembered{Account: account, Token: lr.RememberToken, Expires: lr.RememberExpires}); err != nil {
+			log.Printf("Zentrale: „Angemeldet bleiben“ nicht möglich, Speichern fehlgeschlagen: %v", err)
+			c.revoke(lr.RememberToken)
+		}
+	}
 	return nil
 }
 
-// Logout forgets the session token.
+// Logout forgets the session token and the remembered sign-in.
 func (c *Central) Logout() {
 	c.mu.Lock()
+	c.gen++
 	c.token = ""
+	c.mustChange = false
 	c.mu.Unlock()
+	c.Forget()
 }
 
 // login signs in with the device key (challenge/response) and keeps the session token.
@@ -359,6 +503,12 @@ func (c *Central) login(ctx context.Context) error {
 		return err
 	} else if m != "" {
 		return &LoginNeededError{Method: m}
+	}
+	c.mu.Lock()
+	resumed := c.sessionValid()
+	c.mu.Unlock()
+	if resumed {
+		return nil
 	}
 	if c.Key == nil {
 		return errors.New("Kein Geräteschlüssel")
@@ -380,7 +530,7 @@ func (c *Central) login(ctx context.Context) error {
 	if err := c.raw(ctx, "POST", "auth/login", "", map[string]string{"challengeId": ch.ChallengeID, "signature": base64.StdEncoding.EncodeToString(sig)}, &lr); err != nil {
 		var ae *apiError
 		if errors.As(err, &ae) && ae.Status == 401 {
-			return errors.New("Anmeldung an der Zentrale abgelehnt")
+			return &apiError{401, "Anmeldung an der Zentrale abgelehnt"}
 		}
 		return err
 	}
@@ -389,6 +539,7 @@ func (c *Central) login(ctx context.Context) error {
 		exp = time.Now().Add(time.Hour)
 	}
 	c.mu.Lock()
+	c.signedIn = c.Account
 	c.token, c.expiry = lr.Token, exp
 	c.mu.Unlock()
 	return nil
@@ -405,6 +556,10 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 	}
 	for try := 0; try < 2; try++ {
 		c.mu.Lock()
+		if c.mustChange && path != "me" && path != "me/password" && time.Now().Before(c.expiry.Add(-time.Minute)) {
+			c.mu.Unlock()
+			return hostsource.ErrPasswordChange
+		}
 		token := c.token
 		if time.Now().After(c.expiry.Add(-time.Minute)) {
 			token = ""
@@ -419,11 +574,32 @@ func (c *Central) do(ctx context.Context, method, path string, in, out any) erro
 			c.mu.Unlock()
 		}
 		err := c.raw(ctx, method, path, token, in, out)
+		if errors.Is(err, hostsource.ErrPasswordChange) || (err == nil && method == "POST" && path == "me/password") {
+			c.mu.Lock()
+			if token == c.token {
+				c.mustChange = err != nil
+			}
+			c.mu.Unlock()
+		}
 		var ae *apiError
 		if errors.As(err, &ae) && ae.Status == 401 && try == 0 {
 			c.mu.Lock()
-			c.token = ""
+			current := token == c.token // else someone signed in again (or out) meanwhile
+			if current {
+				c.token = ""
+				c.mustChange = false
+			}
 			c.mu.Unlock()
+			if current {
+				// After a restart of the Zentrale the remembered sign-in still counts. If the
+				// Zentrale refuses it too, resume calls OnRevoked itself.
+				_, remembered := c.remembered()
+				if ok, err := c.resume(ctx); err != nil {
+					return err
+				} else if !ok && !remembered && c.OnRevoked != nil {
+					c.OnRevoked()
+				}
+			}
 			continue
 		}
 		return err
@@ -477,7 +653,15 @@ func toWire(h termix.Host) wireHost {
 
 type hostOut struct {
 	termix.Host
-	Access hostsource.HostAccess `json:"access"`
+	Access     hostsource.HostAccess      `json:"access"`
+	Credential *hostsource.HostCredential `json:"credential"`
+}
+
+// access is what the App keeps per host: the rights and the team login.
+func (o hostOut) access() hostsource.HostAccess {
+	a := o.Access
+	a.Credential = o.Credential
+	return a
 }
 
 func (c *Central) remember(o hostOut) termix.Host {
@@ -485,7 +669,7 @@ func (c *Central) remember(o hostOut) termix.Host {
 	if c.access == nil {
 		c.access = map[int]hostsource.HostAccess{}
 	}
-	c.access[o.ID] = o.Access
+	c.access[o.ID] = o.access()
 	c.mu.Unlock()
 	return o.Host
 }
@@ -502,7 +686,7 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 	snap := hostsource.Snapshot{Server: strings.TrimRight(c.URL, "/"), Hosts: []termix.Host{}, Folders: []string{}, Access: map[int]hostsource.HostAccess{}}
 	for _, o := range hs {
 		snap.Hosts = append(snap.Hosts, o.Host)
-		snap.Access[o.ID] = o.Access
+		snap.Access[o.ID] = o.access()
 	}
 	for _, f := range fs {
 		snap.Folders = append(snap.Folders, f.Path)
@@ -511,7 +695,8 @@ func (c *Central) List(ctx context.Context) (hostsource.Snapshot, error) {
 		}
 	}
 	c.mu.Lock()
-	c.access = snap.Access
+	c.access = maps.Clone(snap.Access) // the caller reads its map without c.mu
+	snap.Account = c.signedIn
 	c.mu.Unlock()
 	return snap, nil
 }
@@ -521,6 +706,10 @@ var errNoPasswords = errors.New("Die Zentrale speichert keine Passwörter – Zu
 func (c *Central) CreateHost(ctx context.Context, h termix.Host, auth termix.AuthEdit) (termix.Host, error) {
 	if auth.Mode == termix.AuthPassword && auth.Password != "" {
 		return termix.Host{}, errNoPasswords
+	}
+	h, err := applyProfile(h, auth)
+	if err != nil {
+		return termix.Host{}, err
 	}
 	h.ID = 0
 	var o hostOut
@@ -542,6 +731,10 @@ func (c *Central) UpdateHost(ctx context.Context, h termix.Host) error {
 func (c *Central) UpdateHostAuth(ctx context.Context, h termix.Host, auth termix.AuthEdit) error {
 	if auth.Mode == termix.AuthPassword && auth.Password != "" {
 		return errNoPasswords
+	}
+	h, err := applyProfile(h, auth)
+	if err != nil {
+		return err
 	}
 	return c.UpdateHost(ctx, h)
 }

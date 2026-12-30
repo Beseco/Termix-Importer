@@ -13,6 +13,16 @@ func (c *Central) Backup(ctx context.Context, dst io.Writer) error {
 	return c.do(ctx, "GET", "admin/backup", nil, dst)
 }
 
+// uploadBody is a file sent as it is, not as JSON. reader starts anew on each login retry.
+type uploadBody interface {
+	reader() io.Reader
+	mime() string
+	length() int64
+}
+
+func (b *restoreBody) mime() string  { return b.contentType }
+func (b *restoreBody) length() int64 { return int64(len(b.prefix)+len(b.suffix)) + b.size }
+
 // Rebuild the multipart stream on each login retry without buffering the database.
 type restoreBody struct {
 	prefix, suffix []byte

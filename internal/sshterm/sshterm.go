@@ -4,6 +4,7 @@ package sshterm
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -30,6 +30,15 @@ const (
 	CodeAgentMissing  = "agent-missing"  // pipe cannot be opened: Bitwarden not running
 	CodeAgentLocked   = "agent-locked"   // agent reachable but offers no keys: locked
 	CodeAgentRejected = "agent-rejected" // the server refused all keys of the agent
+
+	// SSH key stored in Raxoon (login profile), shown like the agent problems.
+	CodeKeyMissing  = "key-missing"  // no key stored, or it cannot be read
+	CodeKeyRejected = "key-rejected" // the server refused the key
+)
+
+const (
+	keyMissingMsg  = "Für diese Anmeldung ist in Raxoon kein lesbarer SSH-Schlüssel gespeichert. Bitte unter „Mein Konto → Anmeldeprofile“ einen Schlüssel hinterlegen."
+	keyRejectedMsg = "Der Server hat den in Raxoon gespeicherten SSH-Schlüssel abgelehnt. Ist der öffentliche Teil auf dem Server für diesen Benutzer eingetragen, und stimmt der Benutzername?"
 )
 
 // IsAgentCode reports whether code is one of the SSH agent problems.
@@ -42,6 +51,8 @@ type Error struct {
 	Code        string
 	Message     string
 	Fingerprint string
+	Refused     bool // the server refused password or key
+	HopID       int  // Hop.ID of the jump host it is about; 0 = the target
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
@@ -58,10 +69,12 @@ type Target struct {
 	Cols, Rows int
 	Jumps      []Hop // jump hosts, closest to this PC first (like ssh -J)
 	NeedAgent  bool  // the login is "SSH key from the agent": no agent / no key = clear error
+	KeyOnly    bool  // the login is Key (or a typed Password): neither the agent nor ~/.ssh are tried
 }
 
 // Hop is one jump host with its own login.
 type Hop struct {
+	ID        int // the caller's number, comes back in Error.HopID
 	Name      string
 	Address   string
 	Port      int
@@ -71,6 +84,7 @@ type Hop struct {
 	KeyPass   string
 	AuthHint  string // added when the hop's login fails; default: check it in Termix
 	NeedAgent bool   // the hop logs in with a key from the SSH agent
+	KeyOnly   bool   // as in Target
 }
 
 // Config holds machine-wide settings.
@@ -80,6 +94,13 @@ type Config struct {
 	KeyFiles       []string // private keys to try (unencrypted ones are used)
 	AgentPipe      string   // Windows OpenSSH agent pipe
 	Dial           func(network, addr string, timeout time.Duration) (net.Conn, error)
+
+	Ctx    context.Context                                // ends the attempt early (tab closed); nil = never
+	Limits Limits                                         // longest waits, missing ones from DefaultLimits
+	OnStep func(s Step, addr string, limit time.Duration) // what the attempt is waiting for now (tab, log)
+
+	OnAgent        func(string) // what was sent to and came from the agent, never keys (log)
+	OnAgentSkipped func(error)  // an agent that is not needed did not answer (log)
 }
 
 // DefaultConfig uses the user's ~/.ssh and the Windows OpenSSH agent.
@@ -123,25 +144,133 @@ func (c *Conn) Close() {
 
 // Dial connects and authenticates — used by the terminal and file transfer.
 func Dial(cfg Config, t Target) (*Conn, error) {
+	g := newGuard(cfg)
+	conn, err := dial(cfg, g, t)
+	return finish(g, conn, err)
+}
+
+// UseError: the connection stands, but what it was meant for does not work.
+type UseError struct{ Err error }
+
+func (e *UseError) Error() string { return e.Err.Error() }
+func (e *UseError) Unwrap() error { return e.Err }
+
+// DialWith is Dial followed by use (e.g. starting SFTP) under the same watch:
+// use is step s and has its time limit. If it fails, the connection is closed.
+func DialWith(cfg Config, t Target, s Step, use func(*Conn) error) (*Conn, error) {
+	g := newGuard(cfg)
+	conn, err := dial(cfg, g, t)
+	if err == nil {
+		g.enter(s, net.JoinHostPort(t.Address, fmt.Sprint(t.Port)))
+		if uerr := use(conn); uerr != nil {
+			go conn.Close()
+			conn, err = nil, &UseError{uerr}
+		}
+	}
+	return finish(g, conn, err)
+}
+
+// finish ends the watch. A connection that stood too late is closed.
+func finish(g *guard, conn *Conn, err error) (*Conn, error) {
+	why := g.stop()
+	if why == nil {
+		return conn, err
+	}
+	if err == nil {
+		go conn.Close()
+	}
+	var e *Error
+	if errors.As(err, &e) { // the same reason, but with the name of the jump host
+		return nil, e
+	}
+	return nil, why
+}
+
+func dial(cfg Config, g *guard, t Target) (*Conn, error) {
 	if t.Port == 0 {
 		t.Port = 22
 	}
+	if t.KeyOnly && t.Key == "" && t.Password == "" { // say it before any server is bothered
+		return nil, &Error{Code: CodeKeyMissing, Message: keyMissingMsg}
+	}
 	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
+	conn, hops, err := dialRaw(cfg, g, t, addr)
+	if err != nil {
+		return nil, err
+	}
+	client, err := handshake(cfg, g, conn, addr, t.User, t, t.TrustKey)
+	if err != nil {
+		closeClients(hops)
+		return nil, err
+	}
+	return &Conn{Client: client, hops: hops}, nil
+}
 
+func closeClients(hops []*ssh.Client) {
+	for i := len(hops) - 1; i >= 0; i-- {
+		hops[i].Close()
+	}
+}
+
+// Tunnel is a plain connection to a server that does not speak SSH (VNC),
+// through jump hosts if any. Close also closes the jump hosts.
+type Tunnel struct {
+	net.Conn
+	hops []*ssh.Client
+}
+
+func (t *Tunnel) Close() error {
+	err := t.Conn.Close()
+	closeClients(t.hops)
+	return err
+}
+
+// DialTunnel connects to t.Address:t.Port through t.Jumps. use speaks with the
+// server under the same watch: it starts each step with enter, and when a step
+// takes too long the connection is closed and the time limit reported.
+func DialTunnel(cfg Config, t Target, use func(c net.Conn, enter func(Step)) error) (*Tunnel, error) {
+	addr := net.JoinHostPort(t.Address, fmt.Sprint(t.Port))
+	g := newGuard(cfg)
+	conn, hops, err := dialRaw(cfg, g, t, addr)
+	if err != nil {
+		_, err = finish(g, nil, err)
+		return nil, err
+	}
+	tun := &Tunnel{Conn: conn, hops: hops}
+	err = g.err(use(conn, func(s Step) { g.enter(s, addr) }))
+	if why := g.stop(); why != nil {
+		err = why
+	}
+	if err != nil {
+		go tun.Close() //nolint:errcheck
+		return nil, err
+	}
+	return tun, nil
+}
+
+// dialRaw opens the TCP connection to addr, through the jump hosts of t.
+func dialRaw(cfg Config, g *guard, t Target, addr string) (net.Conn, []*ssh.Client, error) {
 	// Jump hosts: each hop is reached through the previous one (direct-tcpip).
 	var hops []*ssh.Client
-	closeHops := func() {
-		for i := len(hops) - 1; i >= 0; i-- {
-			hops[i].Close()
-		}
-	}
+	closeHops := func() { closeClients(hops) }
 	dial := func(a string) (net.Conn, error) {
-		if len(hops) > 0 {
-			return hops[len(hops)-1].Dial("tcp", a)
+		g.enter(StepConnect, a)
+		conn, err := await(g, func() (net.Conn, error) {
+			if len(hops) > 0 {
+				return hops[len(hops)-1].Dial("tcp", a)
+			}
+			return cfg.Dial("tcp", a, cfg.limit(StepConnect))
+		}, func(c net.Conn) { c.Close() })
+		if err == nil {
+			g.add(conn)
 		}
-		return cfg.Dial("tcp", a, 15*time.Second)
+		return conn, err
 	}
 	for _, h := range t.Jumps {
+		if h.KeyOnly && h.Key == "" && h.Password == "" {
+			closeHops()
+			return nil, nil, &Error{Code: CodeKeyMissing, Message: "Sprunghost " + h.Name + ": " + keyMissingMsg}
+		}
 		if h.Port == 0 {
 			h.Port = 22
 		}
@@ -149,13 +278,18 @@ func Dial(cfg Config, t Target) (*Conn, error) {
 		conn, err := dial(ha)
 		if err != nil {
 			closeHops()
-			return nil, fmt.Errorf("Sprunghost %s nicht erreichbar: %w", h.Name, err)
+			var e *Error
+			if err = dialError(ha, err); errors.As(err, &e) {
+				return nil, nil, &Error{Code: e.Code, Message: "Sprunghost " + h.Name + ": " + e.Message}
+			}
+			return nil, nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
 		}
-		c, err := handshake(cfg, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent}, t.TrustKey)
+		c, err := handshake(cfg, g, conn, ha, h.User, Target{Password: h.Password, Key: h.Key, KeyPass: h.KeyPass, NeedAgent: h.NeedAgent, KeyOnly: h.KeyOnly}, t.TrustKey)
 		if err != nil {
 			closeHops()
 			var e *Error
 			if errors.As(err, &e) {
+				e.HopID = h.ID
 				e.Message = "Sprunghost " + h.Name + ": " + e.Message
 				if e.Code == CodeAuth && !h.NeedAgent { // the prompt in the tab is for the target, not the jump host
 					e.Code = "error"
@@ -165,9 +299,9 @@ func Dial(cfg Config, t Target) (*Conn, error) {
 					}
 					e.Message += " — " + hint
 				}
-				return nil, e
+				return nil, nil, e
 			}
-			return nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
+			return nil, nil, fmt.Errorf("Sprunghost %s: %w", h.Name, err)
 		}
 		hops = append(hops, c)
 	}
@@ -175,52 +309,48 @@ func Dial(cfg Config, t Target) (*Conn, error) {
 	conn, err := dial(addr)
 	if err != nil {
 		closeHops()
-		return nil, fmt.Errorf("%s nicht erreichbar: %w", addr, err)
+		return nil, nil, dialError(addr, err)
 	}
-	client, err := handshake(cfg, conn, addr, t.User, t, t.TrustKey)
-	if err != nil {
-		closeHops()
-		return nil, err
-	}
-
-	return &Conn{Client: client, hops: hops}, nil
+	return conn, hops, nil
 }
 
 // Connect opens a shell. out receives terminal output; closed is called once
 // when the session ends (with the reason, or nil on a normal exit).
 func Connect(cfg Config, t Target, out func([]byte), closed func(error)) (*Session, error) {
-	conn, err := Dial(cfg, t)
+	g := newGuard(cfg)
+	conn, err := dial(cfg, g, t)
 	if err != nil {
+		_, err = finish(g, nil, err)
+		return nil, err
+	}
+	fail := func(err error) (*Session, error) {
+		err = g.err(err)
+		g.stop()
+		go conn.Close()
 		return nil, err
 	}
 	client, hops := conn.Client, conn.hops
-	closeHops := func() {
-		for i := len(hops) - 1; i >= 0; i-- {
-			hops[i].Close()
-		}
-	}
+	g.enter(StepShell, net.JoinHostPort(t.Address, fmt.Sprint(t.Port)))
 	sess, err := client.NewSession()
 	if err != nil {
-		client.Close()
-		closeHops()
-		return nil, err
+		return fail(err)
 	}
 	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 115200, ssh.TTY_OP_OSPEED: 115200}
 	if t.Cols == 0 {
 		t.Cols, t.Rows = 120, 32
 	}
 	if err := sess.RequestPty("xterm-256color", t.Rows, t.Cols, modes); err != nil {
-		client.Close()
-		closeHops()
-		return nil, err
+		return fail(err)
 	}
 	stdin, _ := sess.StdinPipe()
 	stdout, _ := sess.StdoutPipe()
 	stderr, _ := sess.StderrPipe()
 	if err := sess.Shell(); err != nil {
-		client.Close()
-		closeHops()
-		return nil, err
+		return fail(err)
+	}
+	if why := g.stop(); why != nil {
+		go conn.Close()
+		return nil, why
 	}
 
 	s := &Session{client: client, hops: hops, sess: sess, stdin: stdin, done: make(chan struct{})}
@@ -290,19 +420,27 @@ func (s *Session) Close() {
 
 // handshake runs SSH over conn and returns the client. Unknown/changed host
 // keys and failed logins come back as *Error.
-func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust string) (*ssh.Client, error) {
-	auths, cleanup, aerr := authMethods(cfg, t)
+func handshake(cfg Config, g *guard, conn net.Conn, addr, user string, t Target, trust string) (*ssh.Client, error) {
+	var signErr error
+	auths, cleanup, aerr := authMethods(cfg, g, t, addr, &signErr)
 	defer cleanup()
 	if aerr != nil {
 		conn.Close()
 		return nil, aerr
 	}
 	var hostErr *Error
+	checkHost := hostKeyCallback(cfg, trust, &hostErr)
+	g.enter(StepHandshake, addr)
 	cc := &ssh.ClientConfig{
-		User:            user,
-		Auth:            auths,
-		HostKeyCallback: hostKeyCallback(cfg, trust, &hostErr),
-		Timeout:         15 * time.Second,
+		User: user,
+		Auth: auths,
+		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			if err := checkHost(hostname, remote, key); err != nil {
+				return err
+			}
+			g.enter(StepLogin, addr)
+			return nil
+		},
 	}
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cc)
 	if err != nil {
@@ -310,15 +448,27 @@ func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust str
 		if hostErr != nil {
 			return nil, hostErr
 		}
-		if strings.Contains(err.Error(), "unable to authenticate") {
+		if e := new(Error); errors.As(g.err(err), &e) { // time limit or cancelled
+			return nil, e
+		}
+		if t.NeedAgent && t.Password == "" && errors.Is(signErr, errAgentMissing) { // closed after it listed its keys
+			return nil, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+		}
+		if t.NeedAgent && t.Password == "" && signErr != nil {
+			return nil, &Error{Code: CodeAgentRejected, Message: "Der SSH-Agent hat die Verwendung des Schlüssels abgelehnt. Bitte die Rückfrage in Bitwarden bestätigen und nochmal versuchen."}
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") || tooManyAttempts(err) {
 			if t.NeedAgent && t.Password == "" {
 				return nil, &Error{Code: CodeAgentRejected, Message: "Der Server hat den Schlüssel abgelehnt. Ist der richtige Schlüssel in Bitwarden hinterlegt (und für diesen Benutzer auf dem Server eingetragen)?"}
+			}
+			if t.KeyOnly && t.Password == "" {
+				return nil, &Error{Code: CodeKeyRejected, Message: keyRejectedMsg, Refused: true}
 			}
 			msg := "Anmeldung fehlgeschlagen"
 			if t.Password != "" {
 				msg = "Benutzer oder Passwort falsch"
 			}
-			return nil, &Error{Code: CodeAuth, Message: msg}
+			return nil, &Error{Code: CodeAuth, Message: msg, Refused: true}
 		}
 		return nil, err
 	}
@@ -327,31 +477,62 @@ func handshake(cfg Config, conn net.Conn, addr, user string, t Target, trust str
 
 // ── Authentication ────────────────────────────────────────────────
 
-// openAgent connects to the SSH agent: the Windows pipe, or (for tests and
-// Unix) a socket path.
-func openAgent(pipe string) (io.ReadWriteCloser, error) {
-	if strings.HasPrefix(pipe, `\\`) {
-		return os.OpenFile(pipe, os.O_RDWR, 0)
-	}
-	return net.DialTimeout("unix", pipe, 3*time.Second)
-}
-
 // CheckAgent says why the SSH agent cannot be used: nil if it is reachable and
 // offers at least one key.
 func CheckAgent(cfg Config) *Error {
 	if cfg.AgentPipe == "" {
 		return &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
 	}
-	f, err := openAgent(cfg.AgentPipe)
-	if err != nil {
-		return &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+	g := newGuard(cfg)
+	defer g.stop()
+	g.enter(StepAgentList, "")
+	ss, link, err := agentSigners(cfg, g)
+	if link != nil {
+		defer link.Close()
 	}
-	defer f.Close()
-	ss, err := agent.NewClient(f).Signers()
-	if err != nil || len(ss) == 0 {
+	return agentProblem(ss, err)
+}
+
+var errAgentMissing = errors.New("SSH-Agent nicht erreichbar")
+
+// agentProblem says why a login with a key from the agent is not possible (nil = keys offered).
+func agentProblem(ss []ssh.Signer, err error) *Error {
+	var e *Error
+	switch {
+	case errors.As(err, &e): // time limit or cancelled
+		return e
+	case errors.Is(err, errAgentMissing):
+		return &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
+	case err != nil || len(ss) == 0:
 		return &Error{Code: CodeAgentLocked, Message: agentLockedMsg}
 	}
 	return nil
+}
+
+// agentSigners asks the agent for its keys. A locked Bitwarden answers only
+// after it was unlocked; when the guard ends the attempt before, the link is
+// closed. Otherwise the caller closes it when the login is over.
+func agentSigners(cfg Config, g *guard) ([]ssh.Signer, *agentLink, error) {
+	link := &agentLink{pipe: cfg.AgentPipe, note: func(s string) {
+		if cfg.OnAgent != nil {
+			cfg.OnAgent(s)
+		}
+	}}
+	start := time.Now()
+	ss, err := await(g, func() ([]ssh.Signer, error) {
+		if err := link.open(); err != nil {
+			return nil, err
+		}
+		return link.client().Signers()
+	}, nil)
+	took := time.Since(start).Round(time.Millisecond)
+	if err != nil {
+		link.note(fmt.Sprintf("Schlüsselliste nach %v nicht erhalten: %v", took, err))
+		go link.Close() //nolint:errcheck
+		return nil, nil, err
+	}
+	link.note(fmt.Sprintf("Schlüsselliste nach %v erhalten (%d)", took, len(ss)))
+	return ss, link, nil
 }
 
 const (
@@ -359,12 +540,27 @@ const (
 	agentLockedMsg  = "Der SSH-Agent hat keine Schlüssel freigegeben. Ist Bitwarden gesperrt? Bitte entsperren und nochmal versuchen."
 )
 
-func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func(), *Error) {
-	var methods []ssh.AuthMethod
-	cleanup := func() {}
+// authMethods lists the logins to try. A password comes before the keys that are
+// only tried in passing: these are looked up when the server still wants more, so
+// a locked Bitwarden cannot hold up a login that does not need it.
+func authMethods(cfg Config, g *guard, t Target, addr string, signErr *error) ([]ssh.AuthMethod, func(), *Error) {
+	var link *agentLink
+	cleanup := func() {
+		if link != nil {
+			go link.Close() //nolint:errcheck // must never hold up the login
+		}
+	}
+	wrap := func(ss []ssh.Signer) (out []ssh.Signer) {
+		for _, s := range ss {
+			if as, ok := s.(ssh.AlgorithmSigner); ok {
+				s = agentSigner{as, g, link, addr, signErr}
+			}
+			out = append(out, s)
+		}
+		return out
+	}
 
-	// Keys: the one from Termix, the agent, then unencrypted key files.
-	var signers []ssh.Signer
+	var own []ssh.Signer // the key from Termix
 	if t.Key != "" {
 		var s ssh.Signer
 		var err error
@@ -374,51 +570,75 @@ func authMethods(cfg Config, t Target) ([]ssh.AuthMethod, func(), *Error) {
 			s, err = ssh.ParsePrivateKey([]byte(t.Key))
 		}
 		if err == nil {
-			signers = append(signers, s)
+			own = append(own, s)
+		} else if t.KeyOnly && t.Password == "" {
+			return nil, cleanup, &Error{Code: CodeKeyMissing, Message: keyMissingMsg}
 		}
 	}
-	if cfg.AgentPipe != "" {
-		if f, err := openAgent(cfg.AgentPipe); err == nil {
-			ss, err := agent.NewClient(f).Signers()
-			if err == nil {
-				signers = append(signers, ss...)
-			}
-			if t.NeedAgent && (err != nil || len(ss) == 0) {
-				f.Close()
-				return nil, cleanup, &Error{Code: CodeAgentLocked, Message: agentLockedMsg}
-			}
-			cleanup = func() { f.Close() }
-		} else if t.NeedAgent {
+
+	var needed []ssh.Signer
+	if t.NeedAgent { // say it before the server is bothered
+		if cfg.AgentPipe == "" {
 			return nil, cleanup, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
 		}
-	} else if t.NeedAgent {
-		return nil, cleanup, &Error{Code: CodeAgentMissing, Message: agentMissingMsg}
-	}
-	for _, kf := range cfg.KeyFiles {
-		b, err := os.ReadFile(kf)
-		if err != nil {
-			continue
+		g.enter(StepAgentList, addr)
+		ss, l, err := agentSigners(cfg, g)
+		link = l
+		if e := agentProblem(ss, err); e != nil {
+			return nil, cleanup, e
 		}
-		if s, err := ssh.ParsePrivateKey(b); err == nil {
-			signers = append(signers, s)
+		needed = wrap(ss)
+	}
+
+	keys := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		ss := append([]ssh.Signer{}, own...)
+		ss = append(ss, needed...)
+		if t.KeyOnly {
+			return ss, nil
 		}
+		if !t.NeedAgent && cfg.AgentPipe != "" {
+			// A guard of its own: a silent agent is skipped, the attempt goes on.
+			sub := newGuard(Config{Limits: Limits{StepAgentList: optionalAgentWait}, Ctx: cfg.Ctx})
+			sub.enter(StepAgentList, addr)
+			as, l, err := agentSigners(cfg, sub)
+			sub.stop()
+			if err == nil {
+				link = l
+				ss = append(ss, wrap(as)...)
+			} else if cfg.OnAgentSkipped != nil && !errors.Is(err, errAgentMissing) {
+				cfg.OnAgentSkipped(err)
+			}
+			g.enter(StepLogin, addr)
+		}
+		for _, kf := range cfg.KeyFiles {
+			b, err := os.ReadFile(kf)
+			if err != nil {
+				continue
+			}
+			if s, err := ssh.ParsePrivateKey(b); err == nil {
+				ss = append(ss, s)
+			}
+		}
+		return ss, nil
+	})
+	if t.Password == "" {
+		return []ssh.AuthMethod{keys}, cleanup, nil
 	}
-	if len(signers) > 0 {
-		methods = append(methods, ssh.PublicKeys(signers...))
+	pw := t.Password
+	password := []ssh.AuthMethod{
+		ssh.Password(pw),
+		ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
+			ans := make([]string, len(qs))
+			for i := range qs {
+				ans[i] = pw
+			}
+			return ans, nil
+		}),
 	}
-	if t.Password != "" {
-		pw := t.Password
-		methods = append(methods,
-			ssh.Password(pw),
-			ssh.KeyboardInteractive(func(_, _ string, qs []string, _ []bool) ([]string, error) {
-				ans := make([]string, len(qs))
-				for i := range qs {
-					ans[i] = pw
-				}
-				return ans, nil
-			}))
+	if len(own) > 0 { // the key set in Termix goes first
+		return append([]ssh.AuthMethod{keys}, password...), cleanup, nil
 	}
-	return methods, cleanup, nil
+	return append(password, keys), cleanup, nil
 }
 
 // ── Host keys ─────────────────────────────────────────────────────

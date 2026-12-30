@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 4: Server aus Termix übernehmen, Sync in die Zentrale
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Neu gegenüber Testprogramm 3:
 
 1. **Übernahme aus Termix.** Die Zentrale holt die vorhandenen Server und Ordner einmalig aus Termix, damit niemand alles neu eintippen muss. Zuerst gibt es eine **Vorschau**, geschrieben wird erst mit `--schreiben`. **Passwörter und Schlüssel werden nie übernommen.** Ein zweiter Lauf legt nichts doppelt an. Ordner in der alten Schreibweise mit „\“ werden nicht still umbenannt, sondern gemeldet.

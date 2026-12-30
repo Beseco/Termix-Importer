@@ -6,6 +6,8 @@ package applock
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,6 +26,42 @@ var ErrCancelled = errors.New("abgebrochen")
 // ErrUnavailable: the method cannot be used right now (e.g. Windows Hello in
 // a remote desktop session). Not counted as a failed attempt.
 var ErrUnavailable = errors.New("Anmeldeverfahren hier nicht verfügbar")
+
+// ErrHelper: the Windows Hello helper crashed or answered something unexpected.
+// It wraps ErrUnavailable, so the sign-in dialog takes over.
+var ErrHelper = fmt.Errorf("Windows Hello hat nicht funktioniert: %w", ErrUnavailable)
+
+// helloResult judges the helper's answer. Only a clean "Verified" unlocks;
+// everything unknown (crash, empty or garbled output) counts as "not available".
+func helloResult(out string, runErr error) error {
+	res := strings.TrimSpace(out)
+	switch res {
+	case "Verified":
+		if runErr == nil {
+			return nil
+		}
+	case "Canceled":
+		return ErrCancelled
+	case "RetriesExhausted":
+		return errors.New("Windows Hello: zu viele Fehlversuche")
+	case "DeviceNotPresent", "NotConfiguredForUser", "DisabledByPolicy", "DeviceBusy":
+		return fmt.Errorf("Windows Hello: %s: %w", res, ErrUnavailable)
+	}
+	if len(res) > 200 {
+		res = res[:200]
+	}
+	return fmt.Errorf("%w (Antwort %q, Ende: %v)", ErrHelper, res, runErr)
+}
+
+// safeVerify turns a panic of a verifier into an error: Raxoon stays open and locked.
+func safeVerify(v Verifier, parent uintptr, message string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("Entsperren fehlgeschlagen: %v", r)
+		}
+	}()
+	return v.Verify(parent, message)
+}
 
 // State is shown by the lock screen.
 type State struct {
@@ -124,7 +162,7 @@ func (l *Lock) UnlockWith(v Verifier, message string) error {
 	if l.Parent != nil {
 		parent = l.Parent()
 	}
-	err := v.Verify(parent, message)
+	err := safeVerify(v, parent, message)
 
 	l.mu.Lock()
 	l.busy = false

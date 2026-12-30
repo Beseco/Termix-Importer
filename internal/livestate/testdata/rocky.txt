@@ -1,0 +1,120 @@
+@@raxoon system
+Linux
+6.12.122+deb13-amd64
+x86_64
+@@raxoon host
+rocky-01
+@@raxoon release
+NAME="Rocky Linux"
+VERSION="9.9 (Blue Onyx)"
+RELEASE_TYPE="stable"
+ID="rocky"
+ID_LIKE="rhel centos fedora"
+VERSION_ID="9.9"
+PLATFORM_ID="platform:el9"
+PRETTY_NAME="Rocky Linux 9.9 (Blue Onyx)"
+ANSI_COLOR="0;32"
+LOGO="fedora-logo-icon"
+CPE_NAME="cpe:/o:rocky:rocky:9::baseos"
+HOME_URL="https://rockylinux.org/"
+VENDOR_NAME="RESF"
+VENDOR_URL="https://resf.org/"
+BUG_REPORT_URL="https://bugs.rockylinux.org/"
+SUPPORT_END="2032-05-31"
+ROCKY_SUPPORT_PRODUCT="Rocky-Linux-9"
+ROCKY_SUPPORT_PRODUCT_VERSION="9.9"
+REDHAT_SUPPORT_PRODUCT="Rocky Linux"
+REDHAT_SUPPORT_PRODUCT_VERSION="9.9"
+@@raxoon first
+512914.11 2533426.77
+cpu  32463040 5793 14190688 253342677 3288820 0 614045 2719161 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     176       2    0    0    0     0          0         0       42       1    0    0    0     0       0          0
+@@raxoon load
+6.66 6.47 6.59 6/1271 15
+@@raxoon cores
+6
+@@raxoon memory
+MemTotal:        8137452 kB
+MemFree:         2044296 kB
+MemAvailable:    5298232 kB
+Buffers:          408596 kB
+Cached:          2732748 kB
+SwapCached:        23980 kB
+Active:          2125256 kB
+Inactive:        2829792 kB
+Active(anon):    1485228 kB
+Inactive(anon):   531308 kB
+Active(file):     640028 kB
+Inactive(file):  2298484 kB
+Unevictable:           0 kB
+Mlocked:               0 kB
+SwapTotal:       2094076 kB
+SwapFree:              4 kB
+Zswap:                 0 kB
+Zswapped:              0 kB
+Dirty:              1080 kB
+Writeback:             0 kB
+AnonPages:       1745440 kB
+Mapped:           811492 kB
+Shmem:            202752 kB
+KReclaimable:     620888 kB
+Slab:             823192 kB
+SReclaimable:     620888 kB
+SUnreclaim:       202304 kB
+KernelStack:       20304 kB
+PageTables:        61064 kB
+SecPageTables:         0 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:     6162800 kB
+Committed_AS:   17616720 kB
+VmallocTotal:   34359738367 kB
+VmallocUsed:       39732 kB
+VmallocChunk:          0 kB
+Percpu:             7360 kB
+HardwareCorrupted:     0 kB
+AnonHugePages:    677888 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB
+FileHugePages:         0 kB
+FilePmdMapped:         0 kB
+Unaccepted:            0 kB
+HugePages_Total:       0
+HugePages_Free:        0
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+Hugetlb:               0 kB
+DirectMap4k:      173928 kB
+DirectMap2M:     8214528 kB
+@@raxoon mounts
+devtmpfs /dev devtmpfs rw 0 0
+tmpfs /dev/shm tmpfs rw 0 0
+/dev/mapper/rl_db--01-root / xfs rw 0 0
+/dev/sda2 /boot xfs rw 0 0
+/dev/sdb1 /var btrfs rw,subvol=/var 0 0
+/dev/sdb1 /var/lib/pgsql btrfs rw,subvol=/pg 0 0
+@@raxoon disks
+Filesystem                 1024-blocks     Used Available Capacity Mounted on
+devtmpfs                          4096        0      4096       0% /dev
+tmpfs                          3901120        0   3901120       0% /dev/shm
+/dev/mapper/rl_db--01-root    73364480 71163548   2200932      98% /
+/dev/sda2                       983040   356424    626616      37% /boot
+/dev/sdb1                    209608708 20960870 188647838      11% /var
+/dev/sdb1                    209608708 20960870 188647838      11% /var/lib/pgsql
+@@raxoon addresses
+@@raxoon temperatures
+51000|coretemp|
+49000|coretemp|
+@@raxoon second
+512915.13 2533430.34
+cpu  32463154 5793 14190739 253343034 3288899 0 614050 2719163 0 0
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  eth0:     426       5    0    0    0     0          0         0       84       2    0    0    0     0       0          0
+@@raxoon end

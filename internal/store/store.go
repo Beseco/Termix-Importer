@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"termix-explorer/internal/dpapi"
 	"termix-explorer/internal/logins"
 	"termix-explorer/internal/secrets"
 	"termix-explorer/internal/termix"
@@ -87,7 +90,9 @@ type Profile struct {
 	OrphanPolicy   string            `json:"orphanPolicy"`   // keep | mark | delete
 	FolderOnCreate bool              `json:"folderOnCreate"` // set the folder only when creating a host
 	LoginProfile   string            `json:"loginProfile"`   // login profile for new hosts ("" = none), as host tag
-	LastRun        string            `json:"lastRun"`
+	// ProfileByFolder: target folder → login profile for new hosts there, overrides LoginProfile.
+	ProfileByFolder map[string]string `json:"profileByFolder"`
+	LastRun         string            `json:"lastRun"`
 }
 
 // RunRecord is one entry of the sync history.
@@ -253,12 +258,27 @@ func NormalizeCredFolders(rules map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
+// normalizeProfileFolders writes the folders of login profile rules in today's notation and
+// drops empty rules. The exact notation wins over an old spelling of the same folder.
+func normalizeProfileFolders(rules map[string]string) map[string]string {
+	out := make(map[string]string, len(rules))
+	for f, name := range rules {
+		name, n := strings.TrimSpace(name), termix.JoinFolder(f)
+		if _, exact := rules[n]; name == "" || n == "" || exact && n != f {
+			continue
+		}
+		out[n] = name
+	}
+	return out
+}
+
 func normalizeProfile(p *Profile) {
 	// Contradicting rules stay as they are: the Sync page offers the choice and
 	// the sync refuses to run until it is made.
 	if c, err := NormalizeCredFolders(p.CredByFolder); err == nil {
 		p.CredByFolder = c
 	}
+	p.ProfileByFolder = normalizeProfileFolders(p.ProfileByFolder)
 	if p.FolderMapping == nil {
 		p.FolderMapping = map[string]string{}
 	}
@@ -316,6 +336,12 @@ func (s *Store) SaveProfile(p Profile) (Profile, error) {
 		p.ID = newID()
 	}
 	normalizeProfile(&p)
+	// The name becomes a host tag, and tags are separated by commas.
+	for _, n := range append(slices.Collect(maps.Values(p.ProfileByFolder)), p.LoginProfile) {
+		if strings.Contains(n, ",") {
+			return p, fmt.Errorf("Der Name des Anmeldeprofils darf kein Komma enthalten: „%s“", n)
+		}
+	}
 	var ps []Profile
 	if err := s.readJSON("profiles.json", &ps); err != nil {
 		return p, err
@@ -366,13 +392,26 @@ func (s *Store) DeleteProfile(id string) error {
 	}
 	var st map[string]map[string]int
 	if err := s.readJSON("state.json", &st); err == nil && st != nil {
-		delete(st, id)
+		for k := range st {
+			if k == id || strings.HasPrefix(k, id+"@") {
+				delete(st, k)
+			}
+		}
 		_ = s.writeJSON("state.json", st)
 	}
 	return nil
 }
 
 // ── Sync state: source key → Termix host id, per profile ───────────
+
+// StateKey is the name of a profile's sync state for one target. Host ids are only valid in the
+// place they come from, so every Zentrale has its own state (server "" = Termix).
+func StateKey(profileID, server string) string {
+	if server == "" {
+		return profileID
+	}
+	return profileID + "@" + strings.ToLower(strings.TrimRight(strings.TrimSpace(server), "/"))
+}
 
 func (s *Store) State(profileID string) (map[string]int, error) {
 	s.mu.Lock()
@@ -517,8 +556,70 @@ func (s *Store) SaveLoginProfiles(list []logins.Profile) ([]logins.Profile, erro
 	if err := s.writeJSON("logins.json", list); err != nil {
 		return nil, err
 	}
-	if err := logins.Cleanup(old, list, s.Secrets); err != nil {
-		return list, err
+	// Both are always tried, whatever goes wrong with the other.
+	err = logins.Cleanup(old, list, s.Secrets)
+	if kerr := s.Keys().Sweep(list); err == nil {
+		err = kerr
 	}
-	return list, nil
+	return list, err
+}
+
+// Keys holds the SSH keys of the login profiles (folder "keys", encrypted with DPAPI).
+func (s *Store) Keys() *logins.KeyStore {
+	return &logins.KeyStore{Dir: s.path("keys"), Seal: dpapi.Protect, Unseal: dpapi.Unprotect}
+}
+
+// SaveLoginKey stores the SSH key of a saved profile, or replaces it.
+func (s *Store) SaveLoginKey(name string, k logins.StoredKey) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, i, err := s.keyProfile(name)
+	if err != nil {
+		return err
+	}
+	if !list[i].CanSaveKey() {
+		return errors.New("Für dieses Anmeldeprofil darf kein SSH-Schlüssel gespeichert werden")
+	}
+	if list[i].KeyID != "" {
+		return s.Keys().Put(list[i].KeyID, k)
+	}
+	// First the key, then the list: a key without profile is swept, never used.
+	list[i].KeyID = logins.NewKeyID()
+	if err := s.Keys().Put(list[i].KeyID, k); err != nil {
+		return err
+	}
+	if err := s.writeJSON("logins.json", list); err != nil {
+		list[i].KeyID = ""
+		_ = s.Keys().Sweep(list)
+		return err
+	}
+	return nil
+}
+
+// DeleteLoginKey removes the SSH key of a profile.
+func (s *Store) DeleteLoginKey(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list, i, err := s.keyProfile(name)
+	if err != nil {
+		return err
+	}
+	list[i].KeyID = ""
+	if err := s.writeJSON("logins.json", list); err != nil {
+		return err
+	}
+	return s.Keys().Sweep(list)
+}
+
+func (s *Store) keyProfile(name string) ([]logins.Profile, int, error) {
+	list, err := s.loginProfiles()
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, p := range list {
+		if logins.Key(p.Name) == logins.Key(name) {
+			return list, i, nil
+		}
+	}
+	return nil, 0, errors.New("Anmeldeprofil „" + name + "“ ist noch nicht gespeichert")
 }

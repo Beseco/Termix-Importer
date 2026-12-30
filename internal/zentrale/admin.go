@@ -26,13 +26,14 @@ func (s *server) adminRoutes(mux *http.ServeMux, v string) {
 	mux.HandleFunc("POST "+v+"users", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}", s.adminOnly(s.saveUser))
 	mux.HandleFunc("PUT "+v+"users/{id}/password", s.adminOnly(s.setPassword))
+	mux.HandleFunc("DELETE "+v+"users/{id}/sessions", s.adminOnly(s.endUserSessions))
 	mux.HandleFunc("DELETE "+v+"users/{id}", s.adminOnly(s.deleteUser))
 	mux.HandleFunc("GET "+v+"groups", s.adminOnly(s.listGroups))
 	mux.HandleFunc("POST "+v+"groups", s.adminOnly(s.saveGroup))
-	mux.HandleFunc("PUT "+v+"groups/{id}", s.adminOnly(s.saveGroup))
-	mux.HandleFunc("DELETE "+v+"groups/{id}", s.adminOnly(s.deleteByID("groups", "gruppe-löschen")))
-	mux.HandleFunc("POST "+v+"groups/{id}/members", s.adminOnly(s.addMember))
-	mux.HandleFunc("DELETE "+v+"groups/{id}/members/{user}", s.adminOnly(s.removeMember))
+	mux.HandleFunc("PUT "+v+"groups/{id}", s.adminOnly(s.changeableGroup(s.saveGroup)))
+	mux.HandleFunc("DELETE "+v+"groups/{id}", s.adminOnly(s.changeableGroup(s.deleteByID("groups", "gruppe-löschen"))))
+	mux.HandleFunc("POST "+v+"groups/{id}/members", s.adminOnly(s.changeableGroup(s.addMember)))
+	mux.HandleFunc("DELETE "+v+"groups/{id}/members/{user}", s.adminOnly(s.changeableGroup(s.removeMember)))
 	mux.HandleFunc("GET "+v+"grants", s.adminOnly(s.listGrants))
 	mux.HandleFunc("POST "+v+"grants", s.adminOnly(s.addGrant))
 	mux.HandleFunc("DELETE "+v+"grants/{id}", s.adminOnly(s.deleteByID("grants", "freigabe-löschen")))
@@ -120,6 +121,26 @@ func (s *server) deleteByID(table, action string) handler {
 		}
 		s.audit(r.Context(), p.name, action, strconv.Itoa(id))
 		writeJSON(w, 204, nil)
+	}
+}
+
+// changeableGroup lehnt Änderungen an der eingebauten Gruppe aller Benutzer ab.
+func (s *server) changeableGroup(h handler) handler {
+	return func(w http.ResponseWriter, r *http.Request, p *principal) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		var n int
+		if err := s.db.QueryRowContext(r.Context(), `SELECT count(*) FROM groups WHERE id=? AND all_users=1`, id).Scan(&n); err != nil {
+			fail(w, 500)
+			return
+		}
+		if n > 0 {
+			failMsg(w, 409, msgBuiltinGroup)
+			return
+		}
+		h(w, r, p)
 	}
 }
 
@@ -211,6 +232,10 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request, p *principal) 
 		}
 		_, err = s.db.ExecContext(r.Context(), `UPDATE users SET account=?, display=? WHERE id=?`, u.Account, u.Display, id)
 		if err == nil && oldAccount != u.Account {
+			if err := s.forgetUser(r.Context(), id); err != nil {
+				fail(w, 500)
+				return
+			}
 			s.endSessions(oldAccount) // Umbenennen beendet die Sitzungen unter dem alten Namen
 		}
 	} else {
@@ -230,10 +255,11 @@ type groupOut struct {
 	Admin   bool   `json:"admin"`
 	ADGroup string `json:"adGroup"` // verknüpfte AD-Gruppe (vollständiger DN), "" = keine
 	Members []int  `json:"members"`
+	Builtin bool   `json:"builtin"` // Gruppe aller Benutzer: members nennt alle, nichts änderbar
 }
 
 func (s *server) listGroups(w http.ResponseWriter, r *http.Request, p *principal) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, admin, ad_group FROM groups ORDER BY name`)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT id, name, admin, ad_group, all_users FROM groups ORDER BY all_users DESC, name`)
 	if err != nil {
 		fail(w, 500)
 		return
@@ -243,14 +269,15 @@ func (s *server) listGroups(w http.ResponseWriter, r *http.Request, p *principal
 	for rows.Next() {
 		g := &groupOut{Members: []int{}}
 		var a int
-		if rows.Scan(&g.ID, &g.Name, &a, &g.ADGroup) == nil {
+		if rows.Scan(&g.ID, &g.Name, &a, &g.ADGroup, &g.Builtin) == nil {
 			g.Admin = a == 1
 			gs = append(gs, g)
 			byID[g.ID] = g
 		}
 	}
 	rows.Close()
-	rows, err = s.db.QueryContext(r.Context(), `SELECT group_id, user_id FROM members ORDER BY user_id`)
+	rows, err = s.db.QueryContext(r.Context(), `SELECT group_id, user_id FROM members
+		UNION SELECT g.id, u.id FROM groups g, users u WHERE g.all_users=1 ORDER BY 2`)
 	if err != nil {
 		fail(w, 500)
 		return

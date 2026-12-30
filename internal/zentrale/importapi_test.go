@@ -27,6 +27,7 @@ func importEnv(t *testing.T) (*env, *server, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	eigenePasswoerter(t, s.db)
 	_, ct := e.pwLogin("chef", chef.StartPasswd)
 	_, kt := e.pwLogin("kollege", kol.StartPasswd)
 	return e, s, ct, kt
@@ -138,4 +139,3 @@ func TestImportAPIFehler(t *testing.T) {
 		t.Fatalf("zu groß: %d %.200s", code, out)
 	}
 }
-

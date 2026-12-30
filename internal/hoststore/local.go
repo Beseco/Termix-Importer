@@ -34,16 +34,35 @@ func (l Local) change(fn func(*localList) error) error {
 	return hostsource.WriteLocal(l.Dir, s)
 }
 
+// applyProfile writes the login profile choice into the host's tags (local list and
+// Zentrale): the tag "anmeldung:<Name>" is all that is stored about a profile.
+func applyProfile(h termix.Host, a termix.AuthEdit) (termix.Host, error) {
+	if a.Mode == termix.AuthKeep {
+		return h, nil
+	}
+	name := ""
+	if a.Mode == termix.AuthProfile {
+		name = strings.TrimSpace(a.Profile)
+		if name == "" {
+			return h, errors.New("Bitte ein Anmeldeprofil auswählen")
+		}
+		if strings.Contains(name, ",") {
+			return h, errors.New("Der Profilname darf kein Komma enthalten")
+		}
+	}
+	h.Tags = logins.SetTag(h.Tags, name)
+	return h, nil
+}
+
 // Keep IDs apart from ordinary server IDs used as keys in the password vault.
 func localID() int { return int(1<<42 + rand.Int64N(1<<42)) }
 func cleanLocal(h termix.Host, a termix.AuthEdit) (termix.Host, error) {
 	if a.Password != "" || a.Mode == termix.AuthCredential {
 		return termix.Host{}, errors.New("Am Einzelplatz bitte ein Anmeldeprofil verwenden")
 	}
-	if a.Mode == termix.AuthProfile {
-		h.Tags = logins.SetTag(h.Tags, a.Profile)
-	} else if a.Mode != termix.AuthKeep {
-		h.Tags = logins.SetTag(h.Tags, "")
+	h, err := applyProfile(h, a)
+	if err != nil {
+		return termix.Host{}, err
 	}
 	h.AuthType = "none"
 	h.CredentialID = 0

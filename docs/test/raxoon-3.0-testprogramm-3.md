@@ -1,5 +1,7 @@
 # Raxoon 3.0 – Testprogramm 3: Unterschriebene Exportdatei für Tier 0
 
+> **Hinweis:** Die Testdateien der Version 3.0 sind in Klaus nicht mehr verfügbar – aktuelle Version auf GitHub.
+
 Neu gegenüber Testprogramm 2: Ein PC in Tier 0 hat keinen Zugang zur Zentrale. Er bekommt von der Zentrale eine **Exportdatei** mit seinen Servern. Die Zentrale **unterschreibt** die Datei. Raxoon zeigt sie dort **nur an** (keine Bearbeiten-Knöpfe) und **lehnt sie ab**, wenn jemand sie verändert hat, wenn sie von einem fremden Schlüssel stammt oder wenn sie älter ist als die zuletzt angenommene. Die Datei enthält **keine Kennwörter und keine Notizen**.
 
 Dateien (in Klaus unter „Downloads für deine Tests“): wie bei Testprogramm 2 – `TermixExplorer-3.0-<Nummer>.exe`, `raxoon-zentrale-paket-3.0-<Nummer>.tar.gz`, `SHA256SUMS.txt`.
